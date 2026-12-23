@@ -3,6 +3,9 @@
 ; RUN: not llc < %t/varargs.ll -mtriple=i686-linux -filetype=null 2>&1 | FileCheck %t/varargs.ll
 ; RUN: not llc < %t/thunks.ll -mtriple=x86_64-linux -code-model=large -filetype=null 2>&1 | FileCheck %t/thunks.ll
 ; RUN: not llc < %t/register-args.ll -mtriple=i686-linux -filetype=null 2>&1 | FileCheck %t/register-args.ll
+; RUN: not llc < %t/calling-convs.ll -mtriple=x86_64-linux -filetype=null 2>&1 | FileCheck %t/calling-convs.ll
+; RUN: not llc < %t/return.ll -mtriple=x86_64-linux -filetype=null 2>&1 | FileCheck %t/return.ll
+; RUN: not llc < %t/return.ll -mtriple=i686-linux -filetype=null 2>&1 | FileCheck %t/return.ll
 ; RUN: not llc < %t/pop-x64.ll -mtriple=x86_64-linux -tailcallopt -filetype=null 2>&1 | FileCheck %t/pop-x64.ll
 ; RUN: not llc < %t/pop-x86.ll -mtriple=i686-linux -filetype=null 2>&1 | FileCheck %t/pop-x86.ll
 
@@ -74,4 +77,67 @@ define x86_stdcallcc void @pop(ptr byval([65536 x i8]) %a) "split-stack" {
   %mem = alloca i32
   call void @dummy_use(ptr %mem)
   ret void
+}
+
+;--- calling-convs.ll
+; CHECK: error: {{.*}}in function preserve_most {{.*}}: segmented stacks do not support this calling convention
+; CHECK: error: {{.*}}in function win64 {{.*}}: segmented stacks do not support this calling convention
+; CHECK: error: {{.*}}in function swift {{.*}}: segmented stacks do not support this calling convention
+; CHECK: error: {{.*}}in function cold {{.*}}: segmented stacks do not support this calling convention
+; CHECK: error: {{.*}}in function no_caller_saved_registers {{.*}}: segmented stacks do not support this calling convention
+; CHECK-NOT: error:
+
+declare void @dummy_use(ptr)
+
+define preserve_mostcc void @preserve_most() "split-stack" {
+  %mem = alloca i32
+  call void @dummy_use(ptr %mem)
+  ret void
+}
+
+define win64cc void @win64() "split-stack" {
+  %mem = alloca i32
+  call void @dummy_use(ptr %mem)
+  ret void
+}
+
+define swiftcc void @swift() "split-stack" {
+  %mem = alloca i32
+  call void @dummy_use(ptr %mem)
+  ret void
+}
+
+define coldcc void @cold() "split-stack" {
+  %mem = alloca i32
+  call void @dummy_use(ptr %mem)
+  ret void
+}
+
+define void @no_caller_saved_registers() "split-stack" "no_caller_saved_registers" {
+  %mem = alloca i32
+  store volatile i32 0, ptr %mem
+  ret void
+}
+
+; This function needs no check.
+define preserve_mostcc void @no_frame() "split-stack" {
+  ret void
+}
+
+;--- return.ll
+; CHECK: error: {{.*}}in function three_registers {{.*}}: segmented stacks do not support return values in more than two registers
+; CHECK-NOT: error:
+
+define fastcc { i32, i32, i32 } @three_registers() "split-stack" {
+  %mem = alloca { i32, i32, i32 }
+  store volatile i32 0, ptr %mem
+  %result = load { i32, i32, i32 }, ptr %mem
+  ret { i32, i32, i32 } %result
+}
+
+define fastcc { i32, i32 } @two_registers() "split-stack" {
+  %mem = alloca { i32, i32 }
+  store volatile i32 0, ptr %mem
+  %result = load { i32, i32 }, ptr %mem
+  ret { i32, i32 } %result
 }

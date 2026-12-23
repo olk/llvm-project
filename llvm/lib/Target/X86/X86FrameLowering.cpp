@@ -3542,6 +3542,30 @@ static bool HasNestArgument(const MachineFunction *MF) {
   return false;
 }
 
+/// Returns whether the calling convention of the function fits __morestack.
+/// __morestack keeps the argument registers of the C calling convention when it
+/// calls the function on another stack segment. When the function returns, it
+/// only keeps the callee-saved registers of the C calling convention and the
+/// return value.
+static bool hasSplitStackCallingConv(const Function &F, bool Is64Bit) {
+  if (F.hasFnAttribute("no_caller_saved_registers"))
+    return false;
+
+  switch (F.getCallingConv()) {
+  case CallingConv::C:
+  case CallingConv::Fast:
+  case CallingConv::X86_StdCall:
+  case CallingConv::X86_FastCall:
+  case CallingConv::X86_ThisCall:
+    return true;
+  case CallingConv::Cold:
+    // On x86-64, the callee saves nearly all registers.
+    return !Is64Bit;
+  default:
+    return false;
+  }
+}
+
 // The stack limit in the TCB is set to this many bytes above the actual stack
 // limit.
 static const uint64_t kSplitStackAvailable = 256;
@@ -3592,6 +3616,18 @@ void X86FrameLowering::adjustForSegmentedStacks(
   if (MF.getFunction().isVarArg())
     return DiagnoseUnsupported(
         "segmented stacks do not support variadic functions");
+  if (!hasSplitStackCallingConv(MF.getFunction(), Is64Bit))
+    return DiagnoseUnsupported(
+        "segmented stacks do not support this calling convention");
+
+  // __morestack keeps return values in AX and DX, but not in CX.
+  auto ReturnsInCX = [&](const MachineBasicBlock &MBB) {
+    return MBB.isReturnBlock() && !MBB.back().isCall() &&
+           MBB.back().readsRegister(X86::RCX, TRI);
+  };
+  if (any_of(MF, ReturnsInCX))
+    return DiagnoseUnsupported("segmented stacks do not support return values "
+                               "in more than two registers");
 
   // Under the large code model, __morestack is called indirectly. See below.
   // FIXME: Add retpoline support and remove the error here.
