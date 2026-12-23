@@ -1,9 +1,6 @@
 // The entry check covers the padding of a realigned frame and the arguments
 // that the function passes on the stack.
 
-// FIXME: The entry check ignores padding and outgoing arguments.
-// XFAIL: *
-
 // RUN: %clang_x64 -O0 %s -o %t && %t
 // RUN: %clang_x64 -O2 %s -o %t && %t
 // RUN: %if split-stack-x86 %{ %clang_x86 -O0 %s -o %t && %t %}

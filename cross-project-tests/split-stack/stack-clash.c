@@ -1,9 +1,6 @@
 // The entry check goes before the probes of -fstack-clash-protection, also if
 // they form a loop that realigns the stack.
 
-// FIXME: The entry check jumps over the first probes.
-// XFAIL: *
-
 // RUN: %clang_x64 -fstack-clash-protection -O0 %s -o %t && %t
 // RUN: %clang_x64 -fstack-clash-protection -O2 %s -o %t && %t
 // RUN: %if split-stack-x86 %{ %clang_x86 -fstack-clash-protection -O0 %s -o %t && %t %}

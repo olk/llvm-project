@@ -11,7 +11,7 @@ declare void @dummy_use(ptr, i64)
 define void @realigned(i64 %a) "split-stack" "probe-stack"="inline-asm" {
 ; X64-LABEL: realigned:
 ; X64:       # %bb.0:
-; X64-NEXT:    leaq -8184(%rsp), %r11
+; X64-NEXT:    leaq -24568(%rsp), %r11
 ; X64-NEXT:    cmpq %fs:112, %r11
 ; X64-NEXT:    jbe .LBB0_1
 ; X64-NEXT:  .LBB0_2:
@@ -50,7 +50,7 @@ define void @realigned(i64 %a) "split-stack" "probe-stack"="inline-asm" {
 ; X64-NEXT:    retq
 ; X64-NEXT:  .LBB0_1:
 ; X64-NEXT:    .cfi_restore %rbp
-; X64-NEXT:    movl $8184, %r10d # imm = 0x1FF8
+; X64-NEXT:    movl $24568, %r10d # imm = 0x5FF8
 ; X64-NEXT:    movl $0, %r11d
 ; X64-NEXT:    callq __morestack
 ; X64-NEXT:    retq
@@ -58,7 +58,7 @@ define void @realigned(i64 %a) "split-stack" "probe-stack"="inline-asm" {
 ;
 ; X86-LABEL: realigned:
 ; X86:       # %bb.0:
-; X86-NEXT:    leal -8188(%esp), %ecx
+; X86-NEXT:    leal -24588(%esp), %ecx
 ; X86-NEXT:    cmpl %gs:48, %ecx
 ; X86-NEXT:    jbe .LBB0_1
 ; X86-NEXT:  .LBB0_2:
@@ -102,7 +102,7 @@ define void @realigned(i64 %a) "split-stack" "probe-stack"="inline-asm" {
 ; X86-NEXT:  .LBB0_1:
 ; X86-NEXT:    .cfi_restore %ebp
 ; X86-NEXT:    pushl $8
-; X86-NEXT:    pushl $8188 # imm = 0x1FFC
+; X86-NEXT:    pushl $24588 # imm = 0x600C
 ; X86-NEXT:    calll __morestack
 ; X86-NEXT:    retl
 ; X86-NEXT:    jmp .LBB0_2

@@ -64,7 +64,7 @@ define i32 @test_basic(i32 %l) #0 {
 ; X86-NEXT:    .cfi_restore %ebp
 ; X86-NEXT:    .cfi_restore %esi
 ; X86-NEXT:    pushl $4
-; X86-NEXT:    pushl $12
+; X86-NEXT:    pushl $28
 ; X86-NEXT:    calll __morestack
 ; X86-NEXT:    retl
 ; X86-NEXT:    jmp .LBB0_2

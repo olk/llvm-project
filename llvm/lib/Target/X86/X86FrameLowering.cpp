@@ -1416,6 +1416,23 @@ X86FrameLowering::calculateMaxStackAlign(const MachineFunction &MF) const {
   return MaxAlign.value();
 }
 
+uint64_t X86FrameLowering::getMaxStackUse(const MachineFunction &MF) const {
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  uint64_t Size = MFI.getStackSize();
+
+  // To realign the stack, emitPrologue rounds the stack pointer down, and the
+  // size of what it allocates below it up. Both skip less than the alignment.
+  if (TRI->hasStackRealignment(MF))
+    Size += 2 * calculateMaxStackAlign(MF);
+
+  // Without a reserved call frame, the stack size does not include the
+  // arguments that the function passes on the stack.
+  if (!hasReservedCallFrame(MF))
+    Size += alignTo(MFI.getMaxCallFrameSize(), getStackAlign());
+
+  return Size;
+}
+
 void X86FrameLowering::BuildStackAlignAND(MachineBasicBlock &MBB,
                                           MachineBasicBlock::iterator MBBI,
                                           const DebugLoc &DL, Register Reg,
@@ -3595,7 +3612,7 @@ void X86FrameLowering::adjustForSegmentedStacks(
   // Eventually StackSize will be calculated by a link-time pass; which will
   // also decide whether checking code needs to be injected into this particular
   // prologue.
-  StackSize = MFI.getStackSize();
+  StackSize = getMaxStackUse(MF);
 
   if (!MFI.needsSplitStackProlog())
     return;

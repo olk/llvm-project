@@ -246,6 +246,10 @@ private:
 
   uint64_t calculateMaxStackAlign(const MachineFunction &MF) const;
 
+  /// Returns an upper bound for the stack that the function uses below its
+  /// return address, apart from dynamic allocas.
+  uint64_t getMaxStackUse(const MachineFunction &MF) const;
+
   /// Emit target stack probe as a call to a helper function
   void emitStackProbeCall(
       MachineFunction &MF, MachineBasicBlock &MBB,
