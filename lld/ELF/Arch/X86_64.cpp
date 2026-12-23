@@ -48,6 +48,8 @@ public:
   void relocateAlloc(InputSection &sec, uint8_t *buf) const override;
   bool adjustPrologueForCrossSplitStack(uint8_t *loc, uint8_t *end,
                                         uint8_t stOther) const override;
+  bool supportsMorestackNonSplit(const uint8_t *loc,
+                                 const uint8_t *end) const override;
   bool deleteFallThruJmpInsn(InputSection &is,
                              InputSection *nextIS) const override;
   bool relaxOnce(int pass) const override;
@@ -1468,6 +1470,10 @@ bool X86_64::adjustPrologueForCrossSplitStack(uint8_t *loc, uint8_t *end,
     return false;
   }
 
+  // Skip the "endbr64" of -fcf-protection=branch.
+  if (end - loc >= 4 && memcmp(loc, "\xf3\x0f\x1e\xfa", 4) == 0)
+    loc += 4;
+
   if (loc + 8 >= end)
     return false;
 
@@ -1490,6 +1496,17 @@ bool X86_64::adjustPrologueForCrossSplitStack(uint8_t *loc, uint8_t *end,
     return true;
   }
   return false;
+}
+
+// With -fcf-protection=branch, GCC puts an endbr64 in front of the lea with
+// which a variadic function gets the address of its arguments.
+// __morestack_non_split expects this lea directly behind the ret. If it does
+// not find the lea, the function can read its arguments from a wrong address.
+bool X86_64::supportsMorestackNonSplit(const uint8_t *loc,
+                                       const uint8_t *end) const {
+  // ret; endbr64; lea 24(%rbp),%r11
+  return end - loc < 9 ||
+         memcmp(loc, "\xc3\xf3\x0f\x1e\xfa\x4c\x8d\x5d\x18", 9) != 0;
 }
 
 void X86_64::relocateAlloc(InputSection &sec, uint8_t *buf) const {

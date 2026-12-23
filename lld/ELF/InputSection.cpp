@@ -1262,7 +1262,8 @@ void InputSection::relocate(Ctx &ctx, uint8_t *buf, uint8_t *bufEnd) {
 // For each function-defining prologue, find any calls to __morestack,
 // and replace them with calls to __morestack_non_split.
 static void switchMorestackCallsToMorestackNonSplit(
-    Ctx &ctx, DenseSet<Defined *> &prologues,
+    Ctx &ctx, const InputSection &sec, const uint8_t *buf, const uint8_t *end,
+    DenseSet<Defined *> &prologues,
     SmallVector<Relocation *, 0> &morestackCalls) {
 
   // If the target adjusted a function's prologue, all calls to
@@ -1291,6 +1292,11 @@ static void switchMorestackCallsToMorestackNonSplit(
       ++it;
     // Adjust all calls inside the function.
     while (it != morestackCalls.end() && (*it)->offset < f->value + f->size) {
+      if (!ctx.target->supportsMorestackNonSplit(buf + (*it)->offset + 4, end))
+        Err(ctx) << &sec << ": " << f->getName()
+                 << " (with -fsplit-stack) calls code without -fsplit-stack, "
+                    "but __morestack_non_split does not support variadic "
+                    "functions with -fcf-protection=branch";
       (*it)->sym = moreStackNonSplit;
       ++it;
     }
@@ -1356,7 +1362,8 @@ void InputSection::adjustSplitStackFunctionPrologues(Ctx &ctx, uint8_t *buf,
   }
 
   if (ctx.target->needsMoreStackNonSplit)
-    switchMorestackCallsToMorestackNonSplit(ctx, prologues, morestackCalls);
+    switchMorestackCallsToMorestackNonSplit(ctx, *this, buf, end, prologues,
+                                            morestackCalls);
 }
 
 template <class ELFT> void InputSection::writeTo(Ctx &ctx, uint8_t *buf) {

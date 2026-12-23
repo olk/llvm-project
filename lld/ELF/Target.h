@@ -85,6 +85,13 @@ public:
   virtual bool adjustPrologueForCrossSplitStack(uint8_t *loc, uint8_t *end,
                                                 uint8_t stOther) const;
 
+  // Returns whether __morestack_non_split supports the function whose code
+  // behind the call of __morestack is at loc.
+  virtual bool supportsMorestackNonSplit(const uint8_t *loc,
+                                         const uint8_t *end) const {
+    return true;
+  }
+
   // Return true if we can reach dst from src with RelType type.
   virtual bool inBranchRange(RelType type, uint64_t src,
                              uint64_t dst) const;
