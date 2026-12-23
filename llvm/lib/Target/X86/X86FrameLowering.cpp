@@ -1553,7 +1553,7 @@ void X86FrameLowering::BuildStackAlignAND(MachineBasicBlock &MBB,
         footMBB->addSuccessor(&MBB);
       }
 
-      fullyRecomputeLiveIns({footMBB, bodyMBB, headMBB, &MBB});
+      fullyRecomputeLiveIns({footMBB, bodyMBB, headMBB, &MBB, entryMBB});
     }
   } else {
     MachineInstr *MI = BuildMI(MBB, MBBI, DL, TII.get(AndOp), Reg)
@@ -3575,7 +3575,11 @@ void X86FrameLowering::adjustForSegmentedStacks(
 
   // To support shrink-wrapping we would need to insert the new blocks
   // at the right place and update the branches to PrologueMBB.
-  assert(&(*MF.begin()) == &PrologueMBB && "Shrink-wrapping not supported yet");
+  assert(MFI.getSavePoints().empty() && "Shrink-wrapping not supported yet");
+
+  // The prologue does not start in PrologueMBB if it probes a realigned stack.
+  // See BuildStackAlignAND.
+  MachineBasicBlock &EntryMBB = MF.front();
 
   unsigned ScratchReg = GetScratchRegister(Is64Bit, IsLP64, MF, true);
   assert(!MF.getRegInfo().isLiveIn(ScratchReg) &&
@@ -3608,7 +3612,7 @@ void X86FrameLowering::adjustForSegmentedStacks(
   // The MOV R10, RAX needs to be in a different block, since the RET we emit in
   // allocMBB needs to be last (terminating) instruction.
 
-  for (const auto &LI : PrologueMBB.liveins()) {
+  for (const auto &LI : EntryMBB.liveins()) {
     allocMBB->addLiveIn(LI);
     checkMBB->addLiveIn(LI);
   }
@@ -3744,7 +3748,7 @@ void X86FrameLowering::adjustForSegmentedStacks(
   // This jump is taken if SP >= (Stacklet Limit + Stack Space required).
   // It jumps to normal execution of the function body.
   BuildMI(checkMBB, DL, TII.get(X86::JCC_1))
-      .addMBB(&PrologueMBB)
+      .addMBB(&EntryMBB)
       .addImm(X86::COND_A);
 
   // On 32 bit we first push the arguments size and then the frame size. On 64
@@ -3814,10 +3818,10 @@ void X86FrameLowering::adjustForSegmentedStacks(
   else
     BuildMI(allocMBB, DL, TII.get(X86::MORESTACK_RET));
 
-  allocMBB->addSuccessor(&PrologueMBB);
+  allocMBB->addSuccessor(&EntryMBB);
 
   checkMBB->addSuccessor(allocMBB, BranchProbability::getZero());
-  checkMBB->addSuccessor(&PrologueMBB, BranchProbability::getOne());
+  checkMBB->addSuccessor(&EntryMBB, BranchProbability::getOne());
 
 #ifdef EXPENSIVE_CHECKS
   MF.verify();
