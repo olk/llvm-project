@@ -8,6 +8,11 @@
 # An unknown prologue gives a match failure
 # CHECK: error: {{.*}}.o:(.text): unknown_prologue (with -fsplit-stack) calls non_split (without -fsplit-stack), but couldn't adjust its prologue
 
+# A .note.GNU-no-split-stack section does not excuse a function that calls
+# __morestack.
+# RUN: llvm-mc -filetype=obj -triple=x86_64-unknown-linux --defsym NOTE=1 %s -o %t4.o
+# RUN: not ld.lld --defsym __morestack=0x100 --defsym __morestack_non_split=0x200 %t4.o %t2.o %t3.o -o /dev/null 2>&1 | FileCheck %s
+
 # RUN: not ld.lld -r --defsym __morestack=0x100 %t1.o %t2.o -o /dev/null 2>&1 | FileCheck %s -check-prefix=RELOCATABLE
 # RELOCATABLE: cannot mix split-stack and non-split-stack in a relocatable link
 
@@ -33,3 +38,6 @@ unknown_prologue:
 	.size	unknown_prologue,. - unknown_prologue
 
 	.section	.note.GNU-split-stack,"",@progbits
+.ifdef NOTE
+	.section	.note.GNU-no-split-stack,"",@progbits
+.endif

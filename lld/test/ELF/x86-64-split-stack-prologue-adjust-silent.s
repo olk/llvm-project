@@ -7,26 +7,22 @@
 
 # An unknown prologue ordinarily gives a match failure, except that this
 # object file includes a .note.GNU-no-split-stack section, which tells the
-# linker to expect such prologues, and therefore not error.
+# linker to expect functions without a stack check, and therefore not error.
 
-# CHECK: __morestack
+# CHECK:      <no_split_stack>:
+# CHECK-NEXT:   pushq %rbp
 
 	.text
 
-	.global	unknown_prologue
-	.type	unknown_prologue,@function
-unknown_prologue:
+	.global	no_split_stack
+	.type	no_split_stack,@function
+no_split_stack:
 	push %rbp
 	mov %rsp,%rbp
-	cmp %fs:0x70,%rsp
-	jae 1f
-	callq __morestack
-	retq
-1:
 	callq non_split
 	leaveq
 	retq
 
-	.size unknown_prologue,. - unknown_prologue
+	.size no_split_stack,. - no_split_stack
 	.section .note.GNU-split-stack,"",@progbits
 	.section .note.GNU-no-split-stack,"",@progbits

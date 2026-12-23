@@ -1320,6 +1320,7 @@ void InputSection::adjustSplitStackFunctionPrologues(Ctx &ctx, uint8_t *buf,
                                                      uint8_t *end) {
   DenseSet<Defined *> prologues;
   SmallVector<Relocation *, 0> morestackCalls;
+  SmallVector<std::pair<Defined *, Symbol *>, 0> failures;
 
   for (Relocation &rel : relocs()) {
     // Ignore calls into the split-stack api.
@@ -1352,15 +1353,22 @@ void InputSection::adjustSplitStackFunctionPrologues(Ctx &ctx, uint8_t *buf,
 
     if (Defined *f = getEnclosingFunction(rel.offset)) {
       prologues.insert(f);
-      if (ctx.target->adjustPrologueForCrossSplitStack(buf + f->value, end,
-                                                       f->stOther))
-        continue;
-      if (!getFile()->someNoSplitStack)
-        Err(ctx)
-            << this << ": " << f->getName() << " (with -fsplit-stack) calls "
-            << rel.sym->getName()
-            << " (without -fsplit-stack), but couldn't adjust its prologue";
+      if (!ctx.target->adjustPrologueForCrossSplitStack(buf + f->value, end,
+                                                        f->stOther))
+        failures.emplace_back(f, rel.sym);
     }
+  }
+
+  for (auto [f, callee] : failures) {
+    // An object with a .note.GNU-no-split-stack section has functions without a
+    // stack check. A function that calls __morestack is not one of them.
+    bool hasCheck = any_of(morestackCalls, [f = f](const Relocation *rel) {
+      return f->value <= rel->offset && rel->offset < f->value + f->size;
+    });
+    if (hasCheck || !getFile()->someNoSplitStack)
+      Err(ctx) << this << ": " << f->getName() << " (with -fsplit-stack) calls "
+               << callee->getName()
+               << " (without -fsplit-stack), but couldn't adjust its prologue";
   }
 
   if (ctx.target->needsMoreStackNonSplit)
