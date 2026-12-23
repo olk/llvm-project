@@ -31,7 +31,7 @@
 ; RUN: llc < %s -mcpu=generic -mtriple=x86_64-linux  -verify-machineinstrs -enable-new-pm | FileCheck %s -check-prefix=X64-Linux
 
 ; X64-Solaris: Segmented stacks not supported on this platform
-; X86-FreeBSD: Segmented stacks not supported on FreeBSD i386
+; X86-FreeBSD: Segmented stacks not supported on this platform
 
 ; Just to prevent the alloca from being optimized away
 declare void @dummy_use(ptr, i32)

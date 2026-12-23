@@ -3583,11 +3583,37 @@ static unsigned GetScratchRegister(bool Is64Bit, bool IsLP64,
 // limit.
 static const uint64_t kSplitStackAvailable = 256;
 
+std::optional<X86FrameLowering::SplitStackGuard>
+X86FrameLowering::getSplitStackGuard() const {
+  if (Is64Bit) {
+    if (STI.isTargetLinux())
+      return SplitStackGuard{X86::FS, IsLP64 ? 0x70u : 0x40u};
+    if (STI.isTargetDarwin()) // See pthread_machdep.h. Steal TLS slot 90.
+      return SplitStackGuard{X86::GS, 0x60 + 90 * 8};
+    if (STI.isTargetWin64()) // pvArbitrary, reserved for application use
+      return SplitStackGuard{X86::GS, 0x28};
+    if (STI.isTargetFreeBSD())
+      return SplitStackGuard{X86::FS, 0x18};
+    if (STI.isTargetDragonFly()) // use tls_tcb.tcb_segstack
+      return SplitStackGuard{X86::FS, 0x20};
+    return std::nullopt;
+  }
+
+  if (STI.isTargetLinux())
+    return SplitStackGuard{X86::GS, 0x30};
+  if (STI.isTargetDarwin())
+    return SplitStackGuard{X86::GS, 0x48 + 90 * 4};
+  if (STI.isTargetWin32()) // pvArbitrary, reserved for application use
+    return SplitStackGuard{X86::FS, 0x14};
+  if (STI.isTargetDragonFly()) // use tls_tcb.tcb_segstack
+    return SplitStackGuard{X86::FS, 0x10};
+  return std::nullopt;
+}
+
 void X86FrameLowering::adjustForSegmentedStacks(
     MachineFunction &MF, MachineBasicBlock &PrologueMBB) const {
   MachineFrameInfo &MFI = MF.getFrameInfo();
   uint64_t StackSize;
-  unsigned TlsReg, TlsOffset;
   DebugLoc DL;
 
   // To support shrink-wrapping we would need to insert the new blocks
@@ -3604,9 +3630,8 @@ void X86FrameLowering::adjustForSegmentedStacks(
 
   if (MF.getFunction().isVarArg())
     report_fatal_error("Segmented stacks do not support vararg functions.");
-  if (!STI.isTargetLinux() && !STI.isTargetDarwin() && !STI.isTargetWin32() &&
-      !STI.isTargetWin64() && !STI.isTargetFreeBSD() &&
-      !STI.isTargetDragonFly())
+  std::optional<SplitStackGuard> Guard = getSplitStackGuard();
+  if (!Guard)
     report_fatal_error("Segmented stacks not supported on this platform.");
 
   // Eventually StackSize will be calculated by a link-time pass; which will
@@ -3646,25 +3671,6 @@ void X86FrameLowering::adjustForSegmentedStacks(
 
   // Read the limit off the current stacklet off the stack_guard location.
   if (Is64Bit) {
-    if (STI.isTargetLinux()) {
-      TlsReg = X86::FS;
-      TlsOffset = IsLP64 ? 0x70 : 0x40;
-    } else if (STI.isTargetDarwin()) {
-      TlsReg = X86::GS;
-      TlsOffset = 0x60 + 90 * 8; // See pthread_machdep.h. Steal TLS slot 90.
-    } else if (STI.isTargetWin64()) {
-      TlsReg = X86::GS;
-      TlsOffset = 0x28; // pvArbitrary, reserved for application use
-    } else if (STI.isTargetFreeBSD()) {
-      TlsReg = X86::FS;
-      TlsOffset = 0x18;
-    } else if (STI.isTargetDragonFly()) {
-      TlsReg = X86::FS;
-      TlsOffset = 0x20; // use tls_tcb.tcb_segstack
-    } else {
-      report_fatal_error("Segmented stacks not supported on this platform.");
-    }
-
     if (CompareStackPointer)
       ScratchReg = IsLP64 ? X86::RSP : X86::ESP;
     else
@@ -3681,27 +3687,9 @@ void X86FrameLowering::adjustForSegmentedStacks(
         .addReg(0)
         .addImm(1)
         .addReg(0)
-        .addImm(TlsOffset)
-        .addReg(TlsReg);
+        .addImm(Guard->Offset)
+        .addReg(Guard->SegmentReg);
   } else {
-    if (STI.isTargetLinux()) {
-      TlsReg = X86::GS;
-      TlsOffset = 0x30;
-    } else if (STI.isTargetDarwin()) {
-      TlsReg = X86::GS;
-      TlsOffset = 0x48 + 90 * 4;
-    } else if (STI.isTargetWin32()) {
-      TlsReg = X86::FS;
-      TlsOffset = 0x14; // pvArbitrary, reserved for application use
-    } else if (STI.isTargetDragonFly()) {
-      TlsReg = X86::FS;
-      TlsOffset = 0x10; // use tls_tcb.tcb_segstack
-    } else if (STI.isTargetFreeBSD()) {
-      report_fatal_error("Segmented stacks not supported on FreeBSD i386.");
-    } else {
-      report_fatal_error("Segmented stacks not supported on this platform.");
-    }
-
     if (CompareStackPointer)
       ScratchReg = X86::ESP;
     else
@@ -3719,8 +3707,8 @@ void X86FrameLowering::adjustForSegmentedStacks(
           .addReg(0)
           .addImm(0)
           .addReg(0)
-          .addImm(TlsOffset)
-          .addReg(TlsReg);
+          .addImm(Guard->Offset)
+          .addReg(Guard->SegmentReg);
     } else if (STI.isTargetDarwin()) {
 
       // TlsOffset doesn't fit into a mod r/m byte so we need an extra register.
@@ -3748,14 +3736,14 @@ void X86FrameLowering::adjustForSegmentedStacks(
             .addReg(ScratchReg2, RegState::Kill);
 
       BuildMI(checkMBB, DL, TII.get(X86::MOV32ri), ScratchReg2)
-          .addImm(TlsOffset);
+          .addImm(Guard->Offset);
       BuildMI(checkMBB, DL, TII.get(X86::CMP32rm))
           .addReg(ScratchReg)
           .addReg(ScratchReg2)
           .addImm(1)
           .addReg(0)
           .addImm(0)
-          .addReg(TlsReg);
+          .addReg(Guard->SegmentReg);
 
       if (SaveScratch2)
         BuildMI(checkMBB, DL, TII.get(X86::POP32r), ScratchReg2);

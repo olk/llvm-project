@@ -16,6 +16,7 @@
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/TargetFrameLowering.h"
 #include "llvm/Support/TypeSize.h"
+#include <optional>
 
 namespace llvm {
 
@@ -80,6 +81,16 @@ public:
 
   void adjustForSegmentedStacks(MachineFunction &MF,
                                 MachineBasicBlock &PrologueMBB) const override;
+
+  /// Where a thread keeps the stack limit that split-stack functions check.
+  struct SplitStackGuard {
+    MCRegister SegmentReg;
+    unsigned Offset;
+  };
+
+  /// Returns the location of the stack limit, or std::nullopt if the target
+  /// system does not support segmented stacks.
+  std::optional<SplitStackGuard> getSplitStackGuard() const;
 
   void adjustForHiPEPrologue(MachineFunction &MF,
                              MachineBasicBlock &PrologueMBB) const override;

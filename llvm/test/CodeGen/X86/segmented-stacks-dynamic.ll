@@ -2,6 +2,7 @@
 ; RUN: llc < %s -mcpu=generic -mtriple=i686-linux -verify-machineinstrs | FileCheck %s -check-prefix=X86
 ; RUN: llc < %s -mcpu=generic -mtriple=x86_64-linux -verify-machineinstrs | FileCheck %s -check-prefix=X64
 ; RUN: llc < %s -mcpu=generic -mtriple=x86_64-linux-gnux32 -verify-machineinstrs | FileCheck %s -check-prefix=X32ABI
+; RUN: llc < %s -mcpu=generic -mtriple=x86_64-freebsd -verify-machineinstrs | FileCheck %s -check-prefix=X64-FreeBSD
 ; RUN: llc < %s -mcpu=generic -mtriple=i686-linux -filetype=obj
 ; RUN: llc < %s -mcpu=generic -mtriple=x86_64-linux -filetype=obj
 ; RUN: llc < %s -mcpu=generic -mtriple=x86_64-linux-gnux32 -filetype=obj
@@ -178,6 +179,61 @@ define i32 @test_basic(i32 %l) #0 {
 ; X32ABI-NEXT:    callq __morestack
 ; X32ABI-NEXT:    retq
 ; X32ABI-NEXT:    jmp .LBB0_2
+;
+; X64-FreeBSD-LABEL: test_basic:
+; X64-FreeBSD:       # %bb.0:
+; X64-FreeBSD-NEXT:    cmpq %fs:24, %rsp
+; X64-FreeBSD-NEXT:    jbe .LBB0_1
+; X64-FreeBSD-NEXT:  .LBB0_2:
+; X64-FreeBSD-NEXT:    pushq %rbp
+; X64-FreeBSD-NEXT:    .cfi_def_cfa_offset 16
+; X64-FreeBSD-NEXT:    .cfi_offset %rbp, -16
+; X64-FreeBSD-NEXT:    movq %rsp, %rbp
+; X64-FreeBSD-NEXT:    .cfi_def_cfa_register %rbp
+; X64-FreeBSD-NEXT:    pushq %rbx
+; X64-FreeBSD-NEXT:    pushq %rax
+; X64-FreeBSD-NEXT:    .cfi_offset %rbx, -24
+; X64-FreeBSD-NEXT:    movl %edi, %ebx
+; X64-FreeBSD-NEXT:    movq %rsp, %rdi
+; X64-FreeBSD-NEXT:    movl %ebx, %eax
+; X64-FreeBSD-NEXT:    leaq 15(,%rax,4), %rax
+; X64-FreeBSD-NEXT:    andq $-16, %rax
+; X64-FreeBSD-NEXT:    subq %rax, %rdi
+; X64-FreeBSD-NEXT:    cmpq %rdi, %fs:24
+; X64-FreeBSD-NEXT:    jg .LBB0_4
+; X64-FreeBSD-NEXT:  # %bb.3:
+; X64-FreeBSD-NEXT:    movq %rdi, %rsp
+; X64-FreeBSD-NEXT:    jmp .LBB0_5
+; X64-FreeBSD-NEXT:  .LBB0_4:
+; X64-FreeBSD-NEXT:    movq %rax, %rdi
+; X64-FreeBSD-NEXT:    callq __morestack_allocate_stack_space
+; X64-FreeBSD-NEXT:    movq %rax, %rdi
+; X64-FreeBSD-NEXT:  .LBB0_5:
+; X64-FreeBSD-NEXT:    movl %ebx, %esi
+; X64-FreeBSD-NEXT:    callq dummy_use@PLT
+; X64-FreeBSD-NEXT:    testl %ebx, %ebx
+; X64-FreeBSD-NEXT:    je .LBB0_6
+; X64-FreeBSD-NEXT:  # %bb.8: # %false
+; X64-FreeBSD-NEXT:    decl %ebx
+; X64-FreeBSD-NEXT:    movl %ebx, %edi
+; X64-FreeBSD-NEXT:    callq test_basic@PLT
+; X64-FreeBSD-NEXT:    jmp .LBB0_7
+; X64-FreeBSD-NEXT:  .LBB0_6: # %true
+; X64-FreeBSD-NEXT:    xorl %eax, %eax
+; X64-FreeBSD-NEXT:  .LBB0_7: # %true
+; X64-FreeBSD-NEXT:    leaq -8(%rbp), %rsp
+; X64-FreeBSD-NEXT:    popq %rbx
+; X64-FreeBSD-NEXT:    popq %rbp
+; X64-FreeBSD-NEXT:    .cfi_def_cfa %rsp, 8
+; X64-FreeBSD-NEXT:    retq
+; X64-FreeBSD-NEXT:  .LBB0_1:
+; X64-FreeBSD-NEXT:    .cfi_restore %rbx
+; X64-FreeBSD-NEXT:    .cfi_restore %rbp
+; X64-FreeBSD-NEXT:    movl $24, %r10d
+; X64-FreeBSD-NEXT:    movl $0, %r11d
+; X64-FreeBSD-NEXT:    callq __morestack
+; X64-FreeBSD-NEXT:    retq
+; X64-FreeBSD-NEXT:    jmp .LBB0_2
         %mem = alloca i32, i32 %l
         call void @dummy_use (ptr %mem, i32 %l)
         %terminate = icmp eq i32 %l, 0

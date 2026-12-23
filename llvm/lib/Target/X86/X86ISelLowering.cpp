@@ -27014,7 +27014,10 @@ SDValue
 X86TargetLowering::LowerDYNAMIC_STACKALLOC(SDValue Op,
                                            SelectionDAG &DAG) const {
   MachineFunction &MF = DAG.getMachineFunction();
-  bool SplitStack = MF.shouldSplitStack();
+  // X86FrameLowering reports an error if the target system does not support
+  // segmented stacks.
+  bool SplitStack = MF.shouldSplitStack() &&
+                    Subtarget.getFrameLowering()->getSplitStackGuard();
   bool EmitStackProbeCall = hasStackProbeSymbol(MF);
   bool Lower = (Subtarget.isOSWindows() && !Subtarget.isTargetMachO()) ||
                SplitStack || EmitStackProbeCall;
@@ -38368,8 +38371,9 @@ X86TargetLowering::EmitLoweredSegAlloca(MachineInstr &MI,
   const bool Is64Bit = Subtarget.is64Bit();
   const bool IsLP64 = Subtarget.isTarget64BitLP64();
 
-  const unsigned TlsReg = Is64Bit ? X86::FS : X86::GS;
-  const unsigned TlsOffset = IsLP64 ? 0x70 : Is64Bit ? 0x40 : 0x30;
+  const std::optional<X86FrameLowering::SplitStackGuard> Guard =
+      Subtarget.getFrameLowering()->getSplitStackGuard();
+  assert(Guard && "Target system does not support segmented stacks");
 
   // BB:
   //  ... [Till the alloca]
@@ -38418,8 +38422,8 @@ X86TargetLowering::EmitLoweredSegAlloca(MachineInstr &MI,
   BuildMI(BB, MIMD, TII->get(IsLP64 ? X86::SUB64rr:X86::SUB32rr), SPLimitVReg)
     .addReg(tmpSPVReg).addReg(sizeVReg);
   BuildMI(BB, MIMD, TII->get(IsLP64 ? X86::CMP64mr:X86::CMP32mr))
-    .addReg(0).addImm(1).addReg(0).addImm(TlsOffset).addReg(TlsReg)
-    .addReg(SPLimitVReg);
+    .addReg(0).addImm(1).addReg(0).addImm(Guard->Offset)
+    .addReg(Guard->SegmentReg).addReg(SPLimitVReg);
   BuildMI(BB, MIMD, TII->get(X86::JCC_1)).addMBB(mallocMBB).addImm(X86::COND_G);
 
   // bumpMBB simply decreases the stack pointer, since we know the current
