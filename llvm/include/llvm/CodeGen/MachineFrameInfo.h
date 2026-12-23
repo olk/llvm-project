@@ -422,7 +422,13 @@ public:
   // non-existent prologue, it would fail with an error. Mark the object file so
   // that such failures are not errors. See this Go language bug-report
   // https://go-review.googlesource.com/c/go/+/148819/
+  //
+  // A function that forwards its variadic arguments has to stay on the stack
+  // segment of its caller. The size of the arguments is unknown, so they cannot
+  // be copied to another segment.
   bool needsSplitStackProlog() const {
+    if (hasMustTailInVarArgFunc())
+      return false;
     return getStackSize() != 0 || hasTailCall();
   }
 

@@ -13,7 +13,7 @@
 
 ;--- varargs.ll
 ; CHECK: error: {{.*}}in function varargs_nest {{.*}}: segmented stacks need {{R10|ECX}} to access variadic arguments, but it holds an argument
-; CHECK: error: {{.*}}in function forward {{.*}}: segmented stacks do not support functions that forward variadic arguments
+; CHECK: error: {{.*}}in function forward {{.*}}: segmented stacks do not support functions that forward variadic arguments and need {{[0-9]+}} bytes of stack
 ; CHECK-NOT: error:
 
 declare void @llvm.va_start.p0(ptr)
@@ -28,9 +28,10 @@ define void @varargs_nest(ptr nest %chain, ...) "split-stack" {
   ret void
 }
 
-define void @forward(ptr %this, ...) "split-stack" "thunk" {
-  %adjusted = getelementptr i8, ptr %this, i32 8
-  musttail call void (ptr, ...) @callee(ptr %adjusted, ...)
+define void @forward(ptr %this, ...) "split-stack" {
+  %mem = alloca [250 x i8]
+  call void @dummy_use(ptr %mem)
+  musttail call void (ptr, ...) @callee(ptr %this, ...)
   ret void
 }
 

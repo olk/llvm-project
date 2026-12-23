@@ -13,6 +13,7 @@ declare void @llvm.va_start.p0(ptr)
 declare void @llvm.va_end.p0(ptr)
 declare void @use_va_list(ptr)
 declare void @dummy_use(ptr)
+declare void @callee(ptr, ...)
 
 define void @varargs(i32 %count, ...) "split-stack" {
 ; OBJ64-LABEL: <varargs>:
@@ -353,5 +354,100 @@ define void @no_va_start(i32 %count, ...) "split-stack" {
 ; X86-NEXT:    jmp .LBB3_2
   %mem = alloca i32
   call void @dummy_use(ptr %mem)
+  ret void
+}
+
+; This function has no check, because it also forwards its variadic arguments.
+; Saving the vector registers would take too much stack for that.
+define void @forward_and_read(ptr %this, ...) "split-stack" "target-features"="-sse" {
+; X64-LABEL: forward_and_read:
+; X64:       # %bb.0:
+; X64-NEXT:    leaq 8(%rsp), %r10
+; X64-NEXT:    pushq %rbp
+; X64-NEXT:    .cfi_def_cfa_offset 16
+; X64-NEXT:    pushq %r15
+; X64-NEXT:    .cfi_def_cfa_offset 24
+; X64-NEXT:    pushq %r14
+; X64-NEXT:    .cfi_def_cfa_offset 32
+; X64-NEXT:    pushq %r13
+; X64-NEXT:    .cfi_def_cfa_offset 40
+; X64-NEXT:    pushq %r12
+; X64-NEXT:    .cfi_def_cfa_offset 48
+; X64-NEXT:    pushq %rbx
+; X64-NEXT:    .cfi_def_cfa_offset 56
+; X64-NEXT:    subq $104, %rsp
+; X64-NEXT:    .cfi_def_cfa_offset 160
+; X64-NEXT:    .cfi_offset %rbx, -56
+; X64-NEXT:    .cfi_offset %r12, -48
+; X64-NEXT:    .cfi_offset %r13, -40
+; X64-NEXT:    .cfi_offset %r14, -32
+; X64-NEXT:    .cfi_offset %r15, -24
+; X64-NEXT:    .cfi_offset %rbp, -16
+; X64-NEXT:    movb %al, 15(%rsp) # 1-byte Spill
+; X64-NEXT:    movq %r9, %r14
+; X64-NEXT:    movq %r8, %r15
+; X64-NEXT:    movq %rcx, %r12
+; X64-NEXT:    movq %rdx, %r13
+; X64-NEXT:    movq %rsi, %rbp
+; X64-NEXT:    movq %rdi, %rbx
+; X64-NEXT:    movq %rsi, 56(%rsp)
+; X64-NEXT:    movq %rdx, 64(%rsp)
+; X64-NEXT:    movq %rcx, 72(%rsp)
+; X64-NEXT:    movq %r8, 80(%rsp)
+; X64-NEXT:    movq %r9, 88(%rsp)
+; X64-NEXT:    leaq 48(%rsp), %rax
+; X64-NEXT:    movq %rax, 32(%rsp)
+; X64-NEXT:    movq %r10, 24(%rsp)
+; X64-NEXT:    movabsq $206158430216, %rax # imm = 0x3000000008
+; X64-NEXT:    movq %rax, 16(%rsp)
+; X64-NEXT:    leaq 16(%rsp), %rdi
+; X64-NEXT:    callq use_va_list@PLT
+; X64-NEXT:    movq %rbx, %rdi
+; X64-NEXT:    movq %rbp, %rsi
+; X64-NEXT:    movq %r13, %rdx
+; X64-NEXT:    movq %r12, %rcx
+; X64-NEXT:    movq %r15, %r8
+; X64-NEXT:    movq %r14, %r9
+; X64-NEXT:    movzbl 15(%rsp), %eax # 1-byte Folded Reload
+; X64-NEXT:    addq $104, %rsp
+; X64-NEXT:    .cfi_def_cfa_offset 56
+; X64-NEXT:    popq %rbx
+; X64-NEXT:    .cfi_def_cfa_offset 48
+; X64-NEXT:    popq %r12
+; X64-NEXT:    .cfi_def_cfa_offset 40
+; X64-NEXT:    popq %r13
+; X64-NEXT:    .cfi_def_cfa_offset 32
+; X64-NEXT:    popq %r14
+; X64-NEXT:    .cfi_def_cfa_offset 24
+; X64-NEXT:    popq %r15
+; X64-NEXT:    .cfi_def_cfa_offset 16
+; X64-NEXT:    popq %rbp
+; X64-NEXT:    .cfi_def_cfa_offset 8
+; X64-NEXT:    jmp callee@PLT # TAILCALL
+;
+; X86-LABEL: forward_and_read:
+; X86:       # %bb.0:
+; X86-NEXT:    leal 4(%esp), %ecx
+; X86-NEXT:    pushl %esi
+; X86-NEXT:    .cfi_def_cfa_offset 8
+; X86-NEXT:    subl $40, %esp
+; X86-NEXT:    .cfi_def_cfa_offset 48
+; X86-NEXT:    .cfi_offset %esi, -8
+; X86-NEXT:    movl 48(%esp), %esi
+; X86-NEXT:    addl $4, %ecx
+; X86-NEXT:    movl %ecx, 16(%esp)
+; X86-NEXT:    leal 16(%esp), %eax
+; X86-NEXT:    movl %eax, (%esp)
+; X86-NEXT:    calll use_va_list@PLT
+; X86-NEXT:    movl %esi, 48(%esp)
+; X86-NEXT:    addl $40, %esp
+; X86-NEXT:    .cfi_def_cfa_offset 8
+; X86-NEXT:    popl %esi
+; X86-NEXT:    .cfi_def_cfa_offset 4
+; X86-NEXT:    jmp callee@PLT # TAILCALL
+  %args = alloca [24 x i8], align 16
+  call void @llvm.va_start.p0(ptr %args)
+  call void @use_va_list(ptr %args)
+  musttail call void (ptr, ...) @callee(ptr %this, ...)
   ret void
 }

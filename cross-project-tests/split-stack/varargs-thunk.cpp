@@ -1,9 +1,6 @@
 // The thunks of variadic virtual functions pass on all arguments, although the
 // compiler does not know how many there are.
 
-// FIXME: Variadic functions are not supported.
-// XFAIL: *
-
 // RUN: %clangxx_x64 -O0 %s -o %t && %t
 // RUN: %clangxx_x64 -O2 %s -o %t && %t
 // RUN: %if split-stack-x86 %{ %clangxx_x86 -O0 %s -o %t && %t %}

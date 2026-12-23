@@ -3629,6 +3629,8 @@ void X86FrameLowering::adjustForSegmentedStacks(
   }
   auto SetVarArgsReg = [&](MachineBasicBlock &MBB,
                            MachineBasicBlock::iterator MBBI) {
+    if (!VarArgsReg)
+      return;
     addRegOffset(BuildMI(MBB, MBBI, DL,
                          TII.get(Is64Bit && !IsLP64 ? X86::LEA64_32r
                                                     : getLEArOpcode(IsLP64)),
@@ -3636,17 +3638,27 @@ void X86FrameLowering::adjustForSegmentedStacks(
                  Is64Bit ? X86::RSP : X86::ESP, SlotSize);
   };
 
-  if (!MFI.needsSplitStackProlog()) {
-    if (VarArgsReg)
-      SetVarArgsReg(EntryMBB, EntryMBB.begin());
-    return;
-  }
-
-  auto DiagnoseUnsupported = [&MF](const Twine &Msg) {
+  auto DiagnoseUnsupported = [&](const Twine &Msg) {
     const Function &F = MF.getFunction();
     F.getContext().diagnose(
         DiagnosticInfoUnsupported(F, Msg, F.getSubprogram()));
+    SetVarArgsReg(EntryMBB, EntryMBB.begin());
   };
+
+  // Eventually StackSize will be calculated by a link-time pass; which will
+  // also decide whether checking code needs to be injected into this particular
+  // prologue.
+  const uint64_t StackSize = getMaxStackUse(MF);
+
+  if (!MFI.needsSplitStackProlog()) {
+    // A function that forwards its variadic arguments may not have a check, so
+    // its frame has to fit into the space below the stack limit.
+    if (MFI.hasMustTailInVarArgFunc() && StackSize >= kSplitStackAvailable)
+      return DiagnoseUnsupported("segmented stacks do not support functions "
+                                 "that forward variadic arguments and need " +
+                                 Twine(StackSize) + " bytes of stack");
+    return SetVarArgsReg(EntryMBB, EntryMBB.begin());
+  }
 
   std::optional<SplitStackGuard> Guard = getSplitStackGuard();
   if (!Guard)
@@ -3655,9 +3667,6 @@ void X86FrameLowering::adjustForSegmentedStacks(
   if (!hasSplitStackCallingConv(MF.getFunction(), Is64Bit))
     return DiagnoseUnsupported(
         "segmented stacks do not support this calling convention");
-  if (MFI.hasMustTailInVarArgFunc())
-    return DiagnoseUnsupported("segmented stacks do not support functions that "
-                               "forward variadic arguments");
 
   // __morestack keeps return values in AX and DX, but not in CX.
   auto ReturnsInCX = [&](const MachineBasicBlock &MBB) {
@@ -3685,11 +3694,6 @@ void X86FrameLowering::adjustForSegmentedStacks(
     return DiagnoseUnsupported("segmented stacks do not support functions that "
                                "pop " +
                                Twine(BytesToPop) + " bytes of arguments");
-
-  // Eventually StackSize will be calculated by a link-time pass; which will
-  // also decide whether checking code needs to be injected into this particular
-  // prologue.
-  uint64_t StackSize = getMaxStackUse(MF);
 
   // When the frame size is less than 256 we just compare the stack
   // boundary directly to the value of the stack pointer, per gcc.
@@ -3812,10 +3816,9 @@ void X86FrameLowering::adjustForSegmentedStacks(
       .addImm(X86::COND_A);
 
   // Linkers expect the check at the start of the function, so this comes later.
-  if (VarArgsReg) {
-    SetVarArgsReg(*checkMBB, checkMBB->getFirstTerminator());
+  SetVarArgsReg(*checkMBB, checkMBB->getFirstTerminator());
+  if (VarArgsReg)
     EntryMBB.addLiveIn(VarArgsReg);
-  }
 
   // __morestack copies the arguments to the start of the new stacklet, aligned
   // to 32 bytes. If a stacklet exists already, __morestack only compares its
