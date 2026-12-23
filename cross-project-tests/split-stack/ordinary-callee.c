@@ -5,6 +5,10 @@
 // RUN: %clang_x64 -fuse-ld=lld -O0 %s %t.o -o %t && %t
 // RUN: %clang_x64 -fuse-ld=lld -O2 %s %t.o -o %t && %t
 
+// RUN: %clang --target=i386-linux-gnu -DORDINARY -O2 -c %s -o %t.o
+// RUN: %if split-stack-x86 %{ %clang_x86 -fuse-ld=lld -O0 %s %t.o -o %t && %t %}
+// RUN: %if split-stack-x86 %{ %clang_x86 -fuse-ld=lld -O2 %s %t.o -o %t && %t %}
+
 #ifdef ORDINARY
 
 #include <stdarg.h>

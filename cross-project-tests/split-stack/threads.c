@@ -7,6 +7,8 @@
 // RUN: %clang --target=x86_64-linux-gnu -DINTERPOSER -c %s -o %t.o
 // RUN: %clang_x64 -fuse-ld=lld %s %t.o -o %t && %t
 
+// RUN: %if split-stack-x86 %{ %clang_x86 -fuse-ld=lld %s -o %t && %t %}
+
 #ifdef INTERPOSER
 
 #define _GNU_SOURCE

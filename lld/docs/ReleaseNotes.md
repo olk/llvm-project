@@ -34,6 +34,7 @@ from the [LLVM releases web site](https://llvm.org/releases/).
   They now mean what they say again; the default behavior is unchanged.
 * `--split-stack-adjust-size` now defaults to 1 MiB, as in gold, instead of
   16 KiB. x86-64 respects the option.
+* Calls from `-fsplit-stack` code to code without it are supported on i386.
 
 ### Breaking changes
 

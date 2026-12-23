@@ -39,6 +39,10 @@ public:
   void scanSectionImpl(InputSection &sec, ArrayRef<Elf_Rela> rels,
                        unsigned shard) override;
   void relocateAlloc(InputSection &sec, uint8_t *buf) const override;
+  bool adjustPrologueForCrossSplitStack(uint8_t *loc, uint8_t *end,
+                                        uint8_t stOther) const override;
+  bool supportsMorestackNonSplit(const uint8_t *loc,
+                                 const uint8_t *end) const override;
 
 private:
   void relaxTlsGdToLe(uint8_t *loc, const Relocation &rel, uint64_t val) const;
@@ -574,6 +578,50 @@ void X86::relocateAlloc(InputSection &sec, uint8_t *buf) const {
       break;
     }
   }
+}
+
+bool X86::adjustPrologueForCrossSplitStack(uint8_t *loc, uint8_t *end,
+                                           uint8_t stOther) const {
+  // Skip the "endbr32" of -fcf-protection=branch.
+  if (end - loc >= 4 && memcmp(loc, "\xf3\x0f\x1e\xfb", 4) == 0)
+    loc += 4;
+
+  // Replace "cmpl %gs:0x30,%esp" with "stc; leal 0(%esi),%esi". The following
+  // branch then always goes to the call of __morestack_non_split.
+  if (end - loc >= 7 && memcmp(loc, "\x65\x3b\x25\x30\x00\x00\x00", 7) == 0) {
+    memcpy(loc, "\xf9\x8d\xb6\x00\x00\x00\x00", 7);
+    return true;
+  }
+
+  // Adjust "leal X(%esp),%reg; cmpl %gs:0x30,%reg" to subtract
+  // splitStackAdjustSize from X. Compare both instructions, because
+  // __stack_split_initialize in libgcc begins with such a leal, too.
+  if (end - loc < 14 || loc[0] != 0x8d || (loc[1] & 0xc7) != 0x84 ||
+      loc[2] != 0x24)
+    return false;
+  const uint8_t cmp[] = {0x65, 0x3b, uint8_t(0x05 | (loc[1] & 0x38)), 0x30, 0,
+                         0,    0};
+  if (memcmp(loc + 7, cmp, sizeof(cmp)) != 0)
+    return false;
+
+  int32_t offset = read32le(loc + 3);
+  if (offset < INT32_MIN + ctx.arg.splitStackAdjustSize) {
+    Err(ctx) << getErrorLoc(ctx, loc)
+             << "split-stack prologue adjustment overflows";
+    return false;
+  }
+  write32le(loc + 3, offset - ctx.arg.splitStackAdjustSize);
+  return true;
+}
+
+// See X86_64::supportsMorestackNonSplit.
+bool X86::supportsMorestackNonSplit(const uint8_t *loc,
+                                    const uint8_t *end) const {
+  // ret [$X]; endbr32; lea 20(%ebp),%reg
+  if (loc < end)
+    loc += *loc == 0xc2 ? 3 : 1;
+  return end - loc < 7 || memcmp(loc, "\xf3\x0f\x1e\xfb\x8d", 5) != 0 ||
+         (loc[5] & 0xc7) != 0x45 || loc[6] != 0x14;
 }
 
 // If Intel Indirect Branch Tracking is enabled, we have to emit special PLT
