@@ -1,9 +1,6 @@
 // The stack of a thread also grows if the definition of pthread_create is weak,
 // as in a static C library or in the runtime of a sanitizer.
 
-// FIXME: lld does not link the wrapper of pthread_create.
-// XFAIL: *
-
 // RUN: %clang_x64 -fuse-ld=lld %s -o %t && %t
 // RUN: %if split-stack-static %{ %clang_x64 -fuse-ld=lld -static %s -o %t && %t %}
 

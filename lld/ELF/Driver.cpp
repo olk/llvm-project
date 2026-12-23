@@ -2792,8 +2792,11 @@ static std::vector<WrappedSymbol> addWrappedSymbols(Ctx &ctx,
     if (!sym)
       continue;
 
+    // References to a weak definition are not weak themselves. They become
+    // references to __wrap_, which may still have to be extracted.
+    uint8_t binding = sym->isDefined() ? uint8_t(STB_GLOBAL) : sym->binding;
     Symbol *wrap =
-        ctx.symtab->addUnusedUndefined(ss.save("__wrap_" + name), sym->binding);
+        ctx.symtab->addUnusedUndefined(ss.save("__wrap_" + name), binding);
 
     // If __real_ is referenced, pull in the symbol if it is lazy. Do this after
     // processing __wrap_ as that may have referenced __real_.
