@@ -1489,20 +1489,25 @@ bool X86_64::adjustPrologueForCrossSplitStack(uint8_t *loc, uint8_t *end,
   // compare which checks if there is X available stack space. Making X larger
   // effectively reserves that much additional space. The stack grows downward
   // so subtract the value.
-  if (memcmp(loc, "\x4c\x8d\x94\x24", 4) == 0 ||
-      memcmp(loc, "\x4c\x8d\x9c\x24", 4) == 0) {
-    // The offset bytes are encoded four bytes after the start of the
-    // instruction.
-    int32_t offset = read32le(loc + 4);
-    if (offset < INT32_MIN + ctx.arg.splitStackAdjustSize) {
-      Err(ctx) << getErrorLoc(ctx, loc)
-               << "split-stack prologue adjustment overflows";
-      return false;
-    }
-    write32le(loc + 4, offset - ctx.arg.splitStackAdjustSize);
-    return true;
+  if (end - loc < 17 || loc[0] != 0x4c || loc[1] != 0x8d ||
+      (loc[2] & 0xf7) != 0x94 || loc[3] != 0x24)
+    return false;
+  // Functions without a check can begin with the same lea, for example to probe
+  // the stack in a loop, so look for "cmp %fs:0x70,%rYY", too.
+  const uint8_t cmp[] = {
+      0x64, 0x4c, 0x3b, uint8_t(0x04 | (loc[2] & 0x38)), 0x25, 0x70, 0, 0, 0};
+  if (memcmp(loc + 8, cmp, sizeof(cmp)) != 0)
+    return false;
+
+  // The offset bytes are encoded four bytes after the start of the instruction.
+  int32_t offset = read32le(loc + 4);
+  if (offset < INT32_MIN + ctx.arg.splitStackAdjustSize) {
+    Err(ctx) << getErrorLoc(ctx, loc)
+             << "split-stack prologue adjustment overflows";
+    return false;
   }
-  return false;
+  write32le(loc + 4, offset - ctx.arg.splitStackAdjustSize);
+  return true;
 }
 
 // With -fcf-protection=branch, GCC puts an endbr64 in front of the lea with
