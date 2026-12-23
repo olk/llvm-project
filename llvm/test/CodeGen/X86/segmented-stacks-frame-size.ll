@@ -166,7 +166,7 @@ define void @dynamic_call_frame(ptr %arg, i1 %cond) "split-stack" {
 ; X64-NEXT:    subq $16, %rdi
 ; X64-NEXT:    leaq -1008(%rdi), %rcx
 ; X64-NEXT:    cmpq %rcx, %fs:112
-; X64-NEXT:    jg .LBB2_5
+; X64-NEXT:    ja .LBB2_5
 ; X64-NEXT:  # %bb.4: # %alloca
 ; X64-NEXT:    movq %rdi, %rsp
 ; X64-NEXT:    jmp .LBB2_6
@@ -220,7 +220,7 @@ define void @dynamic_call_frame(ptr %arg, i1 %cond) "split-stack" {
 ; X86-NEXT:    subl $16, %eax
 ; X86-NEXT:    leal -1008(%eax), %edx
 ; X86-NEXT:    cmpl %edx, %gs:48
-; X86-NEXT:    jg .LBB2_5
+; X86-NEXT:    ja .LBB2_5
 ; X86-NEXT:  # %bb.4: # %alloca
 ; X86-NEXT:    movl %eax, %esp
 ; X86-NEXT:    jmp .LBB2_6

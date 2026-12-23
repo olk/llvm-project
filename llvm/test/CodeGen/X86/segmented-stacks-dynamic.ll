@@ -31,7 +31,7 @@ define i32 @test_basic(i32 %l) #0 {
 ; X86-NEXT:    subl %ecx, %eax
 ; X86-NEXT:    leal -16(%eax), %edx
 ; X86-NEXT:    cmpl %edx, %gs:48
-; X86-NEXT:    jg .LBB0_4
+; X86-NEXT:    ja .LBB0_4
 ; X86-NEXT:  # %bb.3:
 ; X86-NEXT:    movl %eax, %esp
 ; X86-NEXT:    jmp .LBB0_5
@@ -91,7 +91,7 @@ define i32 @test_basic(i32 %l) #0 {
 ; X64-NEXT:    andq $-16, %rax
 ; X64-NEXT:    subq %rax, %rdi
 ; X64-NEXT:    cmpq %rdi, %fs:112
-; X64-NEXT:    jg .LBB0_4
+; X64-NEXT:    ja .LBB0_4
 ; X64-NEXT:  # %bb.3:
 ; X64-NEXT:    movq %rdi, %rsp
 ; X64-NEXT:    jmp .LBB0_5
@@ -145,7 +145,7 @@ define i32 @test_basic(i32 %l) #0 {
 ; X32ABI-NEXT:    movl %esp, %edi
 ; X32ABI-NEXT:    subl %eax, %edi
 ; X32ABI-NEXT:    cmpl %edi, %fs:64
-; X32ABI-NEXT:    jg .LBB0_4
+; X32ABI-NEXT:    ja .LBB0_4
 ; X32ABI-NEXT:  # %bb.3:
 ; X32ABI-NEXT:    movl %edi, %esp
 ; X32ABI-NEXT:    jmp .LBB0_5
@@ -201,7 +201,7 @@ define i32 @test_basic(i32 %l) #0 {
 ; X64-FreeBSD-NEXT:    andq $-16, %rax
 ; X64-FreeBSD-NEXT:    subq %rax, %rdi
 ; X64-FreeBSD-NEXT:    cmpq %rdi, %fs:24
-; X64-FreeBSD-NEXT:    jg .LBB0_4
+; X64-FreeBSD-NEXT:    ja .LBB0_4
 ; X64-FreeBSD-NEXT:  # %bb.3:
 ; X64-FreeBSD-NEXT:    movq %rdi, %rsp
 ; X64-FreeBSD-NEXT:    jmp .LBB0_5
@@ -293,7 +293,7 @@ define i32 @test_nested(ptr nest %closure, i32 %other) #0 {
 ; X86-NEXT:    subl %ecx, %eax
 ; X86-NEXT:    leal -16(%eax), %edx
 ; X86-NEXT:    cmpl %edx, %gs:48
-; X86-NEXT:    jg .LBB1_4
+; X86-NEXT:    ja .LBB1_4
 ; X86-NEXT:  # %bb.3:
 ; X86-NEXT:    movl %eax, %esp
 ; X86-NEXT:    jmp .LBB1_5
@@ -348,7 +348,7 @@ define i32 @test_nested(ptr nest %closure, i32 %other) #0 {
 ; X64-NEXT:    andq $-16, %rax
 ; X64-NEXT:    subq %rax, %rdi
 ; X64-NEXT:    cmpq %rdi, %fs:112
-; X64-NEXT:    jg .LBB1_4
+; X64-NEXT:    ja .LBB1_4
 ; X64-NEXT:  # %bb.3:
 ; X64-NEXT:    movq %rdi, %rsp
 ; X64-NEXT:    jmp .LBB1_5
@@ -400,7 +400,7 @@ define i32 @test_nested(ptr nest %closure, i32 %other) #0 {
 ; X32ABI-NEXT:    movl %esp, %edi
 ; X32ABI-NEXT:    subl %eax, %edi
 ; X32ABI-NEXT:    cmpl %edi, %fs:64
-; X32ABI-NEXT:    jg .LBB1_4
+; X32ABI-NEXT:    ja .LBB1_4
 ; X32ABI-NEXT:  # %bb.3:
 ; X32ABI-NEXT:    movl %edi, %esp
 ; X32ABI-NEXT:    jmp .LBB1_5
@@ -454,7 +454,7 @@ define i32 @test_nested(ptr nest %closure, i32 %other) #0 {
 ; X64-FreeBSD-NEXT:    andq $-16, %rax
 ; X64-FreeBSD-NEXT:    subq %rax, %rdi
 ; X64-FreeBSD-NEXT:    cmpq %rdi, %fs:24
-; X64-FreeBSD-NEXT:    jg .LBB1_4
+; X64-FreeBSD-NEXT:    ja .LBB1_4
 ; X64-FreeBSD-NEXT:  # %bb.3:
 ; X64-FreeBSD-NEXT:    movq %rdi, %rsp
 ; X64-FreeBSD-NEXT:    jmp .LBB1_5
@@ -517,7 +517,7 @@ define void @test_aligned(i32 %size) #0 {
 ; X86-NEXT:    subl %ecx, %eax
 ; X86-NEXT:    leal -16(%eax), %edx
 ; X86-NEXT:    cmpl %edx, %gs:48
-; X86-NEXT:    jg .LBB2_4
+; X86-NEXT:    ja .LBB2_4
 ; X86-NEXT:  # %bb.3:
 ; X86-NEXT:    movl %eax, %esp
 ; X86-NEXT:    jmp .LBB2_5
@@ -574,7 +574,7 @@ define void @test_aligned(i32 %size) #0 {
 ; X64-NEXT:    addq $48, %rax
 ; X64-NEXT:    subq %rax, %rdi
 ; X64-NEXT:    cmpq %rdi, %fs:112
-; X64-NEXT:    jg .LBB2_4
+; X64-NEXT:    ja .LBB2_4
 ; X64-NEXT:  # %bb.3:
 ; X64-NEXT:    movq %rdi, %rsp
 ; X64-NEXT:    jmp .LBB2_5
@@ -627,7 +627,7 @@ define void @test_aligned(i32 %size) #0 {
 ; X32ABI-NEXT:    addl $48, %eax
 ; X32ABI-NEXT:    subl %eax, %edi
 ; X32ABI-NEXT:    cmpl %edi, %fs:64
-; X32ABI-NEXT:    jg .LBB2_4
+; X32ABI-NEXT:    ja .LBB2_4
 ; X32ABI-NEXT:  # %bb.3:
 ; X32ABI-NEXT:    movl %edi, %esp
 ; X32ABI-NEXT:    jmp .LBB2_5
@@ -682,7 +682,7 @@ define void @test_aligned(i32 %size) #0 {
 ; X64-FreeBSD-NEXT:    addq $48, %rax
 ; X64-FreeBSD-NEXT:    subq %rax, %rdi
 ; X64-FreeBSD-NEXT:    cmpq %rdi, %fs:24
-; X64-FreeBSD-NEXT:    jg .LBB2_4
+; X64-FreeBSD-NEXT:    ja .LBB2_4
 ; X64-FreeBSD-NEXT:  # %bb.3:
 ; X64-FreeBSD-NEXT:    movq %rdi, %rsp
 ; X64-FreeBSD-NEXT:    jmp .LBB2_5

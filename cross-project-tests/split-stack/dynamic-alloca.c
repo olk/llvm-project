@@ -1,9 +1,6 @@
 // Dynamic allocas are aligned, wherever their memory comes from, and leave room
 // for the arguments that the function passes on the stack.
 
-// FIXME: The alignment and outgoing arguments are ignored.
-// XFAIL: *
-
 // RUN: %clang_x64 -O0 %s -o %t && %t
 // RUN: %clang_x64 -O2 %s -o %t && %t
 // RUN: %if split-stack-x86 %{ %clang_x86 -O0 %s -o %t && %t %}
