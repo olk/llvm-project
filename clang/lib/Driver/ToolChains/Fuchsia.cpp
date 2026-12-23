@@ -150,7 +150,7 @@ void fuchsia::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   bool OnlyLibstdcxxStatic = Args.hasArg(options::OPT_static_libstdcxx) &&
                              !Args.hasArg(options::OPT_static);
   bool Pthreads = Args.hasArg(options::OPT_pthread, options::OPT_pthreads);
-  bool SplitStack = Args.hasArg(options::OPT_fsplit_stack);
+  bool SplitStack = isSplitStackEnabled(Args);
   if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs,
                    options::OPT_r)) {
     if (Args.hasArg(options::OPT_static))

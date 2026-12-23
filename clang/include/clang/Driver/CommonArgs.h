@@ -176,6 +176,10 @@ bool isUseSeparateSections(const llvm::Triple &Triple);
 void addSeparateSectionFlags(const llvm::Triple &Triple,
                              const llvm::opt::ArgList &Args,
                              llvm::opt::ArgStringList &CmdArgs);
+
+/// Returns whether -fsplit-stack is in effect.
+bool isSplitStackEnabled(const llvm::opt::ArgList &Args);
+
 // Parse -mtls-dialect=. Return true if the target supports both general-dynamic
 // and TLSDESC, and TLSDESC is requested.
 bool isTLSDESCEnabled(const ToolChain &TC, const llvm::opt::ArgList &Args);

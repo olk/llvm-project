@@ -1015,6 +1015,11 @@ void tools::addSeparateSectionFlags(const llvm::Triple &Triple,
     CmdArgs.push_back("-fdata-sections");
 }
 
+bool tools::isSplitStackEnabled(const ArgList &Args) {
+  return Args.hasFlag(options::OPT_fsplit_stack, options::OPT_fno_split_stack,
+                      /*Default=*/false);
+}
+
 bool tools::isTLSDESCEnabled(const ToolChain &TC,
                              const llvm::opt::ArgList &Args) {
   const llvm::Triple &Triple = TC.getEffectiveTriple();
