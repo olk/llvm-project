@@ -761,3 +761,146 @@ call:
   call void @stack_arg(ptr byval([1000 x i8]) %arg)
   ret void
 }
+
+; The inline assembly overwrites the base pointer. The function then accesses
+; its arguments through a register, and realigns the stack first.
+define void @realigned_base_pointer_clobber(ptr %arg, i32 %size) "split-stack" {
+; X64-LABEL: realigned_base_pointer_clobber:
+; X64:       # %bb.0:
+; X64-NEXT:    leaq -4088(%rsp), %r11
+; X64-NEXT:    cmpq %fs:112, %r11
+; X64-NEXT:    jbe .LBB3_1
+; X64-NEXT:  .LBB3_2:
+; X64-NEXT:    leaq 8(%rsp), %r10
+; X64-NEXT:    .cfi_def_cfa %r10, 0
+; X64-NEXT:    andq $-1024, %rsp # imm = 0xFC00
+; X64-NEXT:    pushq -8(%r10)
+; X64-NEXT:    pushq %rbp
+; X64-NEXT:    movq %rsp, %rbp
+; X64-NEXT:    .cfi_escape 0x10, 0x06, 0x02, 0x76, 0x00 #
+; X64-NEXT:    pushq %r15
+; X64-NEXT:    pushq %r14
+; X64-NEXT:    pushq %rbx
+; X64-NEXT:    subq $2008, %rsp # imm = 0x7D8
+; X64-NEXT:    movq %r10, -1016(%rbp) # 8-byte Spill
+; X64-NEXT:    .cfi_escape 0x10, 0x03, 0x02, 0x76, 0x68 #
+; X64-NEXT:    .cfi_escape 0x10, 0x0e, 0x02, 0x76, 0x70 #
+; X64-NEXT:    .cfi_escape 0x10, 0x0f, 0x02, 0x76, 0x78 #
+; X64-NEXT:    .cfi_escape 0x0f, 0x04, 0x76, 0x88, 0x78, 0x06 #
+; X64-NEXT:    movq %rdi, %r14
+; X64-NEXT:    movq %rsp, %r15
+; X64-NEXT:    movl %esi, %edi
+; X64-NEXT:    addq $15, %rdi
+; X64-NEXT:    andq $-16, %rdi
+; X64-NEXT:    subq %rdi, %r15
+; X64-NEXT:    cmpq %r15, %fs:112
+; X64-NEXT:    ja .LBB3_4
+; X64-NEXT:  # %bb.3:
+; X64-NEXT:    movq %r15, %rsp
+; X64-NEXT:    jmp .LBB3_5
+; X64-NEXT:  .LBB3_4:
+; X64-NEXT:    movq %rdi, %rdi
+; X64-NEXT:    callq __morestack_allocate_stack_space
+; X64-NEXT:    movq %rax, %r15
+; X64-NEXT:  .LBB3_5:
+; X64-NEXT:    #APP
+; X64-NEXT:    nop
+; X64-NEXT:    #NO_APP
+; X64-NEXT:    leaq -1008(%rbp), %rdi
+; X64-NEXT:    callq dummy_use@PLT
+; X64-NEXT:    movq %r15, %rdi
+; X64-NEXT:    callq dummy_use@PLT
+; X64-NEXT:    movq %r14, %rdi
+; X64-NEXT:    callq dummy_use@PLT
+; X64-NEXT:    movq -1016(%rbp), %r10 # 8-byte Reload
+; X64-NEXT:    leaq -24(%rbp), %rsp
+; X64-NEXT:    popq %rbx
+; X64-NEXT:    popq %r14
+; X64-NEXT:    popq %r15
+; X64-NEXT:    popq %rbp
+; X64-NEXT:    leaq -8(%r10), %rsp
+; X64-NEXT:    .cfi_def_cfa %rsp, 8
+; X64-NEXT:    retq
+; X64-NEXT:  .LBB3_1:
+; X64-NEXT:    movl $4088, %r10d # imm = 0xFF8
+; X64-NEXT:    movl $0, %r11d
+; X64-NEXT:    callq __morestack
+; X64-NEXT:    retq
+; X64-NEXT:    jmp .LBB3_2
+;
+; X86-LABEL: realigned_base_pointer_clobber:
+; X86:       # %bb.0:
+; X86-NEXT:    leal -4108(%esp), %ecx
+; X86-NEXT:    cmpl %gs:48, %ecx
+; X86-NEXT:    jbe .LBB3_1
+; X86-NEXT:  .LBB3_2:
+; X86-NEXT:    leal 4(%esp), %ecx
+; X86-NEXT:    .cfi_def_cfa %ecx, 0
+; X86-NEXT:    andl $-1024, %esp # imm = 0xFC00
+; X86-NEXT:    pushl -4(%ecx)
+; X86-NEXT:    pushl %ebp
+; X86-NEXT:    movl %esp, %ebp
+; X86-NEXT:    .cfi_escape 0x10, 0x05, 0x02, 0x75, 0x00 #
+; X86-NEXT:    pushl %ebx
+; X86-NEXT:    pushl %edi
+; X86-NEXT:    pushl %esi
+; X86-NEXT:    subl $2028, %esp # imm = 0x7EC
+; X86-NEXT:    movl %ecx, -1020(%ebp) # 4-byte Spill
+; X86-NEXT:    .cfi_escape 0x10, 0x06, 0x02, 0x75, 0x74 #
+; X86-NEXT:    .cfi_escape 0x10, 0x07, 0x02, 0x75, 0x78 #
+; X86-NEXT:    .cfi_escape 0x10, 0x03, 0x02, 0x75, 0x7c #
+; X86-NEXT:    .cfi_escape 0x0f, 0x04, 0x75, 0x84, 0x78, 0x06 #
+; X86-NEXT:    movl (%ecx), %ebx
+; X86-NEXT:    movl 4(%ecx), %eax
+; X86-NEXT:    movl %esp, %edi
+; X86-NEXT:    addl $15, %eax
+; X86-NEXT:    andl $-16, %eax
+; X86-NEXT:    subl %eax, %edi
+; X86-NEXT:    leal -16(%edi), %ecx
+; X86-NEXT:    cmpl %ecx, %gs:48
+; X86-NEXT:    ja .LBB3_4
+; X86-NEXT:  # %bb.3:
+; X86-NEXT:    movl %edi, %esp
+; X86-NEXT:    jmp .LBB3_5
+; X86-NEXT:  .LBB3_4:
+; X86-NEXT:    subl $12, %esp
+; X86-NEXT:    pushl %eax
+; X86-NEXT:    calll __morestack_allocate_stack_space
+; X86-NEXT:    addl $16, %esp
+; X86-NEXT:    movl %eax, %edi
+; X86-NEXT:  .LBB3_5:
+; X86-NEXT:    #APP
+; X86-NEXT:    nop
+; X86-NEXT:    #NO_APP
+; X86-NEXT:    subl $16, %esp
+; X86-NEXT:    leal -1016(%ebp), %eax
+; X86-NEXT:    movl %eax, (%esp)
+; X86-NEXT:    calll dummy_use@PLT
+; X86-NEXT:    movl %edi, (%esp)
+; X86-NEXT:    calll dummy_use@PLT
+; X86-NEXT:    movl %ebx, (%esp)
+; X86-NEXT:    calll dummy_use@PLT
+; X86-NEXT:    addl $16, %esp
+; X86-NEXT:    movl -1020(%ebp), %ecx # 4-byte Reload
+; X86-NEXT:    leal -12(%ebp), %esp
+; X86-NEXT:    popl %esi
+; X86-NEXT:    popl %edi
+; X86-NEXT:    popl %ebx
+; X86-NEXT:    popl %ebp
+; X86-NEXT:    leal -4(%ecx), %esp
+; X86-NEXT:    .cfi_def_cfa %esp, 4
+; X86-NEXT:    retl
+; X86-NEXT:  .LBB3_1:
+; X86-NEXT:    pushl $8
+; X86-NEXT:    pushl $4140 # imm = 0x102C
+; X86-NEXT:    calll __morestack
+; X86-NEXT:    retl
+; X86-NEXT:    jmp .LBB3_2
+  %aligned = alloca i32, align 1024
+  %mem = alloca i8, i32 %size
+  call void asm sideeffect "nop", "~{rbx},~{esi}"()
+  call void @dummy_use(ptr %aligned)
+  call void @dummy_use(ptr %mem)
+  call void @dummy_use(ptr %arg)
+  ret void
+}

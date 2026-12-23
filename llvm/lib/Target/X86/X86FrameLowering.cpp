@@ -1423,7 +1423,10 @@ uint64_t X86FrameLowering::getMaxStackUse(const MachineFunction &MF) const {
 
   // To realign the stack, emitPrologue rounds the stack pointer down, and the
   // size of what it allocates below it up. Both skip less than the alignment.
-  if (TRI->hasStackRealignment(MF))
+  // If the function accesses its arguments through a register of their own, it
+  // also realigns the stack, and copies the return address.
+  if (TRI->hasStackRealignment(MF) ||
+      MF.getInfo<X86MachineFunctionInfo>()->getStackPtrSaveMI())
     Size += 2 * calculateMaxStackAlign(MF);
 
   // Without a reserved call frame, the stack size does not include the
