@@ -27060,9 +27060,23 @@ X86TargetLowering::LowerDYNAMIC_STACKALLOC(SDValue Op,
           DAG.getSignedConstant(~(Alignment->value() - 1ULL), dl, VT));
     Chain = DAG.getCopyToReg(Chain, dl, SPReg, Result); // Output chain
   } else if (SplitStack) {
+    // The memory comes from the stack or from malloc, which aligns to 16 bytes.
+    // Allocate enough to round the address up if that is not sufficient.
+    const Align StackAlign = Subtarget.getFrameLowering()->getStackAlign();
+    const uint64_t BaseAlign = std::min(StackAlign, Align(16)).value();
+    const uint64_t ResultAlign = Alignment.value_or(StackAlign).value();
+    if (ResultAlign > BaseAlign)
+      Size = DAG.getNode(ISD::ADD, dl, VT, Size,
+                         DAG.getConstant(ResultAlign - BaseAlign, dl, VT));
     Result =
         DAG.getNode(X86ISD::SEG_ALLOCA, dl, {SPTy, MVT::Other}, {Chain, Size});
     Chain = Result.getValue(1);
+    if (ResultAlign > BaseAlign) {
+      Result = DAG.getNode(ISD::ADD, dl, VT, Result,
+                           DAG.getConstant(ResultAlign - 1, dl, VT));
+      Result = DAG.getNode(ISD::AND, dl, VT, Result,
+                           DAG.getSignedConstant(~(ResultAlign - 1), dl, VT));
+    }
   } else {
     SDVTList NodeTys = DAG.getVTList(MVT::Other, MVT::Glue);
     Chain = DAG.getNode(X86ISD::DYN_ALLOCA, dl, NodeTys, Chain, Size);
