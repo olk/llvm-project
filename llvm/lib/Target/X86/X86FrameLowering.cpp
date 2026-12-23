@@ -28,6 +28,7 @@
 #include "llvm/CodeGen/RegisterScavenging.h"
 #include "llvm/CodeGen/WinEHFuncInfo.h"
 #include "llvm/IR/DataLayout.h"
+#include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/EHPersonalities.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Module.h"
@@ -3613,7 +3614,31 @@ X86FrameLowering::getSplitStackGuard() const {
 void X86FrameLowering::adjustForSegmentedStacks(
     MachineFunction &MF, MachineBasicBlock &PrologueMBB) const {
   MachineFrameInfo &MFI = MF.getFrameInfo();
-  uint64_t StackSize;
+  if (!MFI.needsSplitStackProlog())
+    return;
+
+  auto DiagnoseUnsupported = [&MF](const Twine &Msg) {
+    const Function &F = MF.getFunction();
+    F.getContext().diagnose(
+        DiagnosticInfoUnsupported(F, Msg, F.getSubprogram()));
+  };
+
+  std::optional<SplitStackGuard> Guard = getSplitStackGuard();
+  if (!Guard)
+    return DiagnoseUnsupported(
+        "segmented stacks are not supported on this platform");
+  if (MF.getFunction().isVarArg())
+    return DiagnoseUnsupported(
+        "segmented stacks do not support variadic functions");
+
+  // Under the large code model, __morestack is called indirectly. See below.
+  // FIXME: Add retpoline support and remove the error here.
+  const bool IsLargeCodeModel =
+      Is64Bit && MF.getTarget().getCodeModel() == CodeModel::Large;
+  if (IsLargeCodeModel && STI.useIndirectThunkCalls())
+    return DiagnoseUnsupported("segmented stacks do not support the large code "
+                               "model with thunks for indirect calls");
+
   DebugLoc DL;
 
   // To support shrink-wrapping we would need to insert the new blocks
@@ -3628,19 +3653,10 @@ void X86FrameLowering::adjustForSegmentedStacks(
   assert(!MF.getRegInfo().isLiveIn(ScratchReg) &&
          "Scratch register is live-in");
 
-  if (MF.getFunction().isVarArg())
-    report_fatal_error("Segmented stacks do not support vararg functions.");
-  std::optional<SplitStackGuard> Guard = getSplitStackGuard();
-  if (!Guard)
-    report_fatal_error("Segmented stacks not supported on this platform.");
-
   // Eventually StackSize will be calculated by a link-time pass; which will
   // also decide whether checking code needs to be injected into this particular
   // prologue.
-  StackSize = getMaxStackUse(MF);
-
-  if (!MFI.needsSplitStackProlog())
-    return;
+  uint64_t StackSize = getMaxStackUse(MF);
 
   MachineBasicBlock *allocMBB = MF.CreateMachineBasicBlock();
   MachineBasicBlock *checkMBB = MF.CreateMachineBasicBlock();
@@ -3784,7 +3800,7 @@ void X86FrameLowering::adjustForSegmentedStacks(
   }
 
   // __morestack is in libgcc
-  if (Is64Bit && MF.getTarget().getCodeModel() == CodeModel::Large) {
+  if (IsLargeCodeModel) {
     // Under the large code model, we cannot assume that __morestack lives
     // within 2^31 bytes of the call site, so we cannot use pc-relative
     // addressing. We cannot perform the call via a temporary register,
@@ -3799,10 +3815,6 @@ void X86FrameLowering::adjustForSegmentedStacks(
     // This solution is not perfect, as it assumes that the .rodata section
     // is laid out within 2^31 bytes of each function body, but this seems
     // to be sufficient for JIT.
-    // FIXME: Add retpoline support and remove the error here..
-    if (STI.useIndirectThunkCalls())
-      report_fatal_error("Emitting morestack calls on 64-bit with the large "
-                         "code model and thunks not yet implemented.");
     BuildMI(allocMBB, DL, TII.get(X86::CALL64m))
         .addReg(X86::RIP)
         .addImm(0)
