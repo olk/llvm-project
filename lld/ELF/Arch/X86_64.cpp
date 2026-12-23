@@ -1484,15 +1484,22 @@ bool X86_64::adjustPrologueForCrossSplitStack(uint8_t *loc, uint8_t *end,
     return true;
   }
 
-  // Adjust "lea X(%rsp),%rYY" to lea "(X - 0x4000)(%rsp),%rYY" where rYY could
-  // be r10 or r11. The lea instruction feeds a subsequent compare which checks
-  // if there is X available stack space. Making X larger effectively reserves
-  // that much additional space. The stack grows downward so subtract the value.
+  // Adjust "lea X(%rsp),%rYY" to "lea (X - splitStackAdjustSize)(%rsp),%rYY"
+  // where rYY could be r10 or r11. The lea instruction feeds a subsequent
+  // compare which checks if there is X available stack space. Making X larger
+  // effectively reserves that much additional space. The stack grows downward
+  // so subtract the value.
   if (memcmp(loc, "\x4c\x8d\x94\x24", 4) == 0 ||
       memcmp(loc, "\x4c\x8d\x9c\x24", 4) == 0) {
     // The offset bytes are encoded four bytes after the start of the
     // instruction.
-    write32le(loc + 4, read32le(loc + 4) - 0x4000);
+    int32_t offset = read32le(loc + 4);
+    if (offset < INT32_MIN + ctx.arg.splitStackAdjustSize) {
+      Err(ctx) << getErrorLoc(ctx, loc)
+               << "split-stack prologue adjustment overflows";
+      return false;
+    }
+    write32le(loc + 4, offset - ctx.arg.splitStackAdjustSize);
     return true;
   }
   return false;
