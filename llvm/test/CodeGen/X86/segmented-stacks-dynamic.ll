@@ -29,7 +29,8 @@ define i32 @test_basic(i32 %l) #0 {
 ; X86-NEXT:    leal 15(,%esi,4), %ecx
 ; X86-NEXT:    andl $-16, %ecx
 ; X86-NEXT:    subl %ecx, %eax
-; X86-NEXT:    cmpl %eax, %gs:48
+; X86-NEXT:    leal -16(%eax), %edx
+; X86-NEXT:    cmpl %edx, %gs:48
 ; X86-NEXT:    jg .LBB0_4
 ; X86-NEXT:  # %bb.3:
 ; X86-NEXT:    movl %eax, %esp
@@ -290,7 +291,8 @@ define i32 @test_nested(ptr nest %closure, i32 %other) #0 {
 ; X86-NEXT:    leal 15(,%ecx,4), %ecx
 ; X86-NEXT:    andl $-16, %ecx
 ; X86-NEXT:    subl %ecx, %eax
-; X86-NEXT:    cmpl %eax, %gs:48
+; X86-NEXT:    leal -16(%eax), %edx
+; X86-NEXT:    cmpl %edx, %gs:48
 ; X86-NEXT:    jg .LBB1_4
 ; X86-NEXT:  # %bb.3:
 ; X86-NEXT:    movl %eax, %esp
@@ -513,7 +515,8 @@ define void @test_aligned(i32 %size) #0 {
 ; X86-NEXT:    andl $-16, %ecx
 ; X86-NEXT:    addl $48, %ecx
 ; X86-NEXT:    subl %ecx, %eax
-; X86-NEXT:    cmpl %eax, %gs:48
+; X86-NEXT:    leal -16(%eax), %edx
+; X86-NEXT:    cmpl %edx, %gs:48
 ; X86-NEXT:    jg .LBB2_4
 ; X86-NEXT:  # %bb.3:
 ; X86-NEXT:    movl %eax, %esp

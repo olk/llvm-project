@@ -38377,6 +38377,14 @@ X86TargetLowering::EmitLoweredSegAlloca(MachineInstr &MI,
       Subtarget.getFrameLowering()->getSplitStackGuard();
   assert(Guard && "Target system does not support segmented stacks");
 
+  // Calls allocate the space for their stack arguments below the alloca, so
+  // the stacklet needs room for them, too.
+  MachineFrameInfo &MFI = MF->getFrameInfo();
+  if (!MFI.isMaxCallFrameSizeComputed())
+    MFI.computeMaxCallFrameSize(*MF);
+  const uint64_t CallFrameSize = alignTo(
+      MFI.getMaxCallFrameSize(), Subtarget.getFrameLowering()->getStackAlign());
+
   // BB:
   //  ... [Till the alloca]
   // If stacklet is not large enough, jump to mallocMBB
@@ -38423,9 +38431,16 @@ X86TargetLowering::EmitLoweredSegAlloca(MachineInstr &MI,
   BuildMI(BB, MIMD, TII->get(TargetOpcode::COPY), tmpSPVReg).addReg(physSPReg);
   BuildMI(BB, MIMD, TII->get(IsLP64 ? X86::SUB64rr:X86::SUB32rr), SPLimitVReg)
     .addReg(tmpSPVReg).addReg(sizeVReg);
+  Register MinSPVReg = SPLimitVReg;
+  if (CallFrameSize) {
+    MinSPVReg = MRI.createVirtualRegister(AddrRegClass);
+    BuildMI(BB, MIMD, TII->get(getSUBriOpcode(IsLP64)), MinSPVReg)
+        .addReg(SPLimitVReg)
+        .addImm(CallFrameSize);
+  }
   BuildMI(BB, MIMD, TII->get(IsLP64 ? X86::CMP64mr:X86::CMP32mr))
     .addReg(0).addImm(1).addReg(0).addImm(Guard->Offset)
-    .addReg(Guard->SegmentReg).addReg(SPLimitVReg);
+    .addReg(Guard->SegmentReg).addReg(MinSPVReg);
   BuildMI(BB, MIMD, TII->get(X86::JCC_1)).addMBB(mallocMBB).addImm(X86::COND_G);
 
   // bumpMBB simply decreases the stack pointer, since we know the current
