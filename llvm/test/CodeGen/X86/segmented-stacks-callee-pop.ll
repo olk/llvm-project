@@ -30,7 +30,7 @@ define x86_stdcallcc void @stdcall(i32 %a, i32 %b, i32 %c) "split-stack" {
 ; CHECK-NEXT:    retl $12
 ; CHECK-NEXT:  .LBB0_1:
 ; CHECK-NEXT:    pushl $12
-; CHECK-NEXT:    pushl $28
+; CHECK-NEXT:    pushl $60
 ; CHECK-NEXT:    calll __morestack
 ; CHECK-NEXT:    retl $12
 ; CHECK-NEXT:    jmp .LBB0_2
@@ -62,7 +62,7 @@ define x86_fastcallcc void @fastcall(i32 inreg %a, i32 inreg %b, i32 %c) "split-
 ; CHECK-NEXT:    retl $4
 ; CHECK-NEXT:  .LBB1_1:
 ; CHECK-NEXT:    pushl $4
-; CHECK-NEXT:    pushl $28
+; CHECK-NEXT:    pushl $60
 ; CHECK-NEXT:    calll __morestack
 ; CHECK-NEXT:    retl $4
 ; CHECK-NEXT:    jmp .LBB1_2
@@ -94,7 +94,7 @@ define x86_thiscallcc void @thiscall(ptr %this, i32 %a, i32 %b) "split-stack" {
 ; CHECK-NEXT:    retl $8
 ; CHECK-NEXT:  .LBB2_1:
 ; CHECK-NEXT:    pushl $8
-; CHECK-NEXT:    pushl $28
+; CHECK-NEXT:    pushl $60
 ; CHECK-NEXT:    calll __morestack
 ; CHECK-NEXT:    retl $8
 ; CHECK-NEXT:    jmp .LBB2_2
@@ -139,7 +139,7 @@ define void @struct_return(ptr sret([5 x i32]) %result, i32 %a) "split-stack" {
 ; CHECK-NEXT:  .LBB3_1:
 ; CHECK-NEXT:    .cfi_restore %esi
 ; CHECK-NEXT:    pushl $8
-; CHECK-NEXT:    pushl $28
+; CHECK-NEXT:    pushl $60
 ; CHECK-NEXT:    calll __morestack
 ; CHECK-NEXT:    retl $4
 ; CHECK-NEXT:    jmp .LBB3_2
@@ -171,7 +171,7 @@ define void @cdecl(i32 %a) "split-stack" {
 ; CHECK-NEXT:    retl
 ; CHECK-NEXT:  .LBB4_1:
 ; CHECK-NEXT:    pushl $4
-; CHECK-NEXT:    pushl $28
+; CHECK-NEXT:    pushl $60
 ; CHECK-NEXT:    calll __morestack
 ; CHECK-NEXT:    retl
 ; CHECK-NEXT:    jmp .LBB4_2

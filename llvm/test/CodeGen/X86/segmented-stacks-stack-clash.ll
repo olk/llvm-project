@@ -102,7 +102,7 @@ define void @realigned(i64 %a) "split-stack" "probe-stack"="inline-asm" {
 ; X86-NEXT:  .LBB0_1:
 ; X86-NEXT:    .cfi_restore %ebp
 ; X86-NEXT:    pushl $8
-; X86-NEXT:    pushl $24588 # imm = 0x600C
+; X86-NEXT:    pushl $24620 # imm = 0x602C
 ; X86-NEXT:    calll __morestack
 ; X86-NEXT:    retl
 ; X86-NEXT:    jmp .LBB0_2

@@ -77,7 +77,8 @@ UNUSED NOSPLIT static void checkStack(int Line) {
     MaxOverrun = Overrun;
 }
 
-// Calls Fn with the stack pointer Room bytes above the guard.
+// Calls Fn with the stack pointer Room bytes above the guard. The caller's
+// stack pointer has to be above that.
 NOSPLIT static void callAt(void (*Fn)(void), long Room) {
   char *SP = (char *)((unsigned long)(getGuard() + Room) & ~15UL);
 #ifdef __x86_64__

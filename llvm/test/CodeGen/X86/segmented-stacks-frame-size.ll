@@ -132,7 +132,7 @@ define void @reserved_call_frame(ptr %arg) "split-stack" {
 ; X86-NEXT:    .cfi_restore %esi
 ; X86-NEXT:    .cfi_restore %edi
 ; X86-NEXT:    pushl $4
-; X86-NEXT:    pushl $1020 # imm = 0x3FC
+; X86-NEXT:    pushl $1052 # imm = 0x41C
 ; X86-NEXT:    calll __morestack
 ; X86-NEXT:    retl
 ; X86-NEXT:    jmp .LBB1_2
@@ -746,7 +746,7 @@ define void @dynamic_call_frame(ptr %arg, i1 %cond) "split-stack" {
 ; X86-NEXT:    .cfi_restore %ebp
 ; X86-NEXT:    .cfi_restore %esi
 ; X86-NEXT:    pushl $8
-; X86-NEXT:    pushl $1020 # imm = 0x3FC
+; X86-NEXT:    pushl $1052 # imm = 0x41C
 ; X86-NEXT:    calll __morestack
 ; X86-NEXT:    retl
 ; X86-NEXT:    jmp .LBB2_2

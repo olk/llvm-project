@@ -26,7 +26,7 @@ define void @no_register_args(i32 %a) "split-stack" {
 ; CHECK-NEXT:    retl
 ; CHECK-NEXT:  .LBB0_1:
 ; CHECK-NEXT:    pushl $4
-; CHECK-NEXT:    pushl $1020 # imm = 0x3FC
+; CHECK-NEXT:    pushl $1052 # imm = 0x41C
 ; CHECK-NEXT:    calll __morestack
 ; CHECK-NEXT:    retl
 ; CHECK-NEXT:    jmp .LBB0_2

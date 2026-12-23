@@ -3783,6 +3783,12 @@ void X86FrameLowering::adjustForSegmentedStacks(
       .addMBB(&EntryMBB)
       .addImm(X86::COND_A);
 
+  // __morestack copies the arguments to the start of the new stacklet, aligned
+  // to 32 bytes. If a stacklet exists already, __morestack only compares its
+  // size with the frame size, so the frame size has to include the arguments.
+  const unsigned ArgumentsSize = X86FI->getArgumentStackSize();
+  const uint64_t FrameSize = StackSize + alignTo(ArgumentsSize, 32);
+
   // On 32 bit we first push the arguments size and then the frame size. On 64
   // bit, we pass the stack frame size in r10 and the argument size in r11.
   if (Is64Bit) {
@@ -3797,17 +3803,15 @@ void X86FrameLowering::adjustForSegmentedStacks(
     if (IsNested)
       BuildMI(allocMBB, DL, TII.get(MOVrr), RegAX).addReg(Reg10);
 
-    BuildMI(allocMBB, DL, TII.get(X86::getMOVriOpcode(IsLP64, StackSize)),
+    BuildMI(allocMBB, DL, TII.get(X86::getMOVriOpcode(IsLP64, FrameSize)),
             Reg10)
-        .addImm(StackSize);
-    BuildMI(allocMBB, DL,
-            TII.get(X86::getMOVriOpcode(IsLP64, X86FI->getArgumentStackSize())),
+        .addImm(FrameSize);
+    BuildMI(allocMBB, DL, TII.get(X86::getMOVriOpcode(IsLP64, ArgumentsSize)),
             Reg11)
-        .addImm(X86FI->getArgumentStackSize());
+        .addImm(ArgumentsSize);
   } else {
-    BuildMI(allocMBB, DL, TII.get(X86::PUSH32i))
-        .addImm(X86FI->getArgumentStackSize());
-    BuildMI(allocMBB, DL, TII.get(X86::PUSH32i)).addImm(StackSize);
+    BuildMI(allocMBB, DL, TII.get(X86::PUSH32i)).addImm(ArgumentsSize);
+    BuildMI(allocMBB, DL, TII.get(X86::PUSH32i)).addImm(FrameSize);
   }
 
   // __morestack is in libgcc

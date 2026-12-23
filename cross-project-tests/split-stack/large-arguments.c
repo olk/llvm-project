@@ -1,9 +1,6 @@
 // The new stack segment has room for the arguments that __morestack copies to
 // it, also if it is a segment that was allocated earlier for less.
 
-// FIXME: libgcc ignores the arguments if it reuses a segment.
-// XFAIL: *
-
 // RUN: %clang_x64 -O0 %s -o %t && %t
 // RUN: %clang_x64 -O2 %s -o %t && %t
 // RUN: %if split-stack-x86 %{ %clang_x86 -O0 %s -o %t && %t %}
@@ -17,7 +14,6 @@ typedef struct {
 
 static Block B;
 
-// Leaves a small segment for the next function that needs one.
 NOINLINE static void useSmallSegment(void) {
   char Buf[300];
   escape(Buf);
@@ -30,14 +26,13 @@ NOINLINE void takeBlock(int First, Block Arg, int Last) {
   CHECK_STACK();
 }
 
-NOINLINE static void run(void) {
-  callAt(useSmallSegment, 0);
-  takeBlock(B.C[0], B, B.C[23999]);
-}
+NOINLINE static void run(void) { takeBlock(B.C[0], B, B.C[23999]); }
 
 int main(void) {
   B.C[0] = 1;
   B.C[23999] = 2;
+  // This leaves a small segment for the first call of takeBlock that needs one.
+  sweep(useSmallSegment, 512);
   sweep(run, 65536);
   return report();
 }
