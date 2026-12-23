@@ -2550,12 +2550,15 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
   case TargetOpcode::PATCHABLE_TYPED_EVENT_CALL:
     return LowerPATCHABLE_TYPED_EVENT_CALL(*MI, MCInstLowering);
 
-  case X86::MORESTACK_RET:
+  case X86::MORESTACK_RET: {
+    // __morestack expects the RET at its return address.
+    NoAutoPaddingScope NoPadScope(*OutStreamer);
     if (int64_t BytesToPop = MI->getOperand(0).getImm())
       EmitAndCountInstruction(MCInstBuilder(X86::RETI32).addImm(BytesToPop));
     else
       EmitAndCountInstruction(MCInstBuilder(getRetOpcode(*Subtarget)));
     return;
+  }
 
   case X86::KCFI_CHECK:
     return LowerKCFI_CHECK(*MI);
@@ -2563,12 +2566,14 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
   case X86::ASAN_CHECK_MEMACCESS:
     return LowerASAN_CHECK_MEMACCESS(*MI);
 
-  case X86::MORESTACK_RET_RESTORE_R10:
+  case X86::MORESTACK_RET_RESTORE_R10: {
     // Return, then restore R10.
+    NoAutoPaddingScope NoPadScope(*OutStreamer);
     EmitAndCountInstruction(MCInstBuilder(getRetOpcode(*Subtarget)));
     EmitAndCountInstruction(
         MCInstBuilder(X86::MOV64rr).addReg(X86::R10).addReg(X86::RAX));
     return;
+  }
 
   case X86::SEH_PushReg:
   case X86::SEH_Push2Regs:

@@ -84,6 +84,65 @@ entry:
   ret void
 }
 
+; __morestack finds the start of the function body from its return address and
+; the size of the retq, so there must be no padding between the two.
+define void @segmented_stack(ptr %callee) "split-stack" {
+; CHECK-LABEL: segmented_stack:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    cmpq %fs:112, %rsp
+; CHECK-NEXT:    jbe .LBB3_1
+; CHECK-NEXT:  .LBB3_2: # %entry
+; CHECK-NEXT:    pushq %rax
+; CHECK-NEXT:    .cfi_def_cfa_offset 16
+; CHECK-NEXT:    movq %rdi, %rax
+; CHECK-NEXT:    movq %rsp, %rdi
+; CHECK-NEXT:    callq *%rax
+; CHECK-NEXT:    popq %rax
+; CHECK-NEXT:    .cfi_def_cfa_offset 8
+; CHECK-NEXT:    retq
+; CHECK-NEXT:  .LBB3_1:
+; CHECK-NEXT:    movl $8, %r10d
+; CHECK-NEXT:    movl $0, %r11d
+; CHECK-NEXT:    callq __morestack
+; CHECK-NEXT:    #noautopadding
+; CHECK-NEXT:    retq
+; CHECK-NEXT:    #autopadding
+; CHECK-NEXT:    jmp .LBB3_2
+entry:
+  %mem = alloca i64
+  call void %callee(ptr %mem)
+  ret void
+}
+
+define void @segmented_stack_nest(ptr nest %callee) "split-stack" {
+; CHECK-LABEL: segmented_stack_nest:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    cmpq %fs:112, %rsp
+; CHECK-NEXT:    jbe .LBB4_1
+; CHECK-NEXT:  .LBB4_2: # %entry
+; CHECK-NEXT:    pushq %rax
+; CHECK-NEXT:    .cfi_def_cfa_offset 16
+; CHECK-NEXT:    movq %rsp, %rdi
+; CHECK-NEXT:    callq *%r10
+; CHECK-NEXT:    popq %rax
+; CHECK-NEXT:    .cfi_def_cfa_offset 8
+; CHECK-NEXT:    retq
+; CHECK-NEXT:  .LBB4_1:
+; CHECK-NEXT:    movq %r10, %rax
+; CHECK-NEXT:    movl $8, %r10d
+; CHECK-NEXT:    movl $0, %r11d
+; CHECK-NEXT:    callq __morestack
+; CHECK-NEXT:    #noautopadding
+; CHECK-NEXT:    retq
+; CHECK-NEXT:    movq %rax, %r10
+; CHECK-NEXT:    #autopadding
+; CHECK-NEXT:    jmp .LBB4_2
+entry:
+  %mem = alloca i64
+  call void %callee(ptr %mem)
+  ret void
+}
+
 
 declare void @llvm.experimental.stackmap(i64, i32, ...)
 declare void @llvm.experimental.patchpoint.void(i64, i32, ptr, i32, ...)
