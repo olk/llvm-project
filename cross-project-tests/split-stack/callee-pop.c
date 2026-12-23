@@ -1,9 +1,6 @@
 // i386 functions that pop their arguments also pop them if they return through
 // the "ret" that follows the call of __morestack.
 
-// FIXME: The "ret" after the call of __morestack pops nothing.
-// XFAIL: *
-
 // REQUIRES: split-stack-x86
 // RUN: %clang_x86 -O0 %s -o %t && %t
 // RUN: %clang_x86 -O2 %s -o %t && %t

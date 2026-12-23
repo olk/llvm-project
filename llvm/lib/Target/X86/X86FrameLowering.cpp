@@ -3601,6 +3601,17 @@ void X86FrameLowering::adjustForSegmentedStacks(
     return DiagnoseUnsupported("segmented stacks do not support the large code "
                                "model with thunks for indirect calls");
 
+  // The RET behind the call of __morestack returns to the caller of the
+  // function, so it has to pop the same arguments as the RET of the function.
+  // __morestack computes the address behind it from its size, and expects a RET
+  // without an operand on x86-64.
+  X86MachineFunctionInfo *X86FI = MF.getInfo<X86MachineFunctionInfo>();
+  const unsigned BytesToPop = X86FI->getBytesToPopOnReturn();
+  if (BytesToPop && (Is64Bit || !isUInt<16>(BytesToPop)))
+    return DiagnoseUnsupported("segmented stacks do not support functions that "
+                               "pop " +
+                               Twine(BytesToPop) + " bytes of arguments");
+
   DebugLoc DL;
 
   // To support shrink-wrapping we would need to insert the new blocks
@@ -3648,7 +3659,6 @@ void X86FrameLowering::adjustForSegmentedStacks(
 
   MachineBasicBlock *allocMBB = MF.CreateMachineBasicBlock();
   MachineBasicBlock *checkMBB = MF.CreateMachineBasicBlock();
-  X86MachineFunctionInfo *X86FI = MF.getInfo<X86MachineFunctionInfo>();
 
   // The MOV R10, RAX needs to be in a different block, since the RET we emit in
   // allocMBB needs to be last (terminating) instruction.
@@ -3798,7 +3808,7 @@ void X86FrameLowering::adjustForSegmentedStacks(
   if (IsNested)
     BuildMI(allocMBB, DL, TII.get(X86::MORESTACK_RET_RESTORE_R10));
   else
-    BuildMI(allocMBB, DL, TII.get(X86::MORESTACK_RET));
+    BuildMI(allocMBB, DL, TII.get(X86::MORESTACK_RET)).addImm(BytesToPop);
 
   allocMBB->addSuccessor(&EntryMBB);
 

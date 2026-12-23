@@ -300,9 +300,10 @@ def ASAN_CHECK_MEMACCESS : PseudoI<
 
 // This is lowered into a RET instruction by MCInstLower.  We need
 // this so that we don't have to have a MachineBasicBlock which ends
-// with a RET and also has successors.
+// with a RET and also has successors. The operand is the number of
+// argument bytes that the RET pops.
 let isPseudo = 1, SchedRW = [WriteJumpLd] in {
-def MORESTACK_RET: I<0, Pseudo, (outs), (ins), "", []>;
+def MORESTACK_RET: I<0, Pseudo, (outs), (ins i32imm:$pop), "", []>;
 
 // This instruction is lowered to a RET followed by a MOV.  The two
 // instructions are not generated on a higher level since then the

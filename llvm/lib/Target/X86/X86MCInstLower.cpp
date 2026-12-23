@@ -2551,7 +2551,10 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
     return LowerPATCHABLE_TYPED_EVENT_CALL(*MI, MCInstLowering);
 
   case X86::MORESTACK_RET:
-    EmitAndCountInstruction(MCInstBuilder(getRetOpcode(*Subtarget)));
+    if (int64_t BytesToPop = MI->getOperand(0).getImm())
+      EmitAndCountInstruction(MCInstBuilder(X86::RETI32).addImm(BytesToPop));
+    else
+      EmitAndCountInstruction(MCInstBuilder(getRetOpcode(*Subtarget)));
     return;
 
   case X86::KCFI_CHECK:
