@@ -1,3 +1,33 @@
+// RUN: %clang -### --target=x86_64-linux-gnu -fsplit-stack -c %s 2>&1 | FileCheck %s
+// RUN: %clang -### --target=i386-linux-gnu -fsplit-stack -c %s 2>&1 | FileCheck %s
+// RUN: %clang -### --target=x86_64-unknown-linux -m32 -fsplit-stack -c %s 2>&1 | FileCheck %s
+
+// CHECK: "-cc1" {{.*}}"-fsplit-stack"
+
+/// Targets without a stack check or without a field for the stack limit.
+
+// RUN: not %clang -### --target=x86_64-linux-gnux32 -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
+// RUN: not %clang -### --target=x86_64-linux-gnu -mx32 -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
+// RUN: not %clang -### --target=x86_64-linux-musl -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
+// RUN: not %clang -### --target=x86_64-linux-android -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
+// RUN: not %clang -### --target=x86_64-freebsd -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
+// RUN: not %clang -### --target=x86_64-apple-macosx -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
+// RUN: not %clang -### --target=x86_64-windows-gnu -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
+// RUN: not %clang -### --target=x86_64-windows-msvc -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
+// RUN: not %clang -### --target=aarch64-linux-gnu -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
+// RUN: not %clang -### --target=arm-linux-gnueabihf -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
+// RUN: not %clang -### --target=powerpc64le-linux-gnu -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
+// RUN: not %clang -### --target=riscv64-linux-gnu -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
+// RUN: not %clang -### --target=s390x-linux-gnu -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
+
+// TARGET:     error: unsupported option '-fsplit-stack' for target '{{.*}}'
+// TARGET-NOT: "-fsplit-stack"
+
+// RUN: %clang -### -Werror --target=aarch64-linux-gnu -fsplit-stack -fno-split-stack -c %s 2>&1 | FileCheck %s --check-prefix=DISABLED
+
+// DISABLED:     "-cc1"
+// DISABLED-NOT: "-fsplit-stack"
+
 /// Offloading: only the code for the host uses segmented stacks.
 
 // RUN: %clang -### --target=x86_64-linux-gnu -fsplit-stack -c -x cuda %s \

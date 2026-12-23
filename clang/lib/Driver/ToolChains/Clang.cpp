@@ -4001,6 +4001,24 @@ static void RenderSCPOptions(const ToolChain &TC, const ArgList &Args,
     CmdArgs.push_back("-fstack-clash-protection");
 }
 
+static void RenderSplitStackOptions(const ToolChain &TC, const ArgList &Args,
+                                    ArgStringList &CmdArgs) {
+  if (!isSplitStackEnabled(Args))
+    return;
+
+  // Only glibc reserves a field of the thread control block for the stack
+  // limit, and LLVM can only emit the check of this limit for x86.
+  const llvm::Triple &Triple = TC.getEffectiveTriple();
+  if (!Triple.isX86() || Triple.isX32() || !Triple.isOSLinux() ||
+      !Triple.isOSGlibc()) {
+    TC.getDriver().Diag(diag::err_drv_unsupported_opt_for_target)
+        << "-fsplit-stack" << Triple.str();
+    return;
+  }
+
+  CmdArgs.push_back("-fsplit-stack");
+}
+
 static void RenderTrivialAutoVarInitOptions(const Driver &D,
                                             const ToolChain &TC,
                                             const ArgList &Args,
@@ -6433,8 +6451,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
                   options::OPT_fno_disable_block_signature_string);
 
   // Handle segmented stacks. The stack of a device cannot grow on demand.
-  if (!IsDeviceOffloadAction && isSplitStackEnabled(Args))
-    CmdArgs.push_back("-fsplit-stack");
+  if (!IsDeviceOffloadAction)
+    RenderSplitStackOptions(TC, Args, CmdArgs);
 
   // -fprotect-parens=0 is default.
   if (Args.hasFlag(options::OPT_fprotect_parens,
