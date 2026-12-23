@@ -3542,44 +3542,6 @@ static bool HasNestArgument(const MachineFunction *MF) {
   return false;
 }
 
-/// GetScratchRegister - Get a temp register for performing work in the
-/// segmented stack and the Erlang/HiPE stack prologue. Depending on platform
-/// and the properties of the function either one or two registers will be
-/// needed. Set primary to true for the first register, false for the second.
-static unsigned GetScratchRegister(bool Is64Bit, bool IsLP64,
-                                   const MachineFunction &MF, bool Primary) {
-  CallingConv::ID CallingConvention = MF.getFunction().getCallingConv();
-
-  // Erlang stuff.
-  if (CallingConvention == CallingConv::HiPE) {
-    if (Is64Bit)
-      return Primary ? X86::R14 : X86::R13;
-    else
-      return Primary ? X86::EBX : X86::EDI;
-  }
-
-  if (Is64Bit) {
-    if (IsLP64)
-      return Primary ? X86::R11 : X86::R12;
-    else
-      return Primary ? X86::R11D : X86::R12D;
-  }
-
-  bool IsNested = HasNestArgument(&MF);
-
-  if (CallingConvention == CallingConv::X86_FastCall ||
-      CallingConvention == CallingConv::Fast ||
-      CallingConvention == CallingConv::Tail) {
-    if (IsNested)
-      report_fatal_error("Segmented stacks does not support fastcall with "
-                         "nested function.");
-    return Primary ? X86::EAX : X86::ECX;
-  }
-  if (IsNested)
-    return Primary ? X86::EDX : X86::EAX;
-  return Primary ? X86::ECX : X86::EAX;
-}
-
 // The stack limit in the TCB is set to this many bytes above the actual stack
 // limit.
 static const uint64_t kSplitStackAvailable = 256;
@@ -3649,23 +3611,44 @@ void X86FrameLowering::adjustForSegmentedStacks(
   // See BuildStackAlignAND.
   MachineBasicBlock &EntryMBB = MF.front();
 
-  unsigned ScratchReg = GetScratchRegister(Is64Bit, IsLP64, MF, true);
-  assert(!MF.getRegInfo().isLiveIn(ScratchReg) &&
-         "Scratch register is live-in");
-
   // Eventually StackSize will be calculated by a link-time pass; which will
   // also decide whether checking code needs to be injected into this particular
   // prologue.
   uint64_t StackSize = getMaxStackUse(MF);
 
+  // When the frame size is less than 256 we just compare the stack
+  // boundary directly to the value of the stack pointer, per gcc.
+  bool CompareStackPointer = StackSize < kSplitStackAvailable;
+
+  // We need to know if the function has a nest argument only in 64 bit mode.
+  bool IsNested = Is64Bit && HasNestArgument(&MF);
+
+  // The registers that the code in front of the prologue may overwrite.
+  SmallVector<MCRegister, 3> FreeRegs;
+  LivePhysRegs LiveRegs(*TRI);
+  LiveRegs.addLiveIns(EntryMBB);
+  auto AddIfFree = [&](MCRegister Reg) {
+    if (LiveRegs.available(MF.getRegInfo(), Reg))
+      FreeRegs.push_back(Reg);
+  };
+  if (Is64Bit) {
+    // The call of __morestack needs R10 and R11. A nest argument in R10 is
+    // saved during the call.
+    if (IsNested || LiveRegs.available(MF.getRegInfo(), X86::R10))
+      AddIfFree(IsLP64 ? X86::R11 : X86::R11D);
+  } else {
+    AddIfFree(X86::ECX);
+    AddIfFree(X86::EDX);
+    AddIfFree(X86::EAX);
+  }
+  bool NeedsFreeReg = Is64Bit || !CompareStackPointer || STI.isTargetDarwin();
+  if (NeedsFreeReg && FreeRegs.empty())
+    return DiagnoseUnsupported("segmented stacks need a register that does not "
+                               "hold an argument");
+
   MachineBasicBlock *allocMBB = MF.CreateMachineBasicBlock();
   MachineBasicBlock *checkMBB = MF.CreateMachineBasicBlock();
   X86MachineFunctionInfo *X86FI = MF.getInfo<X86MachineFunctionInfo>();
-  bool IsNested = false;
-
-  // We need to know if the function has a nest argument only in 64 bit mode.
-  if (Is64Bit)
-    IsNested = HasNestArgument(&MF);
 
   // The MOV R10, RAX needs to be in a different block, since the RET we emit in
   // allocMBB needs to be last (terminating) instruction.
@@ -3681,15 +3664,12 @@ void X86FrameLowering::adjustForSegmentedStacks(
   MF.push_front(allocMBB);
   MF.push_front(checkMBB);
 
-  // When the frame size is less than 256 we just compare the stack
-  // boundary directly to the value of the stack pointer, per gcc.
-  bool CompareStackPointer = StackSize < kSplitStackAvailable;
+  MCRegister ScratchReg =
+      CompareStackPointer ? MCRegister(StackPtr) : FreeRegs.front();
 
   // Read the limit off the current stacklet off the stack_guard location.
   if (Is64Bit) {
-    if (CompareStackPointer)
-      ScratchReg = IsLP64 ? X86::RSP : X86::ESP;
-    else
+    if (!CompareStackPointer)
       BuildMI(checkMBB, DL, TII.get(IsLP64 ? X86::LEA64r : X86::LEA64_32r),
               ScratchReg)
           .addReg(X86::RSP)
@@ -3706,9 +3686,7 @@ void X86FrameLowering::adjustForSegmentedStacks(
         .addImm(Guard->Offset)
         .addReg(Guard->SegmentReg);
   } else {
-    if (CompareStackPointer)
-      ScratchReg = X86::ESP;
-    else
+    if (!CompareStackPointer)
       BuildMI(checkMBB, DL, TII.get(X86::LEA32r), ScratchReg)
           .addReg(X86::ESP)
           .addImm(1)
@@ -3728,24 +3706,11 @@ void X86FrameLowering::adjustForSegmentedStacks(
     } else if (STI.isTargetDarwin()) {
 
       // TlsOffset doesn't fit into a mod r/m byte so we need an extra register.
-      unsigned ScratchReg2;
-      bool SaveScratch2;
-      if (CompareStackPointer) {
-        // The primary scratch register is available for holding the TLS offset.
-        ScratchReg2 = GetScratchRegister(Is64Bit, IsLP64, MF, true);
-        SaveScratch2 = false;
-      } else {
-        // Need to use a second register to hold the TLS offset
-        ScratchReg2 = GetScratchRegister(Is64Bit, IsLP64, MF, false);
-
-        // Unfortunately, with fastcc the second scratch register may hold an
-        // argument.
-        SaveScratch2 = MF.getRegInfo().isLiveIn(ScratchReg2);
-      }
-
-      // If Scratch2 is live-in then it needs to be saved.
-      assert((!MF.getRegInfo().isLiveIn(ScratchReg2) || SaveScratch2) &&
-             "Scratch register is live-in and not saved");
+      // With fastcc, it may have to be one that holds an argument.
+      MCRegister ScratchReg2 = FreeRegs.back();
+      bool SaveScratch2 = ScratchReg2 == ScratchReg;
+      if (SaveScratch2)
+        ScratchReg2 = ScratchReg == X86::ECX ? X86::EAX : X86::ECX;
 
       if (SaveScratch2)
         BuildMI(checkMBB, DL, TII.get(X86::PUSH32r))
@@ -3988,12 +3953,14 @@ void X86FrameLowering::adjustForHiPEPrologue(
     unsigned LEAop, CMPop, CALLop;
     SPLimitOffset = getHiPELiteral(HiPELiteralsMD, "P_NSP_LIMIT");
     if (Is64Bit) {
+      ScratchReg = X86::R14;
       SPReg = X86::RSP;
       PReg = X86::RBP;
       LEAop = X86::LEA64r;
       CMPop = X86::CMP64rm;
       CALLop = X86::CALL64pcrel32;
     } else {
+      ScratchReg = X86::EBX;
       SPReg = X86::ESP;
       PReg = X86::EBP;
       LEAop = X86::LEA32r;
@@ -4001,7 +3968,6 @@ void X86FrameLowering::adjustForHiPEPrologue(
       CALLop = X86::CALLpcrel32;
     }
 
-    ScratchReg = GetScratchRegister(Is64Bit, IsLP64, MF, true);
     assert(!MF.getRegInfo().isLiveIn(ScratchReg) &&
            "HiPE prologue scratch register is live-in");
 

@@ -120,8 +120,8 @@ define void @test_basic() #0 {
 ;
 ; X86-Darwin-LABEL: test_basic:
 ; X86-Darwin:       ## %bb.0:
-; X86-Darwin-NEXT:    movl $432, %ecx ## imm = 0x1B0
-; X86-Darwin-NEXT:    cmpl %gs:(%ecx), %esp
+; X86-Darwin-NEXT:    movl $432, %eax ## imm = 0x1B0
+; X86-Darwin-NEXT:    cmpl %gs:(%eax), %esp
 ; X86-Darwin-NEXT:    jbe LBB0_1
 ; X86-Darwin-NEXT:  LBB0_2:
 ; X86-Darwin-NEXT:    subl $60, %esp
@@ -405,8 +405,8 @@ define i32 @test_nested(ptr nest %closure, i32 %other) #0 {
 ;
 ; X86-Darwin-LABEL: test_nested:
 ; X86-Darwin:       ## %bb.0:
-; X86-Darwin-NEXT:    movl $432, %edx ## imm = 0x1B0
-; X86-Darwin-NEXT:    cmpl %gs:(%edx), %esp
+; X86-Darwin-NEXT:    movl $432, %eax ## imm = 0x1B0
+; X86-Darwin-NEXT:    cmpl %gs:(%eax), %esp
 ; X86-Darwin-NEXT:    jbe LBB1_1
 ; X86-Darwin-NEXT:  LBB1_2:
 ; X86-Darwin-NEXT:    pushl %esi
@@ -1120,8 +1120,8 @@ define fastcc void @test_fastcc() #0 {
 define fastcc void @test_fastcc_large() #0 {
 ; X86-Linux-LABEL: test_fastcc_large:
 ; X86-Linux:       # %bb.0:
-; X86-Linux-NEXT:    leal -{{[0-9]+}}(%esp), %eax
-; X86-Linux-NEXT:    cmpl %gs:48, %eax
+; X86-Linux-NEXT:    leal -{{[0-9]+}}(%esp), %ecx
+; X86-Linux-NEXT:    cmpl %gs:48, %ecx
 ; X86-Linux-NEXT:    jbe .LBB4_1
 ; X86-Linux-NEXT:  .LBB4_2:
 ; X86-Linux-NEXT:    subl $40020, %esp # imm = 0x9C54
@@ -1208,9 +1208,9 @@ define fastcc void @test_fastcc_large() #0 {
 ;
 ; X86-Darwin-LABEL: test_fastcc_large:
 ; X86-Darwin:       ## %bb.0:
-; X86-Darwin-NEXT:    leal -{{[0-9]+}}(%esp), %eax
-; X86-Darwin-NEXT:    movl $432, %ecx ## imm = 0x1B0
-; X86-Darwin-NEXT:    cmpl %gs:(%ecx), %eax
+; X86-Darwin-NEXT:    leal -{{[0-9]+}}(%esp), %ecx
+; X86-Darwin-NEXT:    movl $432, %eax ## imm = 0x1B0
+; X86-Darwin-NEXT:    cmpl %gs:(%eax), %ecx
 ; X86-Darwin-NEXT:    jbe LBB4_1
 ; X86-Darwin-NEXT:  LBB4_2:
 ; X86-Darwin-NEXT:    subl $40012, %esp ## imm = 0x9C4C
@@ -1250,8 +1250,8 @@ define fastcc void @test_fastcc_large() #0 {
 ;
 ; X86-MinGW-LABEL: test_fastcc_large:
 ; X86-MinGW:       # %bb.0:
-; X86-MinGW-NEXT:    leal -{{[0-9]+}}(%esp), %eax
-; X86-MinGW-NEXT:    cmpl %fs:20, %eax
+; X86-MinGW-NEXT:    leal -{{[0-9]+}}(%esp), %ecx
+; X86-MinGW-NEXT:    cmpl %fs:20, %ecx
 ; X86-MinGW-NEXT:    jbe LBB4_1
 ; X86-MinGW-NEXT:  LBB4_2:
 ; X86-MinGW-NEXT:    movl $40000, %eax # imm = 0x9C40
@@ -1296,8 +1296,8 @@ define fastcc void @test_fastcc_large() #0 {
 ;
 ; X86-DFlyBSD-LABEL: test_fastcc_large:
 ; X86-DFlyBSD:       # %bb.0:
-; X86-DFlyBSD-NEXT:    leal -{{[0-9]+}}(%esp), %eax
-; X86-DFlyBSD-NEXT:    cmpl %fs:16, %eax
+; X86-DFlyBSD-NEXT:    leal -{{[0-9]+}}(%esp), %ecx
+; X86-DFlyBSD-NEXT:    cmpl %fs:16, %ecx
 ; X86-DFlyBSD-NEXT:    jbe .LBB4_1
 ; X86-DFlyBSD-NEXT:  .LBB4_2:
 ; X86-DFlyBSD-NEXT:    subl $40000, %esp # imm = 0x9C40
@@ -1375,8 +1375,8 @@ define fastcc void @test_fastcc_large() #0 {
 define fastcc void @test_fastcc_large_with_ecx_arg(i32 %a) #0 {
 ; X86-Linux-LABEL: test_fastcc_large_with_ecx_arg:
 ; X86-Linux:       # %bb.0:
-; X86-Linux-NEXT:    leal -{{[0-9]+}}(%esp), %eax
-; X86-Linux-NEXT:    cmpl %gs:48, %eax
+; X86-Linux-NEXT:    leal -{{[0-9]+}}(%esp), %edx
+; X86-Linux-NEXT:    cmpl %gs:48, %edx
 ; X86-Linux-NEXT:    jbe .LBB5_1
 ; X86-Linux-NEXT:  .LBB5_2:
 ; X86-Linux-NEXT:    subl $40020, %esp # imm = 0x9C54
@@ -1463,11 +1463,9 @@ define fastcc void @test_fastcc_large_with_ecx_arg(i32 %a) #0 {
 ;
 ; X86-Darwin-LABEL: test_fastcc_large_with_ecx_arg:
 ; X86-Darwin:       ## %bb.0:
-; X86-Darwin-NEXT:    leal -{{[0-9]+}}(%esp), %eax
-; X86-Darwin-NEXT:    pushl %ecx
-; X86-Darwin-NEXT:    movl $432, %ecx ## imm = 0x1B0
-; X86-Darwin-NEXT:    cmpl %gs:(%ecx), %eax
-; X86-Darwin-NEXT:    popl %ecx
+; X86-Darwin-NEXT:    leal -{{[0-9]+}}(%esp), %edx
+; X86-Darwin-NEXT:    movl $432, %eax ## imm = 0x1B0
+; X86-Darwin-NEXT:    cmpl %gs:(%eax), %edx
 ; X86-Darwin-NEXT:    jbe LBB5_1
 ; X86-Darwin-NEXT:  LBB5_2:
 ; X86-Darwin-NEXT:    subl $40012, %esp ## imm = 0x9C4C
@@ -1507,8 +1505,8 @@ define fastcc void @test_fastcc_large_with_ecx_arg(i32 %a) #0 {
 ;
 ; X86-MinGW-LABEL: test_fastcc_large_with_ecx_arg:
 ; X86-MinGW:       # %bb.0:
-; X86-MinGW-NEXT:    leal -{{[0-9]+}}(%esp), %eax
-; X86-MinGW-NEXT:    cmpl %fs:20, %eax
+; X86-MinGW-NEXT:    leal -{{[0-9]+}}(%esp), %edx
+; X86-MinGW-NEXT:    cmpl %fs:20, %edx
 ; X86-MinGW-NEXT:    jbe LBB5_1
 ; X86-MinGW-NEXT:  LBB5_2:
 ; X86-MinGW-NEXT:    movl $40000, %eax # imm = 0x9C40
@@ -1553,8 +1551,8 @@ define fastcc void @test_fastcc_large_with_ecx_arg(i32 %a) #0 {
 ;
 ; X86-DFlyBSD-LABEL: test_fastcc_large_with_ecx_arg:
 ; X86-DFlyBSD:       # %bb.0:
-; X86-DFlyBSD-NEXT:    leal -{{[0-9]+}}(%esp), %eax
-; X86-DFlyBSD-NEXT:    cmpl %fs:16, %eax
+; X86-DFlyBSD-NEXT:    leal -{{[0-9]+}}(%esp), %edx
+; X86-DFlyBSD-NEXT:    cmpl %fs:16, %edx
 ; X86-DFlyBSD-NEXT:    jbe .LBB5_1
 ; X86-DFlyBSD-NEXT:  .LBB5_2:
 ; X86-DFlyBSD-NEXT:    subl $40000, %esp # imm = 0x9C40
@@ -1778,8 +1776,8 @@ define i32 @test_sibling_call_empty_frame(i32 %x) #0 {
 ;
 ; X86-Darwin-LABEL: test_sibling_call_empty_frame:
 ; X86-Darwin:       ## %bb.0:
-; X86-Darwin-NEXT:    movl $432, %ecx ## imm = 0x1B0
-; X86-Darwin-NEXT:    cmpl %gs:(%ecx), %esp
+; X86-Darwin-NEXT:    movl $432, %eax ## imm = 0x1B0
+; X86-Darwin-NEXT:    cmpl %gs:(%eax), %esp
 ; X86-Darwin-NEXT:    ja _callee ## TAILCALL
 ; X86-Darwin-NEXT:  ## %bb.1:
 ; X86-Darwin-NEXT:    pushl $4
@@ -1952,8 +1950,8 @@ define i32 @test_nested_unused(ptr nest %unused) #0 {
 ;
 ; X86-Darwin-LABEL: test_nested_unused:
 ; X86-Darwin:       ## %bb.0:
-; X86-Darwin-NEXT:    movl $432, %ecx ## imm = 0x1B0
-; X86-Darwin-NEXT:    cmpl %gs:(%ecx), %esp
+; X86-Darwin-NEXT:    movl $432, %eax ## imm = 0x1B0
+; X86-Darwin-NEXT:    cmpl %gs:(%eax), %esp
 ; X86-Darwin-NEXT:    jbe LBB9_1
 ; X86-Darwin-NEXT:  LBB9_2:
 ; X86-Darwin-NEXT:    subl $60, %esp
