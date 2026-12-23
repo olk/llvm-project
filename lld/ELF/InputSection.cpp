@@ -1339,10 +1339,12 @@ void InputSection::adjustSplitStackFunctionPrologues(Ctx &ctx, uint8_t *buf,
     // this context, a "Defined" symbol is one "defined by the binary currently
     // being produced". So an "undefined" symbol might be provided by a shared
     // library. It is not possible to tell how such symbols were compiled, so be
-    // conservative.
+    // conservative. The same holds for a symbol in a synthetic section, such as
+    // a PLT entry.
     if (Defined *d = dyn_cast<Defined>(rel.sym))
       if (InputSection *isec = d->section)
-        if (!isec || !isec->getFile() || isec->getFile()->splitStack)
+        if (auto *file = dyn_cast<ObjFile>(isec->file);
+            file && file->splitStack)
           continue;
 
     if (enclosingPrologueAttempted(rel.offset, prologues))
