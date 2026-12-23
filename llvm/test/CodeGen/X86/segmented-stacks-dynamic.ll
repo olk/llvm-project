@@ -267,4 +267,225 @@ false:
 
 }
 
+; The static chain is in R10, which the call of __morestack overwrites.
+define i32 @test_nested(ptr nest %closure, i32 %other) #0 {
+; X86-LABEL: test_nested:
+; X86:       # %bb.0:
+; X86-NEXT:    cmpl %gs:48, %esp
+; X86-NEXT:    jbe .LBB1_1
+; X86-NEXT:  .LBB1_2:
+; X86-NEXT:    pushl %ebp
+; X86-NEXT:    .cfi_def_cfa_offset 8
+; X86-NEXT:    .cfi_offset %ebp, -8
+; X86-NEXT:    movl %esp, %ebp
+; X86-NEXT:    .cfi_def_cfa_register %ebp
+; X86-NEXT:    pushl %edi
+; X86-NEXT:    pushl %esi
+; X86-NEXT:    .cfi_offset %esi, -16
+; X86-NEXT:    .cfi_offset %edi, -12
+; X86-NEXT:    movl %ecx, %esi
+; X86-NEXT:    movl 8(%ebp), %ecx
+; X86-NEXT:    movl (%esi), %edi
+; X86-NEXT:    movl %esp, %eax
+; X86-NEXT:    leal 15(,%ecx,4), %ecx
+; X86-NEXT:    andl $-16, %ecx
+; X86-NEXT:    subl %ecx, %eax
+; X86-NEXT:    cmpl %eax, %gs:48
+; X86-NEXT:    jg .LBB1_4
+; X86-NEXT:  # %bb.3:
+; X86-NEXT:    movl %eax, %esp
+; X86-NEXT:    jmp .LBB1_5
+; X86-NEXT:  .LBB1_4:
+; X86-NEXT:    subl $12, %esp
+; X86-NEXT:    pushl %ecx
+; X86-NEXT:    calll __morestack_allocate_stack_space
+; X86-NEXT:    addl $16, %esp
+; X86-NEXT:  .LBB1_5:
+; X86-NEXT:    subl $16, %esp
+; X86-NEXT:    movl %edi, {{[0-9]+}}(%esp)
+; X86-NEXT:    movl %eax, (%esp)
+; X86-NEXT:    calll dummy_use@PLT
+; X86-NEXT:    addl $16, %esp
+; X86-NEXT:    movl (%esi), %eax
+; X86-NEXT:    leal -8(%ebp), %esp
+; X86-NEXT:    popl %esi
+; X86-NEXT:    popl %edi
+; X86-NEXT:    popl %ebp
+; X86-NEXT:    .cfi_def_cfa %esp, 4
+; X86-NEXT:    retl
+; X86-NEXT:  .LBB1_1:
+; X86-NEXT:    .cfi_restore %ebp
+; X86-NEXT:    .cfi_restore %esi
+; X86-NEXT:    .cfi_restore %edi
+; X86-NEXT:    pushl $4
+; X86-NEXT:    pushl $28
+; X86-NEXT:    calll __morestack
+; X86-NEXT:    retl
+; X86-NEXT:    jmp .LBB1_2
+;
+; X64-LABEL: test_nested:
+; X64:       # %bb.0:
+; X64-NEXT:    cmpq %fs:112, %rsp
+; X64-NEXT:    jbe .LBB1_1
+; X64-NEXT:  .LBB1_2:
+; X64-NEXT:    pushq %rbp
+; X64-NEXT:    .cfi_def_cfa_offset 16
+; X64-NEXT:    .cfi_offset %rbp, -16
+; X64-NEXT:    movq %rsp, %rbp
+; X64-NEXT:    .cfi_def_cfa_register %rbp
+; X64-NEXT:    pushq %r14
+; X64-NEXT:    pushq %rbx
+; X64-NEXT:    .cfi_offset %rbx, -32
+; X64-NEXT:    .cfi_offset %r14, -24
+; X64-NEXT:    movl %edi, %eax
+; X64-NEXT:    movq %r10, %rbx
+; X64-NEXT:    movl (%r10), %r14d
+; X64-NEXT:    movq %rsp, %rdi
+; X64-NEXT:    movl %eax, %eax
+; X64-NEXT:    leaq 15(,%rax,4), %rax
+; X64-NEXT:    andq $-16, %rax
+; X64-NEXT:    subq %rax, %rdi
+; X64-NEXT:    cmpq %rdi, %fs:112
+; X64-NEXT:    jg .LBB1_4
+; X64-NEXT:  # %bb.3:
+; X64-NEXT:    movq %rdi, %rsp
+; X64-NEXT:    jmp .LBB1_5
+; X64-NEXT:  .LBB1_4:
+; X64-NEXT:    movq %rax, %rdi
+; X64-NEXT:    callq __morestack_allocate_stack_space
+; X64-NEXT:    movq %rax, %rdi
+; X64-NEXT:  .LBB1_5:
+; X64-NEXT:    movl %r14d, %esi
+; X64-NEXT:    callq dummy_use@PLT
+; X64-NEXT:    movl (%rbx), %eax
+; X64-NEXT:    leaq -16(%rbp), %rsp
+; X64-NEXT:    popq %rbx
+; X64-NEXT:    popq %r14
+; X64-NEXT:    popq %rbp
+; X64-NEXT:    .cfi_def_cfa %rsp, 8
+; X64-NEXT:    retq
+; X64-NEXT:  .LBB1_1:
+; X64-NEXT:    .cfi_restore %rbx
+; X64-NEXT:    .cfi_restore %rbp
+; X64-NEXT:    .cfi_restore %r14
+; X64-NEXT:    movq %r10, %rax
+; X64-NEXT:    movl $24, %r10d
+; X64-NEXT:    movl $0, %r11d
+; X64-NEXT:    callq __morestack
+; X64-NEXT:    retq
+; X64-NEXT:    movq %rax, %r10
+; X64-NEXT:    jmp .LBB1_2
+;
+; X32ABI-LABEL: test_nested:
+; X32ABI:       # %bb.0:
+; X32ABI-NEXT:    cmpl %fs:64, %esp
+; X32ABI-NEXT:    jbe .LBB1_1
+; X32ABI-NEXT:  .LBB1_2:
+; X32ABI-NEXT:    pushq %rbp
+; X32ABI-NEXT:    .cfi_def_cfa_offset 16
+; X32ABI-NEXT:    .cfi_offset %rbp, -16
+; X32ABI-NEXT:    movl %esp, %ebp
+; X32ABI-NEXT:    .cfi_def_cfa_register %rbp
+; X32ABI-NEXT:    pushq %r14
+; X32ABI-NEXT:    pushq %rbx
+; X32ABI-NEXT:    .cfi_offset %rbx, -32
+; X32ABI-NEXT:    .cfi_offset %r14, -24
+; X32ABI-NEXT:    # kill: def $edi killed $edi def $rdi
+; X32ABI-NEXT:    movl %r10d, %ebx
+; X32ABI-NEXT:    movl (%r10d), %r14d
+; X32ABI-NEXT:    leal 15(,%rdi,4), %eax
+; X32ABI-NEXT:    andl $-16, %eax
+; X32ABI-NEXT:    movl %esp, %edi
+; X32ABI-NEXT:    subl %eax, %edi
+; X32ABI-NEXT:    cmpl %edi, %fs:64
+; X32ABI-NEXT:    jg .LBB1_4
+; X32ABI-NEXT:  # %bb.3:
+; X32ABI-NEXT:    movl %edi, %esp
+; X32ABI-NEXT:    jmp .LBB1_5
+; X32ABI-NEXT:  .LBB1_4:
+; X32ABI-NEXT:    movl %eax, %edi
+; X32ABI-NEXT:    callq __morestack_allocate_stack_space
+; X32ABI-NEXT:    movl %eax, %edi
+; X32ABI-NEXT:  .LBB1_5:
+; X32ABI-NEXT:    movl %r14d, %esi
+; X32ABI-NEXT:    callq dummy_use@PLT
+; X32ABI-NEXT:    movl (%ebx), %eax
+; X32ABI-NEXT:    leal -16(%ebp), %esp
+; X32ABI-NEXT:    popq %rbx
+; X32ABI-NEXT:    popq %r14
+; X32ABI-NEXT:    popq %rbp
+; X32ABI-NEXT:    .cfi_def_cfa %rsp, 8
+; X32ABI-NEXT:    retq
+; X32ABI-NEXT:  .LBB1_1:
+; X32ABI-NEXT:    .cfi_def_cfa_register 4294967294
+; X32ABI-NEXT:    .cfi_restore %rbx
+; X32ABI-NEXT:    .cfi_restore %rbp
+; X32ABI-NEXT:    .cfi_restore %r14
+; X32ABI-NEXT:    movl %r10d, %eax
+; X32ABI-NEXT:    movl $24, %r10d
+; X32ABI-NEXT:    movl $0, %r11d
+; X32ABI-NEXT:    callq __morestack
+; X32ABI-NEXT:    retq
+; X32ABI-NEXT:    movq %rax, %r10
+; X32ABI-NEXT:    jmp .LBB1_2
+;
+; X64-FreeBSD-LABEL: test_nested:
+; X64-FreeBSD:       # %bb.0:
+; X64-FreeBSD-NEXT:    cmpq %fs:24, %rsp
+; X64-FreeBSD-NEXT:    jbe .LBB1_1
+; X64-FreeBSD-NEXT:  .LBB1_2:
+; X64-FreeBSD-NEXT:    pushq %rbp
+; X64-FreeBSD-NEXT:    .cfi_def_cfa_offset 16
+; X64-FreeBSD-NEXT:    .cfi_offset %rbp, -16
+; X64-FreeBSD-NEXT:    movq %rsp, %rbp
+; X64-FreeBSD-NEXT:    .cfi_def_cfa_register %rbp
+; X64-FreeBSD-NEXT:    pushq %r14
+; X64-FreeBSD-NEXT:    pushq %rbx
+; X64-FreeBSD-NEXT:    .cfi_offset %rbx, -32
+; X64-FreeBSD-NEXT:    .cfi_offset %r14, -24
+; X64-FreeBSD-NEXT:    movl %edi, %eax
+; X64-FreeBSD-NEXT:    movq %r10, %rbx
+; X64-FreeBSD-NEXT:    movl (%r10), %r14d
+; X64-FreeBSD-NEXT:    movq %rsp, %rdi
+; X64-FreeBSD-NEXT:    movl %eax, %eax
+; X64-FreeBSD-NEXT:    leaq 15(,%rax,4), %rax
+; X64-FreeBSD-NEXT:    andq $-16, %rax
+; X64-FreeBSD-NEXT:    subq %rax, %rdi
+; X64-FreeBSD-NEXT:    cmpq %rdi, %fs:24
+; X64-FreeBSD-NEXT:    jg .LBB1_4
+; X64-FreeBSD-NEXT:  # %bb.3:
+; X64-FreeBSD-NEXT:    movq %rdi, %rsp
+; X64-FreeBSD-NEXT:    jmp .LBB1_5
+; X64-FreeBSD-NEXT:  .LBB1_4:
+; X64-FreeBSD-NEXT:    movq %rax, %rdi
+; X64-FreeBSD-NEXT:    callq __morestack_allocate_stack_space
+; X64-FreeBSD-NEXT:    movq %rax, %rdi
+; X64-FreeBSD-NEXT:  .LBB1_5:
+; X64-FreeBSD-NEXT:    movl %r14d, %esi
+; X64-FreeBSD-NEXT:    callq dummy_use@PLT
+; X64-FreeBSD-NEXT:    movl (%rbx), %eax
+; X64-FreeBSD-NEXT:    leaq -16(%rbp), %rsp
+; X64-FreeBSD-NEXT:    popq %rbx
+; X64-FreeBSD-NEXT:    popq %r14
+; X64-FreeBSD-NEXT:    popq %rbp
+; X64-FreeBSD-NEXT:    .cfi_def_cfa %rsp, 8
+; X64-FreeBSD-NEXT:    retq
+; X64-FreeBSD-NEXT:  .LBB1_1:
+; X64-FreeBSD-NEXT:    .cfi_restore %rbx
+; X64-FreeBSD-NEXT:    .cfi_restore %rbp
+; X64-FreeBSD-NEXT:    .cfi_restore %r14
+; X64-FreeBSD-NEXT:    movq %r10, %rax
+; X64-FreeBSD-NEXT:    movl $24, %r10d
+; X64-FreeBSD-NEXT:    movl $0, %r11d
+; X64-FreeBSD-NEXT:    callq __morestack
+; X64-FreeBSD-NEXT:    retq
+; X64-FreeBSD-NEXT:    movq %rax, %r10
+; X64-FreeBSD-NEXT:    jmp .LBB1_2
+  %addend = load i32, ptr %closure
+  %mem = alloca i32, i32 %other
+  call void @dummy_use(ptr %mem, i32 %addend)
+  %result = load i32, ptr %closure
+  ret i32 %result
+}
+
 attributes #0 = { "split-stack" }

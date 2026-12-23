@@ -27034,7 +27034,6 @@ X86TargetLowering::LowerDYNAMIC_STACKALLOC(SDValue Op,
   // pointer when other instructions are using the stack.
   Chain = DAG.getCALLSEQ_START(Chain, 0, 0, dl);
 
-  bool Is64Bit = Subtarget.is64Bit();
   MVT SPTy = Op.getValueType().getSimpleVT();
 
   SDValue Result;
@@ -27061,17 +27060,6 @@ X86TargetLowering::LowerDYNAMIC_STACKALLOC(SDValue Op,
           DAG.getSignedConstant(~(Alignment->value() - 1ULL), dl, VT));
     Chain = DAG.getCopyToReg(Chain, dl, SPReg, Result); // Output chain
   } else if (SplitStack) {
-    if (Is64Bit) {
-      // The 64 bit implementation of segmented stacks needs to clobber both r10
-      // r11. This makes it impossible to use it along with nested parameters.
-      const Function &F = MF.getFunction();
-      for (const auto &A : F.args()) {
-        if (A.hasNestAttr())
-          report_fatal_error("Cannot use segmented stacks with functions that "
-                             "have nested arguments.");
-      }
-    }
-
     Result =
         DAG.getNode(X86ISD::SEG_ALLOCA, dl, {SPTy, MVT::Other}, {Chain, Size});
     Chain = Result.getValue(1);
