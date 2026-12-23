@@ -28,6 +28,38 @@
 // DISABLED:     "-cc1"
 // DISABLED-NOT: "-fsplit-stack"
 
+/// Options that break the stack check or its adjustment by the linker.
+
+// RUN: not %clang -### --target=x86_64-linux-gnu -fsplit-stack -c %s \
+// RUN:   -fsanitize=safe-stack -fxray-instrument -mfentry -fsplit-machine-functions \
+// RUN:   -fbasic-block-sections=all -mcmodel=large -fcf-protection -fclangir \
+// RUN:   2>&1 | FileCheck %s --check-prefix=CONFLICT
+// RUN: not %clang -### --target=x86_64-linux-gnu -fsplit-stack -c %s \
+// RUN:   -fpatchable-function-entry=2 -fcf-protection=branch \
+// RUN:   -fbasic-block-sections=list=%s 2>&1 | FileCheck %s --check-prefix=CONFLICT2
+// RUN: not %clang -### --target=x86_64-linux-gnu -fsplit-stack -c %s \
+// RUN:   -fcf-protection=return 2>&1 | FileCheck %s --check-prefix=CONFLICT3
+
+// CONFLICT:  error: invalid argument '-fsanitize=safe-stack' not allowed with '-fsplit-stack'
+// CONFLICT:  error: invalid argument '-fxray-instrument' not allowed with '-fsplit-stack'
+// CONFLICT:  error: invalid argument '-mfentry' not allowed with '-fsplit-stack'
+// CONFLICT:  error: invalid argument '-fsplit-machine-functions' not allowed with '-fsplit-stack'
+// CONFLICT:  error: invalid argument '-fbasic-block-sections=all' not allowed with '-fsplit-stack'
+// CONFLICT:  error: invalid argument '-mcmodel=large' not allowed with '-fsplit-stack'
+// CONFLICT:  error: invalid argument '-fcf-protection' not allowed with '-fsplit-stack'
+// CONFLICT:  error: invalid argument '-fclangir' not allowed with '-fsplit-stack'
+
+// CONFLICT2: error: invalid argument '-fpatchable-function-entry=2' not allowed with '-fsplit-stack'
+// CONFLICT2: error: invalid argument '-fbasic-block-sections=list={{.*}}' not allowed with '-fsplit-stack'
+// CONFLICT2: error: invalid argument '-fcf-protection=branch' not allowed with '-fsplit-stack'
+
+// CONFLICT3: error: invalid argument '-fcf-protection=return' not allowed with '-fsplit-stack'
+
+// RUN: %clang -### --target=x86_64-linux-gnu -fsplit-stack -c %s \
+// RUN:   -fno-sanitize=safe-stack -fno-xray-instrument -fno-split-machine-functions \
+// RUN:   -fbasic-block-sections=none -mcmodel=medium -fcf-protection=none -fno-clangir \
+// RUN:   2>&1 | FileCheck %s
+
 /// Offloading: only the code for the host uses segmented stacks.
 
 // RUN: %clang -### --target=x86_64-linux-gnu -fsplit-stack -c -x cuda %s \

@@ -529,8 +529,17 @@ void tools::gnutools::Linker::ConstructJob(Compilation &C, const JobAction &JA,
       if (WantPthread && !isAndroid && !isOHOSFamily)
         CmdArgs.push_back("-lpthread");
 
-      if (isSplitStackEnabled(Args))
+      if (isSplitStackEnabled(Args)) {
+        // Only libgcc has the runtime for segmented stacks. The unwinder of
+        // LLVM needs more stack than __morestack reserves for it.
+        if (ToolChain.GetRuntimeLibType(Args) == ToolChain::RLT_CompilerRT)
+          D.Diag(diag::err_drv_argument_not_allowed_with)
+              << "--rtlib=compiler-rt" << "-fsplit-stack";
+        else if (ToolChain.GetUnwindLibType(Args) == ToolChain::UNW_CompilerRT)
+          D.Diag(diag::err_drv_argument_not_allowed_with)
+              << "--unwindlib=libunwind" << "-fsplit-stack";
         CmdArgs.push_back("--wrap=pthread_create");
+      }
 
       if (!Args.hasArg(options::OPT_nolibc))
         CmdArgs.push_back("-lc");

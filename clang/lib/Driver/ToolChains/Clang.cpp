@@ -4008,13 +4008,55 @@ static void RenderSplitStackOptions(const ToolChain &TC, const ArgList &Args,
 
   // Only glibc reserves a field of the thread control block for the stack
   // limit, and LLVM can only emit the check of this limit for x86.
+  const Driver &D = TC.getDriver();
   const llvm::Triple &Triple = TC.getEffectiveTriple();
   if (!Triple.isX86() || Triple.isX32() || !Triple.isOSLinux() ||
       !Triple.isOSGlibc()) {
-    TC.getDriver().Diag(diag::err_drv_unsupported_opt_for_target)
+    D.Diag(diag::err_drv_unsupported_opt_for_target)
         << "-fsplit-stack" << Triple.str();
     return;
   }
+
+  auto DiagnoseConflict = [&](const Twine &Arg) {
+    D.Diag(diag::err_drv_argument_not_allowed_with)
+        << Arg.str() << "-fsplit-stack";
+  };
+
+  // The unsafe stack has a fixed size.
+  if (TC.getSanitizerArgs(Args).needsSafeStackRt())
+    DiagnoseConflict("-fsanitize=safe-stack");
+
+  // The linker gives a function that calls ordinary code more stack. It expects
+  // the check at the start of the function, and it has to find a direct call of
+  // __morestack before the end of the function.
+  if (Args.hasFlag(options::OPT_fxray_instrument,
+                   options::OPT_fno_xray_instrument, false))
+    DiagnoseConflict("-fxray-instrument");
+  for (auto Opt :
+       {options::OPT_mfentry, options::OPT_fpatchable_function_entry_EQ})
+    if (Arg *A = Args.getLastArg(Opt))
+      DiagnoseConflict(A->getAsString(Args));
+  if (Args.hasFlag(options::OPT_fsplit_machine_functions,
+                   options::OPT_fno_split_machine_functions, false))
+    DiagnoseConflict("-fsplit-machine-functions");
+  if (Arg *A = Args.getLastArg(options::OPT_fbasic_block_sections_EQ)) {
+    StringRef Val = A->getValue();
+    if (Val != "none" && Val != "labels")
+      DiagnoseConflict(A->getAsString(Args));
+  }
+  if (Arg *A = Args.getLastArg(options::OPT_mcmodel_EQ))
+    if (StringRef(A->getValue()) == "large")
+      DiagnoseConflict(A->getAsString(Args));
+
+  // __morestack enters the function with an indirect call behind the check, and
+  // __morestack_non_split changes its return address.
+  if (Arg *A = Args.getLastArg(options::OPT_fcf_protection_EQ))
+    if (StringRef(A->getValue()) != "none")
+      DiagnoseConflict(A->getAsString(Args));
+
+  // FIXME: ClangIR does not emit the function attribute.
+  if (Args.hasFlag(options::OPT_fclangir, options::OPT_fno_clangir, false))
+    DiagnoseConflict("-fclangir");
 
   CmdArgs.push_back("-fsplit-stack");
 }
