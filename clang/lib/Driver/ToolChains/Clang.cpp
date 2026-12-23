@@ -6432,8 +6432,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   Args.AddLastArg(CmdArgs, options::OPT_fdisable_block_signature_string,
                   options::OPT_fno_disable_block_signature_string);
 
-  // Handle segmented stacks.
-  if (isSplitStackEnabled(Args))
+  // Handle segmented stacks. The stack of a device cannot grow on demand.
+  if (!IsDeviceOffloadAction && isSplitStackEnabled(Args))
     CmdArgs.push_back("-fsplit-stack");
 
   // -fprotect-parens=0 is default.
