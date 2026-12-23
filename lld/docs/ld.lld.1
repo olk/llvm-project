@@ -622,6 +622,11 @@ to
 This option is ignored for GNU compatibility.
 .It Fl -sort-section Ns = Ns Ar value
 Specifies sections sorting rule when linkerscript is used.
+.It Fl -split-stack-adjust-size Ns = Ns Ar value
+Specify how much more stack a function compiled with
+.Fl fsplit-stack
+asks for if it calls a function that was compiled without this option.
+The default is 1048576 bytes.
 .It Fl -start-lib
 Start a grouping of objects that should be treated as if they were together
 in an archive.

@@ -32,6 +32,8 @@ from the [LLVM releases web site](https://llvm.org/releases/).
 * Added `--pass-plugin-arg=<plugin>,<arg>`, which passes `<arg>` to the pass plugin named `<plugin>`.
 * `--mmap-output-file` and `--no-mmap-output-file` were swapped in LLVM 21 and 22.
   They now mean what they say again; the default behavior is unchanged.
+* `--split-stack-adjust-size` now defaults to 1 MiB, as in gold, instead of
+  16 KiB. x86-64 respects the option.
 
 ### Breaking changes
 

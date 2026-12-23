@@ -1471,8 +1471,9 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
   ctx.arg.singleXoRx = !args.hasFlag(OPT_xosegment, OPT_no_xosegment, false);
   ctx.arg.soName = args.getLastArgValue(OPT_soname);
   ctx.arg.sortSection = getSortSection(ctx, args);
+  // __morestack_non_split in libgcc asks for the same size.
   ctx.arg.splitStackAdjustSize =
-      args::getInteger(args, OPT_split_stack_adjust_size, 16384);
+      args::getInteger(args, OPT_split_stack_adjust_size, 0x100000);
   ctx.arg.zSectionHeader =
       getZFlag(args, "sectionheader", "nosectionheader", true);
   ctx.arg.strip = getStrip(ctx, args); // needs zSectionHeader

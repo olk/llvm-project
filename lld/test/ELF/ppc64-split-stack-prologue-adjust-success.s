@@ -2,12 +2,12 @@
 
 # RUN: llvm-mc -filetype=obj -triple=powerpc64le-unknown-linux %s -o %t1.o
 # RUN: llvm-mc -filetype=obj -triple=powerpc64le-unknown-linux %p/Inputs/ppc64-no-split-stack.s -o %t2.o
-# RUN: ld.lld --defsym __morestack=0x10010000 %t1.o %t2.o -o %t
+# RUN: ld.lld --defsym __morestack=0x10010000 --split-stack-adjust-size=16384 %t1.o %t2.o -o %t
 # RUN: llvm-objdump -d %t | FileCheck %s
 
 # RUN: llvm-mc -filetype=obj -triple=powerpc64-unknown-linux %s -o %t1.o
 # RUN: llvm-mc -filetype=obj -triple=powerpc64-unknown-linux %p/Inputs/ppc64-no-split-stack.s -o %t2.o
-# RUN: ld.lld --defsym __morestack=0x10010000 %t1.o %t2.o -o %t
+# RUN: ld.lld --defsym __morestack=0x10010000 --split-stack-adjust-size=16384 %t1.o %t2.o -o %t
 # RUN: llvm-objdump -d %t | FileCheck %s
 
         .abiversion 2

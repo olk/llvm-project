@@ -96,7 +96,7 @@ prologue1 non_split
 # calls __morestack_non_split, that any raw bytes written to the prologue
 # make sense, and that the register number is preserved
 # CHECK: <prologue2_calls_non_splitr10>:
-# CHECK-NEXT: lea{{.*}} -16640(%rsp),{{.*}}%r10
+# CHECK-NEXT: lea{{.*}} -1048832(%rsp),{{.*}}%r10
 # CHECK: cmp{{.*}}%fs:{{[^,]*}},{{.*}}%r10
 # CHECK: jae{{.*$}}
 # CHECK-NEXT: callq{{.*}}<__morestack_non_split>
@@ -104,7 +104,7 @@ prologue1 non_split
 prologue2 non_split r10 0x100
 
 # CHECK: <prologue2_calls_non_splitr11>:
-# CHECK-NEXT: lea{{.*}} -16896(%rsp),{{.*}}%r11
+# CHECK-NEXT: lea{{.*}} -1049088(%rsp),{{.*}}%r11
 # CHECK: cmp{{.*}}%fs:{{[^,]*}},{{.*}}%r11
 # CHECK: jae{{.*$}}
 # CHECK-NEXT: callq{{.*}}<__morestack_non_split>
@@ -112,7 +112,7 @@ prologue2 non_split r10 0x100
 prologue2 non_split r11 0x200
 
 # CHECK: <prologue2_calls_non_split_hiddenr11>:
-# CHECK-NEXT: lea{{.*}} -16896(%rsp),{{.*}}%r11
+# CHECK-NEXT: lea{{.*}} -1049088(%rsp),{{.*}}%r11
 # CHECK: cmp{{.*}}%fs:{{[^,]*}},{{.*}}%r11
 # CHECK: jae{{.*$}}
 # CHECK-NEXT: callq{{.*}}<__morestack_non_split>

@@ -1,4 +1,4 @@
-// lld gives a function that calls code without -fsplit-stack enough stack for
+// lld gives a function that calls code without -fsplit-stack 1 MiB of stack for
 // this code.
 
 // RUN: %clang --target=x86_64-linux-gnu -DORDINARY -O2 -c %s -o %t.o
@@ -10,7 +10,7 @@
 #include <stdarg.h>
 
 int ordinary(int X) {
-  char Buf[15000];
+  char Buf[1000000];
   __asm__ volatile("" : : "r"(Buf) : "memory");
   Buf[0] = (char)X;
   __asm__ volatile("" : : "r"(Buf) : "memory");

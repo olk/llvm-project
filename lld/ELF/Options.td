@@ -82,7 +82,7 @@ defm optimize_bb_jumps: BB<"optimize-bb-jumps",
 defm split_stack_adjust_size
     : Eq<"split-stack-adjust-size",
          "Specify adjustment to stack size when a split-stack function calls a "
-         "non-split-stack function">,
+         "non-split-stack function (default: 1048576)">,
       MetaVarName<"<value>">;
 
 def O: JoinedOrSeparate<["-"], "O">, HelpText<"Optimize output file size">;

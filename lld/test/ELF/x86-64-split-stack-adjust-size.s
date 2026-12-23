@@ -5,7 +5,7 @@
 # RUN: llvm-mc -filetype=obj -triple=x86_64 b.s -o b.o
 
 # RUN: ld.lld @args -o default
-# RUN: llvm-objdump -d --no-show-raw-insn --no-print-imm-hex default | FileCheck %s -DSIZE=16896
+# RUN: llvm-objdump -d --no-show-raw-insn --no-print-imm-hex default | FileCheck %s -DSIZE=1049088
 # RUN: ld.lld @args --split-stack-adjust-size=4096 -o small
 # RUN: llvm-objdump -d --no-show-raw-insn --no-print-imm-hex small | FileCheck %s -DSIZE=4608
 # RUN: ld.lld @args --split-stack-adjust-size=0 -o zero
