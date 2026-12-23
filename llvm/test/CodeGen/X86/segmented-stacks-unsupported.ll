@@ -12,19 +12,25 @@
 ; Functions that the split-stack prologue does not support are errors.
 
 ;--- varargs.ll
-; CHECK: error: {{.*}}in function varargs {{.*}}: segmented stacks do not support variadic functions
+; CHECK: error: {{.*}}in function varargs_nest {{.*}}: segmented stacks need {{R10|ECX}} to access variadic arguments, but it holds an argument
+; CHECK: error: {{.*}}in function forward {{.*}}: segmented stacks do not support functions that forward variadic arguments
 ; CHECK-NOT: error:
 
+declare void @llvm.va_start.p0(ptr)
 declare void @dummy_use(ptr)
+declare void @callee(ptr, ...)
 
-define void @varargs(i32 %count, ...) "split-stack" {
-  %mem = alloca i32
-  call void @dummy_use(ptr %mem)
+define void @varargs_nest(ptr nest %chain, ...) "split-stack" {
+  %args = alloca [24 x i8], align 16
+  call void @llvm.va_start.p0(ptr %args)
+  call void @dummy_use(ptr %args)
+  call void @dummy_use(ptr %chain)
   ret void
 }
 
-; This function needs no check.
-define void @no_frame(i32 %count, ...) "split-stack" {
+define void @forward(ptr %this, ...) "split-stack" "thunk" {
+  %adjusted = getelementptr i8, ptr %this, i32 8
+  musttail call void (ptr, ...) @callee(ptr %adjusted, ...)
   ret void
 }
 

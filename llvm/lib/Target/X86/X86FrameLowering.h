@@ -92,6 +92,10 @@ public:
   /// system does not support segmented stacks.
   std::optional<SplitStackGuard> getSplitStackGuard() const;
 
+  /// Returns the register in which the prologue of a split-stack function
+  /// leaves the address of the stack arguments for va_start.
+  MCRegister getSplitStackVarArgsReg() const;
+
   void adjustForHiPEPrologue(MachineFunction &MF,
                              MachineBasicBlock &PrologueMBB) const override;
 

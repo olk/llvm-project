@@ -309,6 +309,12 @@ def MORESTACK_RET: I<0, Pseudo, (outs), (ins i32imm:$pop), "", []>;
 // instructions are not generated on a higher level since then the
 // verifier sees a MachineBasicBlock ending with a non-terminator.
 def MORESTACK_RET_RESTORE_R10 : I<0, Pseudo, (outs), (ins), "", []>;
+
+// This instruction is lowered to a RET followed by instructions that load the
+// address of the caller's stack arguments. __morestack_non_split compares the
+// bytes behind the RET to recognize a variadic function, so nothing may come
+// between the instructions.
+def MORESTACK_RET_VARARGS : I<0, Pseudo, (outs), (ins i32imm:$pop), "", []>;
 }
 
 //===----------------------------------------------------------------------===//

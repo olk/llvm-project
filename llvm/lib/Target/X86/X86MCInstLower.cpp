@@ -2550,13 +2550,35 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
   case TargetOpcode::PATCHABLE_TYPED_EVENT_CALL:
     return LowerPATCHABLE_TYPED_EVENT_CALL(*MI, MCInstLowering);
 
-  case X86::MORESTACK_RET: {
+  case X86::MORESTACK_RET:
+  case X86::MORESTACK_RET_VARARGS: {
     // __morestack expects the RET at its return address.
     NoAutoPaddingScope NoPadScope(*OutStreamer);
     if (int64_t BytesToPop = MI->getOperand(0).getImm())
       EmitAndCountInstruction(MCInstBuilder(X86::RETI32).addImm(BytesToPop));
     else
       EmitAndCountInstruction(MCInstBuilder(getRetOpcode(*Subtarget)));
+    if (MI->getOpcode() == X86::MORESTACK_RET)
+      return;
+
+    // When __morestack calls the function on the new stack segment, the frame
+    // pointer is the one of __morestack. The stack arguments of the function
+    // are above the saved frame pointer, two return addresses and, on i386, the
+    // two arguments of __morestack.
+    const bool Is64Bit = Subtarget->is64Bit();
+    EmitAndCountInstruction(MCInstBuilder(Is64Bit ? X86::LEA64r : X86::LEA32r)
+                                .addReg(Is64Bit ? X86::R11 : X86::ECX)
+                                .addReg(Is64Bit ? X86::RBP : X86::EBP)
+                                .addImm(1)
+                                .addReg(X86::NoRegister)
+                                .addImm(Is64Bit ? 24 : 20)
+                                .addReg(X86::NoRegister));
+    // __morestack_non_split only recognizes R11, but the function expects the
+    // address in R10, because its prologue may overwrite R11 to probe the
+    // stack.
+    if (Is64Bit)
+      EmitAndCountInstruction(
+          MCInstBuilder(X86::MOV64rr).addReg(X86::R10).addReg(X86::R11));
     return;
   }
 

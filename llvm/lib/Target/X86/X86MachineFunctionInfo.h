@@ -118,6 +118,10 @@ class X86MachineFunctionInfo : public MachineFunctionInfo {
 
   /// VarArgsFrameIndex - FrameIndex for start of varargs area.
   int VarArgsFrameIndex = 0;
+  /// SplitStackVarArgsReg - If the function uses segmented stacks and va_start,
+  /// the virtual register that holds the address of its stack arguments. The
+  /// variadic ones may be on another stack segment than the frame.
+  Register SplitStackVarArgsReg;
   /// RegSaveFrameIndex - X86-64 vararg func register save area.
   int RegSaveFrameIndex = 0;
   /// VarArgsGPOffset - X86-64 vararg func int reg offset.
@@ -256,6 +260,9 @@ public:
 
   int getVarArgsFrameIndex() const { return VarArgsFrameIndex; }
   void setVarArgsFrameIndex(int Idx) { VarArgsFrameIndex = Idx; }
+
+  Register getSplitStackVarArgsReg() const { return SplitStackVarArgsReg; }
+  void setSplitStackVarArgsReg(Register Reg) { SplitStackVarArgsReg = Reg; }
 
   int getRegSaveFrameIndex() const { return RegSaveFrameIndex; }
   void setRegSaveFrameIndex(int Idx) { RegSaveFrameIndex = Idx; }

@@ -1,9 +1,6 @@
 // lld gives a function that calls code without -fsplit-stack enough stack for
 // this code.
 
-// FIXME: Variadic functions are not supported.
-// XFAIL: *
-
 // RUN: %clang --target=x86_64-linux-gnu -DORDINARY -O2 -c %s -o %t.o
 // RUN: %clang_x64 -fuse-ld=lld -O0 %s %t.o -o %t && %t
 // RUN: %clang_x64 -fuse-ld=lld -O2 %s %t.o -o %t && %t

@@ -3600,11 +3600,47 @@ X86FrameLowering::getSplitStackGuard() const {
   return std::nullopt;
 }
 
+MCRegister X86FrameLowering::getSplitStackVarArgsReg() const {
+  if (Is64Bit)
+    return IsLP64 ? X86::R10 : X86::R10D;
+  return X86::ECX;
+}
+
 void X86FrameLowering::adjustForSegmentedStacks(
     MachineFunction &MF, MachineBasicBlock &PrologueMBB) const {
   MachineFrameInfo &MFI = MF.getFrameInfo();
-  if (!MFI.needsSplitStackProlog())
+  X86MachineFunctionInfo *X86FI = MF.getInfo<X86MachineFunctionInfo>();
+  DebugLoc DL;
+
+  // To support shrink-wrapping we would need to insert the new blocks
+  // at the right place and update the branches to PrologueMBB.
+  assert(MFI.getSavePoints().empty() && "Shrink-wrapping not supported yet");
+
+  // The prologue does not start in PrologueMBB if it probes a realigned stack.
+  // See BuildStackAlignAND.
+  MachineBasicBlock &EntryMBB = MF.front();
+
+  // A variadic function finds its stack arguments through this register. They
+  // are above the return address, unless __morestack calls the function.
+  MCRegister VarArgsReg;
+  if (X86FI->getSplitStackVarArgsReg()) {
+    VarArgsReg = getSplitStackVarArgsReg();
+    EntryMBB.removeLiveIn(VarArgsReg);
+  }
+  auto SetVarArgsReg = [&](MachineBasicBlock &MBB,
+                           MachineBasicBlock::iterator MBBI) {
+    addRegOffset(BuildMI(MBB, MBBI, DL,
+                         TII.get(Is64Bit && !IsLP64 ? X86::LEA64_32r
+                                                    : getLEArOpcode(IsLP64)),
+                         VarArgsReg),
+                 Is64Bit ? X86::RSP : X86::ESP, SlotSize);
+  };
+
+  if (!MFI.needsSplitStackProlog()) {
+    if (VarArgsReg)
+      SetVarArgsReg(EntryMBB, EntryMBB.begin());
     return;
+  }
 
   auto DiagnoseUnsupported = [&MF](const Twine &Msg) {
     const Function &F = MF.getFunction();
@@ -3616,12 +3652,12 @@ void X86FrameLowering::adjustForSegmentedStacks(
   if (!Guard)
     return DiagnoseUnsupported(
         "segmented stacks are not supported on this platform");
-  if (MF.getFunction().isVarArg())
-    return DiagnoseUnsupported(
-        "segmented stacks do not support variadic functions");
   if (!hasSplitStackCallingConv(MF.getFunction(), Is64Bit))
     return DiagnoseUnsupported(
         "segmented stacks do not support this calling convention");
+  if (MFI.hasMustTailInVarArgFunc())
+    return DiagnoseUnsupported("segmented stacks do not support functions that "
+                               "forward variadic arguments");
 
   // __morestack keeps return values in AX and DX, but not in CX.
   auto ReturnsInCX = [&](const MachineBasicBlock &MBB) {
@@ -3644,22 +3680,11 @@ void X86FrameLowering::adjustForSegmentedStacks(
   // function, so it has to pop the same arguments as the RET of the function.
   // __morestack computes the address behind it from its size, and expects a RET
   // without an operand on x86-64.
-  X86MachineFunctionInfo *X86FI = MF.getInfo<X86MachineFunctionInfo>();
   const unsigned BytesToPop = X86FI->getBytesToPopOnReturn();
   if (BytesToPop && (Is64Bit || !isUInt<16>(BytesToPop)))
     return DiagnoseUnsupported("segmented stacks do not support functions that "
                                "pop " +
                                Twine(BytesToPop) + " bytes of arguments");
-
-  DebugLoc DL;
-
-  // To support shrink-wrapping we would need to insert the new blocks
-  // at the right place and update the branches to PrologueMBB.
-  assert(MFI.getSavePoints().empty() && "Shrink-wrapping not supported yet");
-
-  // The prologue does not start in PrologueMBB if it probes a realigned stack.
-  // See BuildStackAlignAND.
-  MachineBasicBlock &EntryMBB = MF.front();
 
   // Eventually StackSize will be calculated by a link-time pass; which will
   // also decide whether checking code needs to be injected into this particular
@@ -3786,6 +3811,12 @@ void X86FrameLowering::adjustForSegmentedStacks(
       .addMBB(&EntryMBB)
       .addImm(X86::COND_A);
 
+  // Linkers expect the check at the start of the function, so this comes later.
+  if (VarArgsReg) {
+    SetVarArgsReg(*checkMBB, checkMBB->getFirstTerminator());
+    EntryMBB.addLiveIn(VarArgsReg);
+  }
+
   // __morestack copies the arguments to the start of the new stacklet, aligned
   // to 32 bytes. If a stacklet exists already, __morestack only compares its
   // size with the frame size, so the frame size has to include the arguments.
@@ -3850,6 +3881,10 @@ void X86FrameLowering::adjustForSegmentedStacks(
 
   if (IsNested)
     BuildMI(allocMBB, DL, TII.get(X86::MORESTACK_RET_RESTORE_R10));
+  else if (VarArgsReg)
+    BuildMI(allocMBB, DL, TII.get(X86::MORESTACK_RET_VARARGS))
+        .addImm(BytesToPop)
+        .addReg(VarArgsReg, RegState::ImplicitDefine);
   else
     BuildMI(allocMBB, DL, TII.get(X86::MORESTACK_RET)).addImm(BytesToPop);
 

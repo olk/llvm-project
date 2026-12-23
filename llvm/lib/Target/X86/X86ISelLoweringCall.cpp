@@ -1525,6 +1525,8 @@ public:
 private:
   void createVarArgAreaAndStoreRegisters(SDValue &Chain, unsigned StackSize);
 
+  void saveSplitStackVarArgsPointer(SDValue &Chain);
+
   void forwardMustTailParameters(SDValue &Chain);
 
   bool is64Bit() const { return Subtarget.is64Bit(); }
@@ -1543,6 +1545,29 @@ private:
 };
 } // namespace
 
+/// Saves the address of the stack arguments, which the prologue of a
+/// split-stack function leaves in a register. If the function needs a new stack
+/// segment, __morestack only copies the fixed arguments to it.
+void VarArgsLoweringHelper::saveSplitStackVarArgsPointer(SDValue &Chain) {
+  MCRegister PhysReg = Subtarget.getFrameLowering()->getSplitStackVarArgsReg();
+  if (CCInfo.isAllocated(PhysReg)) {
+    errorUnsupported(DAG, DL,
+                     is64Bit() ? "segmented stacks need R10 to access variadic "
+                                 "arguments, but it holds an argument"
+                               : "segmented stacks need ECX to access variadic "
+                                 "arguments, but it holds an argument");
+    return;
+  }
+
+  MVT PtrVT = TargLowering.getPointerTy(DAG.getDataLayout());
+  const TargetRegisterClass *RC = TargLowering.getRegClassFor(PtrVT);
+  Register LiveIn = TheMachineFunction.addLiveIn(PhysReg, RC);
+  Register Reg = TheMachineFunction.getRegInfo().createVirtualRegister(RC);
+  SDValue Pointer = DAG.getCopyFromReg(Chain, DL, LiveIn, PtrVT);
+  Chain = DAG.getCopyToReg(Pointer.getValue(1), DL, Reg, Pointer);
+  FuncInfo->setSplitStackVarArgsReg(Reg);
+}
+
 void VarArgsLoweringHelper::createVarArgAreaAndStoreRegisters(
     SDValue &Chain, unsigned StackSize) {
   // If the function takes variable number of arguments, make a frame index for
@@ -1552,6 +1577,8 @@ void VarArgsLoweringHelper::createVarArgAreaAndStoreRegisters(
                     CallConv != CallingConv::X86_ThisCall)) {
     FuncInfo->setVarArgsFrameIndex(
         FrameInfo.CreateFixedObject(1, StackSize, true));
+    if (TheMachineFunction.shouldSplitStack() && !isWin64())
+      saveSplitStackVarArgsPointer(Chain);
   }
 
   // 64-bit calling conventions support varargs and register parameters, so we

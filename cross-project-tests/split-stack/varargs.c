@@ -1,8 +1,5 @@
 // Variadic functions read their arguments from the segment of the caller.
 
-// FIXME: Variadic functions are not supported.
-// XFAIL: *
-
 // RUN: %clang_x64 -O0 %s -o %t && %t
 // RUN: %clang_x64 -O2 %s -o %t && %t
 // RUN: %if split-stack-x86 %{ %clang_x86 -O0 %s -o %t && %t %}
@@ -89,12 +86,19 @@ DEFINE_FUNCTIONS(Small, SMALL_FRAME)
 DEFINE_FUNCTIONS(Large, LARGE_FRAME)
 
 // Has a realigned frame, and calls itself while it still reads its arguments.
+// The compiler accesses the frame through RBX or ESI, and has to cope with the
+// inline assembly that overwrites it.
 NOINLINE void nested(int Depth, ...) {
   __attribute__((aligned(256))) char Aligned[256];
   escape(Aligned);
   CHECK(isAligned(Aligned, 256));
   char Dynamic[Depth + 1];
   escape(Dynamic);
+#ifdef __x86_64__
+  __asm__ volatile("xorl %%ebx, %%ebx" : : : "rbx");
+#else
+  __asm__ volatile("xorl %%esi, %%esi" : : : "esi");
+#endif
   va_list Args;
   va_start(Args, Depth);
   for (int I = 1; I != 9; ++I)

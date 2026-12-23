@@ -27113,12 +27113,21 @@ SDValue X86TargetLowering::LowerVASTART(SDValue Op, SelectionDAG &DAG) const {
   const Value *SV = cast<SrcValueSDNode>(Op.getOperand(2))->getValue();
   SDLoc DL(Op);
 
+  const int VarArgsFI = FuncInfo->getVarArgsFrameIndex();
+  SDValue VarArgs;
+  if (Register StackArgs = FuncInfo->getSplitStackVarArgsReg())
+    VarArgs = DAG.getMemBasePlusOffset(
+        DAG.getCopyFromReg(DAG.getEntryNode(), DL, StackArgs, PtrVT),
+        TypeSize::getFixed(MF.getFrameInfo().getObjectOffset(VarArgsFI)), DL);
+  else
+    VarArgs = DAG.getFrameIndex(VarArgsFI, PtrVT);
+
   if (!Subtarget.is64Bit() ||
       Subtarget.isCallingConvWin64(MF.getFunction().getCallingConv())) {
     // vastart just stores the address of the VarArgsFrameIndex slot into the
     // memory location argument.
-    SDValue FR = DAG.getFrameIndex(FuncInfo->getVarArgsFrameIndex(), PtrVT);
-    return DAG.getStore(Op.getOperand(0), DL, FR, Ptr, MachinePointerInfo(SV));
+    return DAG.getStore(Op.getOperand(0), DL, VarArgs, Ptr,
+                        MachinePointerInfo(SV));
   }
 
   // __va_list_tag:
@@ -27145,9 +27154,8 @@ SDValue X86TargetLowering::LowerVASTART(SDValue Op, SelectionDAG &DAG) const {
 
   // Store ptr to overflow_arg_area
   FIN = DAG.getNode(ISD::ADD, DL, PtrVT, FIN, DAG.getIntPtrConstant(4, DL));
-  SDValue OVFIN = DAG.getFrameIndex(FuncInfo->getVarArgsFrameIndex(), PtrVT);
-  Store =
-      DAG.getStore(Op.getOperand(0), DL, OVFIN, FIN, MachinePointerInfo(SV, 8));
+  Store = DAG.getStore(Op.getOperand(0), DL, VarArgs, FIN,
+                       MachinePointerInfo(SV, 8));
   MemOps.push_back(Store);
 
   // Store ptr to reg_save_area.

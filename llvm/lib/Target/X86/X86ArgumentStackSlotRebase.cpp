@@ -108,6 +108,10 @@ static bool argumentStackSlotRebase(MachineFunction &MF) {
 
   if (F.hasFnAttribute(Attribute::Naked))
     return false;
+  // The split-stack prologue passes the address of the variadic arguments in
+  // one of the registers that this pass uses.
+  if (X86FI->getSplitStackVarArgsReg())
+    return false;
   // Only support Linux and ELF.
   if (!STI.isTargetLinux() && !STI.isTargetELF())
     return false;
