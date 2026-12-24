@@ -3085,6 +3085,10 @@ Keep these limitations in mind:
   include `std::thread` from a shared libstdc++. `-static-libstdc++` solves this
   problem.
 - `longjmp` must not leave a stack segment.
+- After an exception has left a stack segment, current versions of libgcc can
+  set a wrong stack limit, so that the stack overflows instead of growing. To
+  avoid this, compile the code that catches the exception with this option, too,
+  and link with lld. On x86-64, the problem can still occur in rare cases.
 - A call that needs a new segment takes about 2 microseconds. This can slow down
   a loop if it happens in every iteration.
 - On i386, deep recursion can exhaust the address space. A function that calls
