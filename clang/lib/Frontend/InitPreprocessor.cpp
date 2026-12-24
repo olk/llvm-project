@@ -1401,6 +1401,9 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
   if (CGOpts.getInlining() == CodeGenOptions::OnlyAlwaysInlining)
     Builder.defineMacro("__NO_INLINE__");
 
+  if (CGOpts.EnableSegmentedStacks)
+    Builder.defineMacro("__SPLIT_STACK__");
+
   if (unsigned PICLevel = LangOpts.PICLevel) {
     Builder.defineMacro("__PIC__", Twine(PICLevel));
     Builder.defineMacro("__pic__", Twine(PICLevel));

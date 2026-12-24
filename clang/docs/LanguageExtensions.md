@@ -417,6 +417,11 @@ option for a warning and returns `true` if that is a valid warning option.
   "UTF-16" or "UTF-32" (but may change in the future if the
   `-fwide-exec-charset="Encoding-Name"` option is implemented.)
 
+`__SPLIT_STACK__`
+: Defined when compiling with `-fsplit-stack`. Code that switches between stacks
+  can use this macro to find out whether it has to switch the state of the
+  segmented stacks, too, with the `__splitstack_*` functions of libgcc.
+
 ## Implementation-defined keywords
 
 ### `__datasizeof`

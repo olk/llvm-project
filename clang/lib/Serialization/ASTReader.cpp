@@ -571,7 +571,7 @@ bool PCHValidator::ReadCodeGenOptions(const CodeGenOptions &CGOpts,
                                       StringRef ModuleFilename, bool Complain,
                                       bool AllowCompatibleDifferences) {
   const CodeGenOptions &ExistingCGOpts = Reader.getCodeGenOpts();
-  return checkCodegenOptions(ExistingCGOpts, CGOpts, ModuleFilename,
+  return checkCodegenOptions(CGOpts, ExistingCGOpts, ModuleFilename,
                              Complain ? &Reader.Diags : nullptr,
                              AllowCompatibleDifferences);
 }

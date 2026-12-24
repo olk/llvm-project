@@ -358,3 +358,10 @@
 // CHECK-HIPSTDPAR-INTERPOSE-DEV-NEG: #define __HIPSTDPAR__ 1
 // CHECK-HIPSTDPAR-INTERPOSE-DEV-NEG-NOT: #define __HIPSTDPAR_INTERPOSE_ALLOC_V1__ 1
 // CHECK-HIPSTDPAR-INTERPOSE-DEV-NEG-NOT: #define __HIPSTDPAR_INTERPOSE_ALLOC__ 1
+
+// RUN: %clang_cc1 %s -E -dM -o - -triple x86_64-linux-gnu -fsplit-stack \
+// RUN:   | FileCheck -match-full-lines %s --check-prefix=CHECK-SPLIT-STACK
+// RUN: %clang_cc1 %s -E -dM -o - -triple x86_64-linux-gnu \
+// RUN:   | FileCheck %s --check-prefix=CHECK-NO-SPLIT-STACK
+// CHECK-SPLIT-STACK: #define __SPLIT_STACK__ 1
+// CHECK-NO-SPLIT-STACK-NOT: __SPLIT_STACK__
