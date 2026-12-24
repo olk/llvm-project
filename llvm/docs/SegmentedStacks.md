@@ -88,7 +88,8 @@ The prologue passes their address to the function in R10 (x86-64) or ECX (i386):
 ```
 
 The first instruction behind the `retq` is part of the ABI of `libgcc`, which
-recognizes variadic functions by it.
+recognizes variadic functions by it. With indirect branch tracking, an `endbr64`
+precedes it, because `__morestack` enters the function with an indirect call.
 
 A function that forwards its variadic arguments with a `musttail` call cannot
 run on another stacklet at all. It has no stack check and may use at most 255
@@ -133,10 +134,10 @@ also contains functions without a stack check has a section
 `.note.GNU-no-split-stack`.
 
 `__morestack_non_split` does not allocate a new stacklet if there is enough
-space, except for variadic functions. With indirect branch tracking, GCC puts an
-`endbr64` between the `retq` and the `leaq` by which it recognizes them. Current
-versions of `libgcc` do not expect this, and the function would read its
-arguments from a wrong address. lld reports an error in this case. It accepts
+space, except for variadic functions. With indirect branch tracking, an
+`endbr64` precedes the `leaq` by which it recognizes them. Current versions of
+`libgcc` do not expect this, and the function would read its arguments from a
+wrong address. lld reports an error in this case, but gold does not. lld accepts
 the function if `__morestack_non_split` skips the `endbr64`, which lld concludes
 from a comparison with this instruction in its code.
 
@@ -152,8 +153,7 @@ from a comparison with this instruction in its code.
   because they pass arguments or return values in registers that it changes.
   This concerns some calling conventions, and functions with many register
   arguments on i386.
-- The X86 backend does not support the large code model, shadow stacks, and
-  variadic functions with indirect branch tracking.
+- There is no support for the large code model and for shadow stacks.
 - A `longjmp` out of a stacklet does not restore the stack limit. Exceptions do,
   but current versions of `libgcc` can set a wrong limit afterwards, so that the
   stack overflows instead of growing. This happens if the exception is caught on

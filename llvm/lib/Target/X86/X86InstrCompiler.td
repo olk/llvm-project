@@ -308,8 +308,10 @@ def MORESTACK_RET: I<0, Pseudo, (outs), (ins i32imm:$pop), "", []>;
 // This instruction is lowered to a RET followed by instructions that load the
 // address of the caller's stack arguments. __morestack_non_split compares the
 // bytes behind the RET to recognize a variadic function, so nothing may come
-// between the instructions.
-def MORESTACK_RET_VARARGS : I<0, Pseudo, (outs), (ins i32imm:$pop), "", []>;
+// between the instructions. The only exception is an ENDBR behind the RET, which
+// the second operand asks for.
+def MORESTACK_RET_VARARGS
+    : I<0, Pseudo, (outs), (ins i32imm:$pop, i1imm:$endbr), "", []>;
 }
 
 //===----------------------------------------------------------------------===//

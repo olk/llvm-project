@@ -3885,6 +3885,7 @@ void X86FrameLowering::adjustForSegmentedStacks(
   if (VarArgsReg)
     BuildMI(allocMBB, DL, TII.get(X86::MORESTACK_RET_VARARGS))
         .addImm(BytesToPop)
+        .addImm(0) // X86IndirectBranchTracking changes this.
         .addReg(VarArgsReg, RegState::ImplicitDefine);
   else
     BuildMI(allocMBB, DL, TII.get(X86::MORESTACK_RET)).addImm(BytesToPop);

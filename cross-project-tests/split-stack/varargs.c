@@ -2,8 +2,10 @@
 
 // RUN: %clang_x64 -O0 %s -o %t && %t
 // RUN: %clang_x64 -O2 %s -o %t && %t
+// RUN: %clang_x64 -O2 -fcf-protection=branch %s -o %t && %t
 // RUN: %if split-stack-x86 %{ %clang_x86 -O0 %s -o %t && %t %}
 // RUN: %if split-stack-x86 %{ %clang_x86 -O2 %s -o %t && %t %}
+// RUN: %if split-stack-x86 %{ %clang_x86 -O2 -fcf-protection=branch %s -o %t && %t %}
 
 #include "Inputs/split-stack.h"
 #include <stdarg.h>

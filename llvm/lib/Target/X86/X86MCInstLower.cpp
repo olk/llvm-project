@@ -2561,11 +2561,14 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
     if (MI->getOpcode() == X86::MORESTACK_RET)
       return;
 
+    const bool Is64Bit = Subtarget->is64Bit();
+    if (MI->getOperand(1).getImm())
+      EmitAndCountInstruction(
+          MCInstBuilder(Is64Bit ? X86::ENDBR64 : X86::ENDBR32));
     // When __morestack calls the function on the new stack segment, the frame
     // pointer is the one of __morestack. The stack arguments of the function
     // are above the saved frame pointer, two return addresses and, on i386, the
     // two arguments of __morestack.
-    const bool Is64Bit = Subtarget->is64Bit();
     EmitAndCountInstruction(MCInstBuilder(Is64Bit ? X86::LEA64r : X86::LEA32r)
                                 .addReg(Is64Bit ? X86::R11 : X86::ECX)
                                 .addReg(Is64Bit ? X86::RBP : X86::EBP)

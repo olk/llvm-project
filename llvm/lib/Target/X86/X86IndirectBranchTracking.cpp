@@ -23,8 +23,6 @@
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineModuleInfo.h"
-#include "llvm/IR/DebugInfoMetadata.h"
-#include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/Module.h"
 
 using namespace llvm;
@@ -153,14 +151,11 @@ static bool runIndirectBranchTracking(MachineFunction &MF) {
       // __morestack enters the function behind this RET with an indirect call.
       if (I->getOpcode() == X86::MORESTACK_RET)
         Changed |= addENDBR(MBB, std::next(I));
-      // __morestack_non_split does not expect an ENDBR in a variadic function.
+      // This instruction includes the code behind the RET.
       if (I->getOpcode() == X86::MORESTACK_RET_VARARGS) {
-        const Function &F = MF.getFunction();
-        F.getContext().diagnose(DiagnosticInfoUnsupported(
-            F,
-            "segmented stacks do not support variadic functions with indirect "
-            "branch tracking",
-            F.getSubprogram()));
+        I->getOperand(1).setImm(1);
+        ++NumEndBranchAdded;
+        Changed = true;
       }
     }
 
