@@ -1,10 +1,13 @@
 // Exceptions unwind the frames of several stack segments, and the stack can
 // grow again afterwards.
 
-// i386 is missing because libgcc reserves less stack there than its unwinder
-// needs.
 // RUN: %clangxx_x64 -O0 %s -o %t && %t
 // RUN: %clangxx_x64 -O2 %s -o %t && %t
+
+// On i386, the unwinder needs more stack than libgcc reserves for code without
+// an entry check. lld gives enough stack to the functions that call it.
+// RUN: %if split-stack-x86 %{ %clangxx_x86 -fuse-ld=lld -O0 %s -o %t && %t %}
+// RUN: %if split-stack-x86 %{ %clangxx_x86 -fuse-ld=lld -O2 %s -o %t && %t %}
 
 #include "Inputs/split-stack.h"
 
@@ -40,7 +43,44 @@ NOINLINE static void throwAndCatch() {
   }
 }
 
+NOINLINE static void throwInt() { throw 42; }
+
+static bool BelowGuard;
+
+// The entry check lets a small frame go below the guard. lld does not change
+// the check, because this function only calls split-stack code.
+NOINLINE static void callThrowInt() {
+  char Buf[200];
+  escape(Buf);
+  if (Buf < getGuard())
+    BelowGuard = true;
+  throwInt();
+}
+
+// Moves the stack pointer to about Room bytes above the guard and throws.
+NOINLINE static void throwAt(long Room) {
+  long Available = (char *)__builtin_frame_address(0) - getGuard();
+  escape(__builtin_alloca(Available - Room));
+  callThrowInt();
+}
+
+// The function that throws needs a new segment, but its callers are at the very
+// end of the old one.
+NOINLINE static void throwAtSegmentEnd() {
+  for (long Room = 4096; Room >= 0; Room -= 16) {
+    int Caught = 0;
+    try {
+      throwAt(Room);
+    } catch (int Value) {
+      Caught = Value;
+    }
+    CHECK(Caught == 42);
+  }
+  CHECK(BelowGuard);
+}
+
 int main() {
   sweep(throwAndCatch, 8192);
+  callAt(throwAtSegmentEnd, 0);
   return report();
 }
