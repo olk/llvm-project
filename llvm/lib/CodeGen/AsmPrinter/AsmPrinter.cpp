@@ -3235,7 +3235,8 @@ bool AsmPrinter::doFinalization(Module &M) {
   if (M.getTargetTriple().isOSBinFormatELF() && HasSplitStack) {
     OutStreamer->switchSection(OutContext.getELFSection(".note.GNU-split-stack",
                                                         ELF::SHT_PROGBITS, 0));
-    if (HasNoSplitStack)
+    // Functions defined by module-level inline assembly have no stack check.
+    if (HasNoSplitStack || !M.getModuleInlineAsm().empty())
       OutStreamer->switchSection(OutContext.getELFSection(
           ".note.GNU-no-split-stack", ELF::SHT_PROGBITS, 0));
   }
