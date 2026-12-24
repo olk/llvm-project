@@ -1558,6 +1558,14 @@ bool elf::morestackNonSplitSkipsEndbr(ArrayRef<uint8_t> code, char lastByte) {
   return s.contains(StringRef(endbr, 2));
 }
 
+bool elf::morestackNonSplitSupportsShstk(ArrayRef<uint8_t> code) {
+  // Look for rdsspd or rdsspq with any register.
+  for (size_t i = 2; i < code.size(); ++i)
+    if (code[i - 2] == 0x0f && code[i - 1] == 0x1e && (code[i] & 0xf8) == 0xc8)
+      return true;
+  return false;
+}
+
 // With -fcf-protection=branch, GCC puts an endbr64 in front of the lea with
 // which a variadic function gets the address of its arguments.
 // __morestack_non_split looks for this lea behind the ret. If it does not find

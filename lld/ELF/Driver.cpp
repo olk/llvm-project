@@ -2961,6 +2961,15 @@ static void readSecurityNotes(Ctx &ctx) {
                      << property << " property";
   };
 
+  // libgcc marks its functions for split stacks as compatible with shadow
+  // stacks, but versions that do not check for a shadow stack crash with it.
+  const InputFile *morestackWithoutShstk = nullptr;
+  if (ctx.arg.emachine == EM_386 || ctx.arg.emachine == EM_X86_64) {
+    ArrayRef<uint8_t> code = getMorestackNonSplitCode(ctx);
+    if (!code.empty() && !morestackNonSplitSupportsShstk(code))
+      morestackWithoutShstk = ctx.symtab->find("__morestack_non_split")->file;
+  }
+
   // We start with a mask with all bits set, unless we have no true object
   // file like in ld -b binary invocations.
   if (!ctx.objectFiles.empty())
@@ -2982,6 +2991,13 @@ static void readSecurityNotes(Ctx &ctx) {
     reportMissing(ctx.arg.zCetReport,
                   features & GNU_PROPERTY_X86_FEATURE_1_SHSTK, f,
                   "-z cet-report", "GNU_PROPERTY_X86_FEATURE_1_SHSTK");
+    if (f == morestackWithoutShstk) {
+      if (ctx.arg.zCetReport != ReportPolicy::None)
+        report(ctx.arg.zCetReport)
+            << f << ": -z cet-report: __morestack does not support shadow "
+            << "stacks";
+      features &= ~GNU_PROPERTY_X86_FEATURE_1_SHSTK;
+    }
 
     if (ctx.arg.emachine == EM_RISCV) {
       reportMissing(ctx.arg.zZicfilpUnlabeledReport,

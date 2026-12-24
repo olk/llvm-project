@@ -1259,6 +1259,17 @@ void InputSection::relocate(Ctx &ctx, uint8_t *buf, uint8_t *bufEnd) {
     relocateNonAlloc<32>(ctx, buf);
 }
 
+ArrayRef<uint8_t> elf::getMorestackNonSplitCode(Ctx &ctx) {
+  auto *d =
+      dyn_cast_or_null<Defined>(ctx.symtab->find("__morestack_non_split"));
+  if (!d)
+    return {};
+  auto *sec = dyn_cast_or_null<InputSection>(d->section);
+  if (!sec || d->value > sec->content().size())
+    return {};
+  return sec->content().drop_front(d->value).take_front(d->size);
+}
+
 // For each function-defining prologue, find any calls to __morestack,
 // and replace them with calls to __morestack_non_split.
 static void switchMorestackCallsToMorestackNonSplit(
@@ -1276,11 +1287,7 @@ static void switchMorestackCallsToMorestackNonSplit(
     return;
   }
 
-  ArrayRef<uint8_t> nonSplitCode;
-  if (auto *d = dyn_cast<Defined>(moreStackNonSplit))
-    if (auto *isec = dyn_cast_or_null<InputSection>(d->section);
-        isec && d->value <= isec->content().size())
-      nonSplitCode = isec->content().drop_front(d->value).take_front(d->size);
+  ArrayRef<uint8_t> nonSplitCode = getMorestackNonSplitCode(ctx);
 
   // Sort both collections to compare addresses efficiently.
   llvm::sort(morestackCalls, [](const Relocation *l, const Relocation *r) {

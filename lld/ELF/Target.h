@@ -260,6 +260,14 @@ uint8_t *skipX86EntryCode(uint8_t *loc, uint8_t *end);
 // target.
 bool morestackNonSplitSkipsEndbr(ArrayRef<uint8_t> code, char lastByte);
 
+// Returns whether __morestack_non_split, whose code is given, checks for a
+// shadow stack. In this version of libgcc, __morestack supports it, too.
+bool morestackNonSplitSupportsShstk(ArrayRef<uint8_t> code);
+
+// Returns the code of __morestack_non_split, or an empty array if it is not
+// known.
+ArrayRef<uint8_t> getMorestackNonSplitCode(Ctx &ctx);
+
 void writePPC32GlinkSection(Ctx &, uint8_t *buf, size_t numEntries);
 
 unsigned getPPCDFormOp(unsigned secondaryOp);
