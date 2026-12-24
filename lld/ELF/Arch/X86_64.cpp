@@ -1489,6 +1489,13 @@ uint8_t *elf::skipX86EntryCode(uint8_t *loc, uint8_t *end) {
   // -fpatchable-function-entry, -mnop-mcount and the rest of the XRay sled
   while (size_t size = getNopSize(loc, end))
     loc += size;
+  // gcc -Os loads the address of the variadic arguments first:
+  // lea 8(%rsp),%r11 or lea 4(%esp),%reg
+  if (end - loc >= 5 && memcmp(loc, "\x4c\x8d\x5c\x24\x08", 5) == 0)
+    loc += 5;
+  else if (end - loc >= 4 && loc[0] == 0x8d && (loc[1] & 0xc7) == 0x44 &&
+           loc[2] == 0x24 && loc[3] == 4)
+    loc += 4;
   return loc;
 }
 

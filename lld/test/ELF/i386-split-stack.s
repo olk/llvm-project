@@ -71,6 +71,12 @@
 # CHECK-NEXT:    stc
 # CHECK:         calll {{.*}} <__morestack_non_split>
 
+## With -Os, GCC loads the address of the variadic arguments first.
+# CHECK-LABEL: <variadic_size>:
+# CHECK-NEXT:    leal 4(%esp), %ecx
+# CHECK-NEXT:    stc
+# CHECK:         calll {{.*}} <__morestack_non_split>
+
 ## This is not a check, but __stack_split_initialize in libgcc.
 # CHECK-LABEL: <initialize>:
 # CHECK-NEXT:    endbr32
@@ -155,6 +161,12 @@ patchable:
   nop
   body non_split esp
 .size patchable, .-patchable
+
+.type variadic_size,@function
+variadic_size:
+  leal 4(%esp), %ecx
+  body non_split esp
+.size variadic_size, .-variadic_size
 
 .section .note.GNU-split-stack,"",@progbits
 
