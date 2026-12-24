@@ -1,9 +1,17 @@
 // lld gives a function that calls code without -fsplit-stack 1 MiB of stack for
 // this code.
 
-// RUN: %clang --target=x86_64-linux-gnu -DORDINARY -O2 -c %s -o %t.o
+// RUN: %clang --target=x86_64-linux-gnu -fPIC -DORDINARY -O2 -c %s -o %t.o
 // RUN: %clang_x64 -fuse-ld=lld -O0 %s %t.o -o %t && %t
 // RUN: %clang_x64 -fuse-ld=lld -O2 %s %t.o -o %t && %t
+// RUN: %clang_x64 -fuse-ld=lld -O2 -fno-pie -no-pie %s %t.o -o %t && %t
+// RUN: %if split-stack-static %{ %clang_x64 -fuse-ld=lld -O2 -static %s %t.o -o %t && %t %}
+// RUN: %clang_x64 -fuse-ld=lld -O2 -flto=thin %s %t.o -o %t && %t
+// RUN: %clang_x64 -fuse-ld=lld -O2 -flto=full %s %t.o -o %t && %t
+
+// The code can also be in a shared library.
+// RUN: %clang_x64 -fuse-ld=lld -O2 -fPIC -shared -Dmain=runTest %s %t.o -o %t.so
+// RUN: %clang_x64 -fuse-ld=lld -O2 -DCALLER %s %t.so -o %t && %t
 
 // RUN: %clang --target=i386-linux-gnu -DORDINARY -O2 -c %s -o %t.o
 // RUN: %if split-stack-x86 %{ %clang_x86 -fuse-ld=lld -O0 %s %t.o -o %t && %t %}
@@ -27,6 +35,12 @@ int ordinarySum(int Count, va_list Args) {
     Sum += va_arg(Args, int);
   return ordinary(Sum);
 }
+
+#elif defined(CALLER)
+
+int runTest(void);
+
+int main(void) { return runTest(); }
 
 #else
 
