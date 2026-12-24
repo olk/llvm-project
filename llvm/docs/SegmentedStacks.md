@@ -146,7 +146,12 @@ also contains functions without a stack check has a section
   arguments on i386.
 - There is no support for the large code model, for shadow stacks, and for
   variadic functions with indirect branch tracking.
-- A `longjmp` out of a stacklet does not restore the stack limit. Exceptions do.
+- A `longjmp` out of a stacklet does not restore the stack limit. Exceptions do,
+  but current versions of `libgcc` can set a wrong limit afterwards, so that the
+  stack overflows instead of growing. This happens if the exception is caught on
+  the initial stack of a thread, which with lld is only possible in code without
+  stack checks. On x86-64, it can also happen if the first function on a stacklet
+  has a very small frame.
 - The unwind information of the instructions between the call of `__morestack`
   and the prologue is not correct
   ([issue 42350](https://github.com/llvm/llvm-project/issues/42350)).
