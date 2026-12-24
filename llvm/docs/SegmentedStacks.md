@@ -132,6 +132,14 @@ function calls `__morestack` but begins with other instructions. An object that
 also contains functions without a stack check has a section
 `.note.GNU-no-split-stack`.
 
+`__morestack_non_split` does not allocate a new stacklet if there is enough
+space, except for variadic functions. With indirect branch tracking, GCC puts an
+`endbr64` between the `retq` and the `leaq` by which it recognizes them. Current
+versions of `libgcc` do not expect this, and the function would read its
+arguments from a wrong address. lld reports an error in this case. It accepts
+the function if `__morestack_non_split` skips the `endbr64`, which lld concludes
+from a comparison with this instruction in its code.
+
 ## Limitations
 
 - An indirect call gets no additional space. The same holds for a call within an
@@ -144,7 +152,7 @@ also contains functions without a stack check has a section
   because they pass arguments or return values in registers that it changes.
   This concerns some calling conventions, and functions with many register
   arguments on i386.
-- There is no support for the large code model, for shadow stacks, and for
+- The X86 backend does not support the large code model, shadow stacks, and
   variadic functions with indirect branch tracking.
 - A `longjmp` out of a stacklet does not restore the stack limit. Exceptions do,
   but current versions of `libgcc` can set a wrong limit afterwards, so that the

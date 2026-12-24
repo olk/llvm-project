@@ -89,12 +89,31 @@
 # RUN: not ld.lld unknown.o b.o @args -o /dev/null 2>&1 | FileCheck %s --check-prefix=UNKNOWN
 # UNKNOWN: error: unknown.o:(.text): unknown (with -fsplit-stack) calls non_split (without -fsplit-stack), but couldn't adjust its prologue
 
-## __morestack_non_split expects the leal of a variadic function directly behind
-## the retl.
+## __morestack_non_split looks for the leal of a variadic function behind the
+## retl. If it does not skip the endbr32, or its code is not known, report an
+## error.
 # RUN: not ld.lld variadic.o b.o @args -o /dev/null 2>&1 | FileCheck %s --check-prefix=VARIADIC
+# RUN: llvm-mc -filetype=obj -triple=i386 non-split.s -o old.o
+# RUN: not ld.lld -e 0 variadic.o b.o old.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=VARIADIC
 # VARIADIC:     error: variadic.o:(.text): variadic (with -fsplit-stack) calls code without -fsplit-stack, but __morestack_non_split does not support variadic functions with -fcf-protection=branch
 # VARIADIC-NEXT:error: variadic.o:(.text): variadic_sret (with -fsplit-stack) calls code
 # VARIADIC-NOT: error:
+
+# RUN: llvm-mc -filetype=obj -triple=i386 --defsym=SKIP=1 non-split.s -o new.o
+# RUN: ld.lld -e 0 variadic.o b.o new.o -o new
+# RUN: llvm-objdump -d --no-show-raw-insn --no-print-imm-hex new | FileCheck %s --check-prefix=SKIP
+# SKIP-LABEL: <variadic>:
+# SKIP-NEXT:    endbr32
+# SKIP-NEXT:    stc
+# SKIP:         calll {{.*}} <__morestack_non_split>
+# SKIP-NEXT:    retl
+# SKIP-NEXT:    endbr32
+# SKIP-NEXT:    leal 20(%ebp), %ecx
+# SKIP-LABEL: <variadic_sret>:
+# SKIP:         calll {{.*}} <__morestack_non_split>
+# SKIP-NEXT:    retl $4
+# SKIP-NEXT:    endbr32
+# SKIP-NEXT:    leal 20(%ebp), %edx
 
 #--- args
 -e 0 --defsym __morestack=0x100 --defsym __morestack_non_split=0x200
@@ -233,6 +252,35 @@ variadic_sret:
 .size variadic_sret, .-variadic_sret
 
 .section .note.GNU-split-stack,"",@progbits
+
+## A simplified version of the functions in libgcc. To skip the endbr32 in its
+## caller, __morestack_non_split compares with it. The endbr32 in __morestack
+## does not count.
+#--- non-split.s
+.globl __morestack_non_split, __morestack
+.type __morestack_non_split,@function
+__morestack_non_split:
+  movl (%esp), %eax
+.ifdef SKIP
+  cmpw $0x0ff3, (%eax)
+  jne 1f
+  cmpw $0xfb1e, 2(%eax)
+  jne 1f
+  addl $4, %eax
+1:
+.endif
+  cmpb $0x8d, (%eax)
+  retl $8
+.size __morestack_non_split, .-__morestack_non_split
+
+.type __morestack,@function
+__morestack:
+  endbr32
+  retl
+.size __morestack, .-__morestack
+
+.section .note.GNU-split-stack,"",@progbits
+.section .note.GNU-no-split-stack,"",@progbits
 
 #--- unknown.s
 .type unknown,@function

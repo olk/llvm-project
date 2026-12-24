@@ -86,9 +86,10 @@ public:
                                                 uint8_t stOther) const;
 
   // Returns whether __morestack_non_split supports the function whose code
-  // behind the call of __morestack is at loc.
-  virtual bool supportsMorestackNonSplit(const uint8_t *loc,
-                                         const uint8_t *end) const {
+  // behind the call of __morestack is at loc. nonSplitCode is the code of
+  // __morestack_non_split, or empty if it is not known.
+  virtual bool supportsMorestackNonSplit(const uint8_t *loc, const uint8_t *end,
+                                         ArrayRef<uint8_t> nonSplitCode) const {
     return true;
   }
 
@@ -254,6 +255,10 @@ bool isMipsR6(Ctx &);
 // Returns the address of the -fsplit-stack check in an x86 function. Other
 // options can put code in front of it.
 uint8_t *skipX86EntryCode(uint8_t *loc, uint8_t *end);
+// Returns whether __morestack_non_split, whose code is given, skips an endbr
+// behind the ret of its caller. The last byte of the endbr depends on the
+// target.
+bool morestackNonSplitSkipsEndbr(ArrayRef<uint8_t> code, char lastByte);
 
 void writePPC32GlinkSection(Ctx &, uint8_t *buf, size_t numEntries);
 

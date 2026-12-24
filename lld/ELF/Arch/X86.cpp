@@ -41,8 +41,8 @@ public:
   void relocateAlloc(InputSection &sec, uint8_t *buf) const override;
   bool adjustPrologueForCrossSplitStack(uint8_t *loc, uint8_t *end,
                                         uint8_t stOther) const override;
-  bool supportsMorestackNonSplit(const uint8_t *loc,
-                                 const uint8_t *end) const override;
+  bool supportsMorestackNonSplit(const uint8_t *loc, const uint8_t *end,
+                                 ArrayRef<uint8_t> nonSplitCode) const override;
 
 private:
   void relaxTlsGdToLe(uint8_t *loc, const Relocation &rel, uint64_t val) const;
@@ -613,13 +613,14 @@ bool X86::adjustPrologueForCrossSplitStack(uint8_t *loc, uint8_t *end,
 }
 
 // See X86_64::supportsMorestackNonSplit.
-bool X86::supportsMorestackNonSplit(const uint8_t *loc,
-                                    const uint8_t *end) const {
+bool X86::supportsMorestackNonSplit(const uint8_t *loc, const uint8_t *end,
+                                    ArrayRef<uint8_t> nonSplitCode) const {
   // ret [$X]; endbr32; lea 20(%ebp),%reg
   if (loc < end)
     loc += *loc == 0xc2 ? 3 : 1;
   return end - loc < 7 || memcmp(loc, "\xf3\x0f\x1e\xfb\x8d", 5) != 0 ||
-         (loc[5] & 0xc7) != 0x45 || loc[6] != 0x14;
+         (loc[5] & 0xc7) != 0x45 || loc[6] != 0x14 ||
+         morestackNonSplitSkipsEndbr(nonSplitCode, '\xfb');
 }
 
 // If Intel Indirect Branch Tracking is enabled, we have to emit special PLT

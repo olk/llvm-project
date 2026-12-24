@@ -48,8 +48,8 @@ public:
   void relocateAlloc(InputSection &sec, uint8_t *buf) const override;
   bool adjustPrologueForCrossSplitStack(uint8_t *loc, uint8_t *end,
                                         uint8_t stOther) const override;
-  bool supportsMorestackNonSplit(const uint8_t *loc,
-                                 const uint8_t *end) const override;
+  bool supportsMorestackNonSplit(const uint8_t *loc, const uint8_t *end,
+                                 ArrayRef<uint8_t> nonSplitCode) const override;
   bool deleteFallThruJmpInsn(InputSection &is,
                              InputSection *nextIS) const override;
   bool relaxOnce(int pass) const override;
@@ -1547,15 +1547,28 @@ bool X86_64::adjustPrologueForCrossSplitStack(uint8_t *loc, uint8_t *end,
   return true;
 }
 
+bool elf::morestackNonSplitSkipsEndbr(ArrayRef<uint8_t> code, char lastByte) {
+  StringRef s = toStringRef(code);
+  // Ignore an endbr at the start of __morestack_non_split itself.
+  if (s.starts_with("\xf3\x0f\x1e"))
+    s = s.substr(4);
+  // To skip an endbr, the function has to compare with it. The comparison can
+  // have two parts, so only look for the last two bytes of the endbr.
+  const char endbr[] = {'\x1e', lastByte};
+  return s.contains(StringRef(endbr, 2));
+}
+
 // With -fcf-protection=branch, GCC puts an endbr64 in front of the lea with
 // which a variadic function gets the address of its arguments.
-// __morestack_non_split expects this lea directly behind the ret. If it does
-// not find the lea, the function can read its arguments from a wrong address.
-bool X86_64::supportsMorestackNonSplit(const uint8_t *loc,
-                                       const uint8_t *end) const {
+// __morestack_non_split looks for this lea behind the ret. If it does not find
+// the lea, the function can read its arguments from a wrong address. This
+// happens with versions of libgcc that do not skip the endbr64.
+bool X86_64::supportsMorestackNonSplit(const uint8_t *loc, const uint8_t *end,
+                                       ArrayRef<uint8_t> nonSplitCode) const {
   // ret; endbr64; lea 24(%rbp),%r11
   return end - loc < 9 ||
-         memcmp(loc, "\xc3\xf3\x0f\x1e\xfa\x4c\x8d\x5d\x18", 9) != 0;
+         memcmp(loc, "\xc3\xf3\x0f\x1e\xfa\x4c\x8d\x5d\x18", 9) != 0 ||
+         morestackNonSplitSkipsEndbr(nonSplitCode, '\xfa');
 }
 
 void X86_64::relocateAlloc(InputSection &sec, uint8_t *buf) const {

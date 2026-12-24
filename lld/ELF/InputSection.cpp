@@ -1276,6 +1276,12 @@ static void switchMorestackCallsToMorestackNonSplit(
     return;
   }
 
+  ArrayRef<uint8_t> nonSplitCode;
+  if (auto *d = dyn_cast<Defined>(moreStackNonSplit))
+    if (auto *isec = dyn_cast_or_null<InputSection>(d->section);
+        isec && d->value <= isec->content().size())
+      nonSplitCode = isec->content().drop_front(d->value).take_front(d->size);
+
   // Sort both collections to compare addresses efficiently.
   llvm::sort(morestackCalls, [](const Relocation *l, const Relocation *r) {
     return l->offset < r->offset;
@@ -1292,7 +1298,8 @@ static void switchMorestackCallsToMorestackNonSplit(
       ++it;
     // Adjust all calls inside the function.
     while (it != morestackCalls.end() && (*it)->offset < f->value + f->size) {
-      if (!ctx.target->supportsMorestackNonSplit(buf + (*it)->offset + 4, end))
+      if (!ctx.target->supportsMorestackNonSplit(buf + (*it)->offset + 4, end,
+                                                 nonSplitCode))
         Err(ctx) << &sec << ": " << f->getName()
                  << " (with -fsplit-stack) calls code without -fsplit-stack, "
                     "but __morestack_non_split does not support variadic "
