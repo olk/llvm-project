@@ -3046,6 +3046,62 @@ at block entry, which is more expensive and no more useful for the jumps this
 feature exists to guard against. Clang applies the C++ rule in both languages.
 :::
 
+(segmented-stacks)=
+
+### Segmented Stacks
+
+Normally, the stack of a thread has a fixed maximum size. With segmented stacks,
+also called split stacks, a function first checks whether the current stack
+segment has enough space for it. If not, it runs on a new segment. This allows
+for deep recursion and for many threads or fibers with small stacks.
+
+:::{option} -fsplit-stack, -fno-split-stack
+
+Use segmented stacks. The option is only available for x86-64 and i386 Linux
+with glibc. It needs libgcc, which contains the runtime, and cannot be combined
+with `--rtlib=compiler-rt` or `--unwindlib=libunwind`. Pass it when compiling
+and when linking.
+
+The option defines the macro `__SPLIT_STACK__`. The attribute `no_split_stack`
+disables the check for a function. The objects are compatible with those of
+GCC's `-fsplit-stack`.
+
+Code that is compiled without this option, such as the C library, does not check
+the stack. If a function with a check calls such code directly, lld makes the
+function ask for at least 1 MiB of stack. Clang therefore uses lld for this
+option unless you choose a linker. With GNU ld, only about 3.5 KiB (x86-64) or
+1 KiB (i386) are available to such code, and it can overflow the stack. gold has
+the same problem, or reports an error, if another option puts code in front of
+the check. These options are `-fcf-protection=branch`, `-mfentry`,
+`-fpatchable-function-entry=` and `-fxray-instrument`.
+
+Keep these limitations in mind:
+
+- A call through a function pointer to code without a check gets no additional
+  stack.
+- With full LTO, compile all code that takes part in it with `-fsplit-stack`.
+- The stack only grows in threads that are created by code linked into a program
+  or shared library that was itself linked with this option. This does not
+  include `std::thread` from a shared libstdc++. `-static-libstdc++` solves this
+  problem.
+- `longjmp` must not leave a stack segment.
+- A call that needs a new segment takes about 2 microseconds. This can slow down
+  a loop if it happens in every iteration.
+- On i386, deep recursion can exhaust the address space. A function that calls
+  code without a check runs on a segment of at least 1 MiB, even if it only uses
+  a few KiB of it. This includes functions with a stack protector, because they
+  call `__stack_chk_fail`.
+- On i386, current versions of libgcc keep too little stack for some functions
+  of the C library. Shared libraries compiled with this option can therefore
+  crash.
+
+`-fsplit-stack` cannot be combined with `-fsanitize=safe-stack`,
+`-mcmodel=large`, or `-fcf-protection=` with the values `return` and `full`.
+With `-fcf-protection=branch`, variadic functions are not supported. For the
+implementation, see [Segmented Stacks in
+LLVM](https://llvm.org/docs/SegmentedStacks.html).
+:::
+
 (strict_aliasing)=
 (strict-aliasing)=
 

@@ -204,6 +204,9 @@ Makes programs 10x faster by doing Special New Thing.
   `-debugger-tune=` flag. The debugger to tune debug info for is now
   controlled by setting the `"debugger-tuning"` module flag.
 
+* Functions with the `"split-stack"` attribute are now an error for targets that
+  do not support segmented stacks. Most of these targets ignored the attribute.
+
 * Replaced `TargetOptions::EnableMachineFunctionSplitter` with
   `TargetOptions::FunctionSplitting`, and the `-split-machine-functions` and
   `-enable-split-machine-functions` flags with
@@ -514,6 +517,11 @@ Makes programs 10x faster by doing Special New Thing.
   argument. Before, each one could read and write any memory, so loads of
   loop-invariant values weren't hoisted out of loops of tile operations.
 * `-mcpu=razorlake` is now supported.
+* Functions with the `"split-stack"` attribute can now be variadic. The stack
+  check covers the padding of over-aligned frames and the stack arguments of
+  calls, and no longer overwrites arguments in registers. Dynamic allocas are
+  aligned. Functions that cannot use segmented stacks lead to an error instead
+  of a crash of the compiler or of the program.
 
 * Non-temporal stores (`!nontemporal` metadata) now have the same
   memory-ordering semantics as normal stores, as is required by the LLVM IR

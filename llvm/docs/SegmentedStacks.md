@@ -12,6 +12,11 @@ enabled with the `"split-stack"` attribute on LLVM functions.
 
 The runtime functionality is [already there in libgcc](http://gcc.gnu.org/wiki/SplitStacks).
 
+LLVM supports segmented stacks on x86-64 and i386 Linux with glibc. The X86
+backend can also emit the stack check for some other operating systems, and the
+ARM backend for Linux and Android, but there is no runtime for them in libgcc.
+All other targets report an error for a function with the attribute.
+
 ## Implementation Details
 
 (allocating stacklets)=
@@ -25,18 +30,26 @@ this slot's offset is again dictated by `libgcc`. The generated
 assembly looks like this on x86-64:
 
 ```text
-  leaq     -8(%rsp), %r10
-  cmpq     %fs:112,  %r10
-  jg       .LBB0_2
-
-  # More stack space needs to be allocated
-  movabsq  $8, %r10   # The amount of space needed
-  movabsq  $0, %r11   # The total size of arguments passed on stack
-  callq    __morestack
-  ret                 # The reason for this extra return is explained below
+  leaq     -312(%rsp), %r11
+  cmpq     %fs:112, %r11
+  jbe      .LBB0_1
 .LBB0_2:
   # Usual prologue continues here
+  ...
+
+.LBB0_1:
+  # More stack space needs to be allocated
+  movl     $312, %r10d  # The amount of space needed
+  movl     $0, %r11d    # The total size of arguments passed on stack
+  callq    __morestack
+  retq                  # The reason for this extra return is explained below
+  jmp      .LBB0_2
 ```
+
+The amount of space is the most that the function can use. It includes the
+padding that aligns the frame, and the stack arguments of the functions that it
+calls. There are always at least 256 bytes below the stack limit, so a function
+that needs less compares the stack pointer itself.
 
 The size of function arguments on the stack needs to be passed to
 `__morestack` (this function is implemented in `libgcc`) since that number
@@ -49,7 +62,37 @@ into `.LBB0_2`. This is possible since both, the size of the `ret`
 instruction and the PC of call to `__morestack` are known. When the function
 body returns, control is transferred back to `__morestack`. `__morestack`
 then de-allocates the new stacklet, restores the correct SP value, and does a
-second return, which returns control to the correct caller.
+second return, which returns control to the correct caller. If the function pops
+its arguments on i386, this return pops them, too.
+
+### Variadic Functions
+
+The size of variadic arguments is unknown, so `__morestack` cannot copy them.
+The prologue passes their address to the function in R10 (x86-64) or ECX (i386):
+
+```text
+  cmpq     %fs:112, %rsp
+  leaq     8(%rsp), %r10       # Above the return address
+  jbe      .LBB0_1
+.LBB0_2:
+  # Usual prologue continues here
+  ...
+
+.LBB0_1:
+  ...
+  callq    __morestack
+  retq
+  leaq     24(%rbp), %r11      # %rbp is the frame pointer of __morestack
+  movq     %r11, %r10
+  jmp      .LBB0_2
+```
+
+The first instruction behind the `retq` is part of the ABI of `libgcc`, which
+recognizes variadic functions by it.
+
+A function that forwards its variadic arguments with a `musttail` call cannot
+run on another stacklet at all. It has no stack check and may use at most 255
+bytes of stack.
 
 ### Variable Sized Allocas
 
@@ -58,10 +101,59 @@ frame will be of fixed size. However, LLVM allows the use of the `llvm.alloca`
 intrinsic to allocate dynamically sized blocks of memory on the stack. When
 faced with such a variable-sized alloca, code is generated to:
 
-- Check if the current stacklet has enough space. If yes, just bump the SP, like
-  in the normal case.
+- Check if the current stacklet has enough space, also for the stack arguments
+  of later calls. If yes, just bump the SP, like in the normal case.
 - If not, generate a call to `libgcc`, which allocates the memory from the
   heap.
 
 The memory allocated from the heap is linked into a list in the current
 stacklet, and freed along with the same. This prevents a memory leak.
+
+### Calling Code Without a Stack Check
+
+Code that was compiled without segmented stacks does not check the stack limit.
+`libgcc` keeps some space below the limit for it. In current versions of GCC,
+these are 3584 bytes on x86-64 and 1024 bytes on i386. This is not enough for
+many functions of the C library, for example.
+
+The linker therefore looks for functions with a stack check that directly call
+other code. LLVM emits an empty section `.note.GNU-split-stack` into every
+object with stack checks, and calls into other objects count as calls of other
+code. The linker makes the check ask for 1 MiB more, and redirects the call of
+`__morestack` to `__morestack_non_split`, which looks for the same amount.
+
+lld does this for x86-64, i386 and PowerPC64. gold does it, too, but only if the
+function begins with the check. GNU ld does not adjust any code. The option
+`--split-stack-adjust-size` changes the size.
+
+lld recognizes the check at the start of the function, or behind an `endbr64`,
+the call of `__fentry__`, NOPs, or an XRay sled. It reports an error if a
+function calls `__morestack` but begins with other instructions. An object that
+also contains functions without a stack check has a section
+`.note.GNU-no-split-stack`.
+
+## Limitations
+
+- An indirect call gets no additional space. The same holds for a call within an
+  object file if the callee has no stack check. Full LTO puts all code into one
+  object file, so all of it should have stack checks.
+- A function without a stack check that is called with little space left
+  overflows the stack. This includes functions in assembly, and `naked`
+  functions.
+- The X86 backend reports an error for functions that `__morestack` cannot call,
+  because they pass arguments or return values in registers that it changes.
+  This concerns some calling conventions, and functions with many register
+  arguments on i386.
+- There is no support for the large code model, for shadow stacks, and for
+  variadic functions with indirect branch tracking.
+- A `longjmp` out of a stacklet does not restore the stack limit. Exceptions do.
+- The unwind information of the instructions between the call of `__morestack`
+  and the prologue is not correct
+  ([issue 42350](https://github.com/llvm/llvm-project/issues/42350)).
+- JIT-compiled code is not supported.
+- lld rejects relocatable links (`-r`) of objects with stack checks.
+- Sanitizers are not tested together with segmented stacks.
+- On i386, 1024 bytes are not enough for the unwinder and for some functions of
+  recent versions of glibc that the runtime calls. Exceptions can fail without a
+  linker that adjusts the code, and shared libraries can fail with any linker.
+  This needs a `libgcc` that keeps more space.

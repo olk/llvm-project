@@ -277,6 +277,12 @@ features cannot lower the translation-unit ABI level;
   `-Wgcc-install-dir-libstdcxx` is deprecated and will be removed in a future
   version of Clang.
 
+- `-fsplit-stack` is now an error for targets other than x86-64 and i386 Linux
+  with glibc. Most of these targets ignored the option silently. It is also an
+  error in combination with options that let the program crash:
+  `-fsanitize=safe-stack`, `-mcmodel=large`, `-fcf-protection=return`,
+  `-fcf-protection=full`, `--rtlib=compiler-rt` and `--unwindlib=libunwind`.
+
 ### Clang Python Bindings Potentially Breaking Changes
 
 - `CompletionChunkKind` instance's `__str__` representation has been adapted to be consistent with other enums in the library.
@@ -582,6 +588,15 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
   source file name into the names of functions with internal linkage, profiles
   collected with these flags by older compilers may no longer match such
   functions.
+
+- `-fsplit-stack` now supports variadic functions (#GH19571), and works with
+  ClangIR. The generated code no longer corrupts the stack or the arguments of
+  functions with over-aligned variables, large arguments, or, on i386, arguments
+  in registers or structures as return values (#GH243318). Clang now links with
+  lld if the option is used, unless you choose another linker, because GNU ld
+  does not provide enough stack for libraries. The option defines the macro
+  `__SPLIT_STACK__`, and `-fno-split-stack` now also affects the link step. See
+  the User's Manual for the requirements and limitations.
 
 ### Removed Compiler Flags
 
