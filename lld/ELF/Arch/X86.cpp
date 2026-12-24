@@ -582,9 +582,7 @@ void X86::relocateAlloc(InputSection &sec, uint8_t *buf) const {
 
 bool X86::adjustPrologueForCrossSplitStack(uint8_t *loc, uint8_t *end,
                                            uint8_t stOther) const {
-  // Skip the "endbr32" of -fcf-protection=branch.
-  if (end - loc >= 4 && memcmp(loc, "\xf3\x0f\x1e\xfb", 4) == 0)
-    loc += 4;
+  loc = skipX86EntryCode(loc, end);
 
   // Replace "cmpl %gs:0x30,%esp" with "stc; leal 0(%esi),%esi". The following
   // branch then always goes to the call of __morestack_non_split.

@@ -1330,6 +1330,10 @@ void InputSection::adjustSplitStackFunctionPrologues(Ctx &ctx, uint8_t *buf,
       continue;
     }
 
+    // The call of __fentry__ precedes the stack check.
+    if (rel.sym->getName() == "__fentry__")
+      continue;
+
     // A relocation to non-function isn't relevant. Sometimes
     // __morestack is not marked as a function, so this check comes
     // after the name check.

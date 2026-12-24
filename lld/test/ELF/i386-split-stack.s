@@ -58,6 +58,19 @@
 # CHECK-NEXT:    jbe
 # CHECK:         calll {{.*}} <__morestack_non_split>
 
+## -mfentry and -fpatchable-function-entry= put code in front of the check.
+# CHECK-LABEL: <fentry>:
+# CHECK-NEXT:    calll {{.*}} <__fentry__>
+# DEFAULT-NEXT:  leal -1049088(%esp), %ecx
+# SMALL-NEXT:    leal -4608(%esp), %ecx
+# CHECK:         calll {{.*}} <__morestack_non_split>
+
+# CHECK-LABEL: <patchable>:
+# CHECK-NEXT:    nop
+# CHECK-NEXT:    nop
+# CHECK-NEXT:    stc
+# CHECK:         calll {{.*}} <__morestack_non_split>
+
 ## This is not a check, but __stack_split_initialize in libgcc.
 # CHECK-LABEL: <initialize>:
 # CHECK-NEXT:    endbr32
@@ -129,12 +142,30 @@ large_eax_endbr:
   body non_split eax
 .size large_eax_endbr, .-large_eax_endbr
 
+.type fentry,@function
+fentry:
+  calll __fentry__
+  leal -512(%esp), %ecx
+  body non_split ecx
+.size fentry, .-fentry
+
+.type patchable,@function
+patchable:
+  nop
+  nop
+  body non_split esp
+.size patchable, .-patchable
+
 .section .note.GNU-split-stack,"",@progbits
 
 #--- b.s
-.globl non_split
+.globl non_split, __fentry__
 .type non_split,@function
 non_split:
+  retl
+
+.type __fentry__,@function
+__fentry__:
   retl
 
 #--- runtime.s

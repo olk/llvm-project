@@ -251,6 +251,10 @@ bool isMipsN32Abi(Ctx &, const InputFile &f);
 bool isMicroMips(Ctx &);
 bool isMipsR6(Ctx &);
 
+// Returns the address of the -fsplit-stack check in an x86 function. Other
+// options can put code in front of it.
+uint8_t *skipX86EntryCode(uint8_t *loc, uint8_t *end);
+
 void writePPC32GlinkSection(Ctx &, uint8_t *buf, size_t numEntries);
 
 unsigned getPPCDFormOp(unsigned secondaryOp);

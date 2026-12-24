@@ -1459,6 +1459,39 @@ static void relaxGot(uint8_t *loc, const Relocation &rel, uint64_t val) {
   write32le(loc - 1, val + 1);
 }
 
+// Returns the size of the NOP at loc, or 0 if there is another instruction.
+static size_t getNopSize(const uint8_t *loc, const uint8_t *end) {
+  const uint8_t *p = loc;
+  // These prefixes only make the NOP longer.
+  while (p != end && (*p == 0x66 || *p == 0x2e))
+    ++p;
+  if (p != end && *p == 0x90)
+    return p + 1 - loc;
+  if (end - p < 3 || p[0] != 0x0f || p[1] != 0x1f)
+    return 0;
+  // The memory operand of the long NOP can have a SIB byte and a displacement.
+  uint8_t mod = p[2] >> 6;
+  p += 3 + ((p[2] & 7) == 4) + (mod == 1 ? 1 : mod == 2 ? 4 : 0);
+  return p <= end ? p - loc : 0;
+}
+
+uint8_t *elf::skipX86EntryCode(uint8_t *loc, uint8_t *end) {
+  // -fcf-protection=branch: endbr64 or endbr32
+  if (end - loc >= 4 && (memcmp(loc, "\xf3\x0f\x1e\xfa", 4) == 0 ||
+                         memcmp(loc, "\xf3\x0f\x1e\xfb", 4) == 0))
+    loc += 4;
+  // -mfentry: call __fentry__
+  if (end - loc >= 5 && loc[0] == 0xe8)
+    loc += 5;
+  // -fxray-instrument: a jump over 9 bytes of NOPs
+  if (end - loc >= 2 && loc[0] == 0xeb && loc[1] == 9)
+    loc += 2;
+  // -fpatchable-function-entry, -mnop-mcount and the rest of the XRay sled
+  while (size_t size = getNopSize(loc, end))
+    loc += size;
+  return loc;
+}
+
 // A split-stack prologue starts by checking the amount of stack remaining
 // in one of two ways:
 // A) Comparing of the stack pointer to a field in the tcb.
@@ -1470,10 +1503,7 @@ bool X86_64::adjustPrologueForCrossSplitStack(uint8_t *loc, uint8_t *end,
     return false;
   }
 
-  // Skip the "endbr64" of -fcf-protection=branch.
-  if (end - loc >= 4 && memcmp(loc, "\xf3\x0f\x1e\xfa", 4) == 0)
-    loc += 4;
-
+  loc = skipX86EntryCode(loc, end);
   if (loc + 8 >= end)
     return false;
 
