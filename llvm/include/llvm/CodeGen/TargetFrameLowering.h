@@ -255,9 +255,10 @@ public:
   virtual bool stackProbeFunctionModifiesSP() const { return false; }
 
   /// Adjust the prologue to have the function use segmented stacks. This works
-  /// by adding a check even before the "normal" function prologue.
+  /// by adding a check even before the "normal" function prologue. The default
+  /// implementation reports that the target does not support segmented stacks.
   virtual void adjustForSegmentedStacks(MachineFunction &MF,
-                                        MachineBasicBlock &PrologueMBB) const {}
+                                        MachineBasicBlock &PrologueMBB) const;
 
   /// Adjust the prologue to add Erlang Run-Time System (ERTS) specific code in
   /// the assembly prologue to explicitly handle the stack.

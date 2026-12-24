@@ -18,8 +18,11 @@
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/Attributes.h"
+#include "llvm/IR/DebugInfoMetadata.h"
+#include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/InstrTypes.h"
+#include "llvm/IR/LLVMContext.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Target/TargetMachine.h"
 #include "llvm/Target/TargetOptions.h"
@@ -37,6 +40,14 @@ bool TargetFrameLowering::enableCalleeSaveSkip(const MachineFunction &MF) const 
 
 bool TargetFrameLowering::enableCFIFixup(const MachineFunction &MF) const {
   return !MF.usesWindowsUnwindInfo() && MF.needsFrameMoves();
+}
+
+void TargetFrameLowering::adjustForSegmentedStacks(
+    MachineFunction &MF, MachineBasicBlock &PrologueMBB) const {
+  const Function &F = MF.getFunction();
+  F.getContext().diagnose(DiagnosticInfoUnsupported(
+      F, "segmented stacks are not supported on this target",
+      F.getSubprogram()));
 }
 
 /// Returns the displacement from the frame register to the stack
