@@ -3085,6 +3085,11 @@ Keep these limitations in mind:
   include `std::thread` from a shared libstdc++. `-static-libstdc++` solves this
   problem.
 - `longjmp` must not leave a stack segment.
+- Signal handlers need a stack of their own, see `sigaltstack`. The kernel does
+  not check the stack limit when it stores the registers for a handler, which
+  takes several KiB on CPUs with AVX-512. Block all other signals in the handler
+  (`sa_mask`). With a stack check, it can continue on a stack segment, and
+  another signal would then overwrite the alternate stack.
 - After an exception has left a stack segment, current versions of libgcc can
   set a wrong stack limit, so that the stack overflows instead of growing. To
   avoid this, compile the code that catches the exception with this option, too,
