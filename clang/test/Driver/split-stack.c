@@ -36,24 +36,20 @@
 // RUN:   -fsanitize=safe-stack -mcmodel=large -fcf-protection \
 // RUN:   2>&1 | FileCheck %s --check-prefix=CONFLICT
 // RUN: not %clang -### --target=x86_64-linux-gnu -fsplit-stack -c %s \
-// RUN:   -fcf-protection=branch 2>&1 | FileCheck %s --check-prefix=CONFLICT2
-// RUN: not %clang -### --target=x86_64-linux-gnu -fsplit-stack -c %s \
-// RUN:   -fcf-protection=return 2>&1 | FileCheck %s --check-prefix=CONFLICT3
+// RUN:   -fcf-protection=return 2>&1 | FileCheck %s --check-prefix=CONFLICT2
 
 // CONFLICT:  error: invalid argument '-fsanitize=safe-stack' not allowed with '-fsplit-stack'
 // CONFLICT:  error: invalid argument '-mcmodel=large' not allowed with '-fsplit-stack'
 // CONFLICT:  error: invalid argument '-fcf-protection' not allowed with '-fsplit-stack'
 
-// CONFLICT2: error: invalid argument '-fcf-protection=branch' not allowed with '-fsplit-stack'
-
-// CONFLICT3: error: invalid argument '-fcf-protection=return' not allowed with '-fsplit-stack'
+// CONFLICT2: error: invalid argument '-fcf-protection=return' not allowed with '-fsplit-stack'
 
 // RUN: %clang -### --target=x86_64-linux-gnu -fsplit-stack -c %s \
 // RUN:   -fno-sanitize=safe-stack -mcmodel=medium -fcf-protection=none \
 // RUN:   -fsplit-machine-functions -fbasic-block-sections=all \
 // RUN:   -fxray-instrument -pg -mfentry 2>&1 | FileCheck %s
 // RUN: %clang -### --target=x86_64-linux-gnu -fsplit-stack -c %s \
-// RUN:   -fpatchable-function-entry=2 2>&1 | FileCheck %s
+// RUN:   -fpatchable-function-entry=2 -fcf-protection=branch 2>&1 | FileCheck %s
 
 /// Offloading: only the code for the host uses segmented stacks.
 

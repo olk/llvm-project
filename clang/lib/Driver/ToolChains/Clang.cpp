@@ -4032,11 +4032,13 @@ static void RenderSplitStackOptions(const ToolChain &TC, const ArgList &Args,
     if (StringRef(A->getValue()) == "large")
       DiagnoseConflict(A->getAsString(Args));
 
-  // __morestack enters the function with an indirect call behind the check, and
-  // __morestack_non_split changes its return address.
-  if (Arg *A = Args.getLastArg(options::OPT_fcf_protection_EQ))
-    if (StringRef(A->getValue()) != "none")
+  // __morestack_non_split changes its return address, which does not work with
+  // a shadow stack.
+  if (Arg *A = Args.getLastArg(options::OPT_fcf_protection_EQ)) {
+    StringRef Val = A->getValue();
+    if (Val == "return" || Val == "full")
       DiagnoseConflict(A->getAsString(Args));
+  }
 
   CmdArgs.push_back("-fsplit-stack");
 }
