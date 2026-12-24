@@ -280,8 +280,8 @@ features cannot lower the translation-unit ABI level;
 - `-fsplit-stack` is now an error for targets other than x86-64 and i386 Linux
   with glibc. Most of these targets ignored the option silently. It is also an
   error in combination with options that let the program crash:
-  `-fsanitize=safe-stack`, `-mcmodel=large`, `-fcf-protection=return`,
-  `-fcf-protection=full`, `--rtlib=compiler-rt` and `--unwindlib=libunwind`.
+  `-fsanitize=safe-stack`, `-mcmodel=large`, `--rtlib=compiler-rt` and
+  `--unwindlib=libunwind`.
 
 ### Clang Python Bindings Potentially Breaking Changes
 

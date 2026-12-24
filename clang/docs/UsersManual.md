@@ -3072,8 +3072,8 @@ function ask for at least 1 MiB of stack. Clang therefore uses lld for this
 option unless you choose a linker. With GNU ld, only about 3.5 KiB (x86-64) or
 1 KiB (i386) are available to such code, and it can overflow the stack. gold has
 the same problem, or reports an error, if another option puts code in front of
-the check. These options are `-fcf-protection=branch`, `-mfentry`,
-`-fpatchable-function-entry=` and `-fxray-instrument`.
+the check. These options are `-fcf-protection=branch`, `-fcf-protection=full`,
+`-mfentry`, `-fpatchable-function-entry=` and `-fxray-instrument`.
 
 Keep these limitations in mind:
 
@@ -3095,16 +3095,25 @@ Keep these limitations in mind:
   code without a check runs on a segment of at least 1 MiB, even if it only uses
   a few KiB of it. This includes functions with a stack protector, because they
   call `__stack_chk_fail`.
-- With `-fcf-protection=branch`, variadic functions that call code without a
-  check need support from libgcc, which current versions do not have. lld reports
-  an error for such functions. With gold, they can read wrong arguments.
+- With `-fcf-protection=branch` or `-fcf-protection=full`, variadic functions
+  that call code without a check need support from libgcc, which current versions
+  do not have. lld reports an error for such functions. With gold, they can read
+  wrong arguments.
+- With `-fcf-protection=return` or `-fcf-protection=full`, a program can use a
+  shadow stack. This needs support from libgcc, too, which current versions do
+  not have. lld then does not mark the program as compatible with shadow stacks,
+  so that it runs without one. With GNU ld, the program crashes if it uses a
+  shadow stack and an exception leaves a stack segment.
+- The shadow stack does not grow, so a small stack still limits the number of
+  nested calls. The shadow stack of a thread is as large as the stack with which
+  the thread was created. For a context of `makecontext`, glibc only uses about
+  1/32 of the stack size. With 64 KiB, 200 nested calls can be too many.
 - On i386, current versions of libgcc keep too little stack for some functions
   of the C library. Shared libraries compiled with this option can therefore
   crash.
 
-`-fsplit-stack` cannot be combined with `-fsanitize=safe-stack`,
-`-mcmodel=large`, or `-fcf-protection=` with the values `return` and `full`. For
-the implementation, see [Segmented Stacks in
+`-fsplit-stack` cannot be combined with `-fsanitize=safe-stack` or
+`-mcmodel=large`. For the implementation, see [Segmented Stacks in
 LLVM](https://llvm.org/docs/SegmentedStacks.html).
 :::
 

@@ -141,6 +141,14 @@ wrong address. lld reports an error in this case, but gold does not. lld accepts
 the function if `__morestack_non_split` skips the `endbr64`, which lld concludes
 from a comparison with this instruction in its code.
 
+With a shadow stack, `__morestack_non_split` cannot change its return address to
+skip the `ret`. An exception that leaves a stacklet must also remove the return
+address of `__morestack` from the shadow stack. Current versions of `libgcc` do
+neither, but are marked as compatible with shadow stacks. lld ignores this mark
+unless `__morestack_non_split` reads the shadow stack pointer with `rdssp`. The
+program is then not marked either and runs without a shadow stack.
+`-z cet-report` reports the reason.
+
 ## Limitations
 
 - An indirect call gets no additional space. The same holds for a call within an
@@ -153,7 +161,10 @@ from a comparison with this instruction in its code.
   because they pass arguments or return values in registers that it changes.
   This concerns some calling conventions, and functions with many register
   arguments on i386.
-- There is no support for the large code model and for shadow stacks.
+- There is no support for the large code model.
+- A shadow stack does not grow. The kernel makes it as large as the stack with
+  which the thread was created. For a context of `makecontext`, glibc only uses
+  about 1/32 of the stack size.
 - A `longjmp` out of a stacklet does not restore the stack limit. Exceptions do,
   but current versions of `libgcc` can set a wrong limit afterwards, so that the
   stack overflows instead of growing. This happens if the exception is caught on

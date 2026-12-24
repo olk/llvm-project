@@ -4,6 +4,10 @@
 // RUN: %clangxx_x64 -O0 %s -o %t && %t
 // RUN: %clangxx_x64 -O2 %s -o %t && %t
 
+// glibc only uses a shadow stack if the program requests it.
+// RUN: %clangxx_x64 -fuse-ld=lld -fcf-protection=full -O2 %s -o %t
+// RUN: env GLIBC_TUNABLES=glibc.cpu.hwcaps=SHSTK %t
+
 // On i386, the unwinder needs more stack than libgcc reserves for code without
 // an entry check. lld gives enough stack to the functions that call it.
 // RUN: %if split-stack-x86 %{ %clangxx_x86 -fuse-ld=lld -O0 %s -o %t && %t %}

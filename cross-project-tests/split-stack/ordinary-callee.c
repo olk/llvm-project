@@ -13,6 +13,11 @@
 // RUN: %clang_x64 -fuse-ld=lld -O2 -fPIC -shared -Dmain=runTest %s %t.o -o %t.so
 // RUN: %clang_x64 -fuse-ld=lld -O2 -DCALLER %s %t.so -o %t && %t
 
+// glibc only uses a shadow stack if the program requests it.
+// RUN: %clang --target=x86_64-linux-gnu -fcf-protection=return -DORDINARY -O2 -c %s -o %t.o
+// RUN: %clang_x64 -fuse-ld=lld -fcf-protection=return -O2 %s %t.o -o %t
+// RUN: env GLIBC_TUNABLES=glibc.cpu.hwcaps=SHSTK %t
+
 // RUN: %clang --target=i386-linux-gnu -DORDINARY -O2 -c %s -o %t.o
 // RUN: %if split-stack-x86 %{ %clang_x86 -fuse-ld=lld -O0 %s %t.o -o %t && %t %}
 // RUN: %if split-stack-x86 %{ %clang_x86 -fuse-ld=lld -O2 %s %t.o -o %t && %t %}
