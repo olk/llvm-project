@@ -302,13 +302,13 @@ static void addTrivialDefaultFunctionAttributes(
     // should be done here: null-pointer-is-valid
     // various inf/nan/nsz/etc work here.
     //
-    // no-trapping-math and stack-protector-buffer-size are TU-wide, so they
-    // live in #cir.lowering_options and LowerToLLVM adds them to every
-    // function not marked as a runtime function.
+    // no-trapping-math, stack-protector-buffer-size and split-stack are
+    // TU-wide, so they live in #cir.lowering_options and LowerToLLVM adds them
+    // to every function not marked as a runtime function.
 
     // TODO(cir): other attributes here:
     // reciprocal estimates, prefer-vector-width, stackrealign, backchain,
-    // split-stack, speculative-load-hardening.
+    // speculative-load-hardening.
 
     if (codeGenOpts.getZeroCallUsedRegs() ==
         llvm::ZeroCallUsedRegs::ZeroCallUsedRegsKind::Skip)
@@ -552,9 +552,11 @@ void CIRGenModule::constructAttributeList(
     // default-function attrs. Including:
     // NoSpeculativeLoadHardening
     // SpeculativeLoadHardening
-    // NoSplitStack
     // Non-lazy-bind
     // 'sample-profile-suffix-elision-policy'.
+
+    if (!attrOnCallSite && targetDecl->hasAttr<NoSplitStackAttr>())
+      builder.setUnitAttr(attrs, cir::UnitAttrKind::NoSplitStack);
 
     if (targetDecl->hasAttr<ZeroCallUsedRegsAttr>()) {
       // A function "__attribute__((...))" overrides the command-line flag.

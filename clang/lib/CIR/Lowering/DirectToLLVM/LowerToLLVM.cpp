@@ -3565,6 +3565,9 @@ mlir::LogicalResult CIRToLLVMFuncOpLowering::matchAndRewrite(
       passthrough.push_back(rewriter.getStrArrayAttr(
           {"stack-protector-buffer-size",
            llvm::utostr(langOpts.getSspBufferSize())}));
+      if (langOpts.getSplitStack() &&
+          !cir::hasUnitAttr(op, cir::UnitAttrKind::NoSplitStack))
+        passthrough.push_back(rewriter.getStringAttr("split-stack"));
     }
   }
 

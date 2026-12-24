@@ -3022,14 +3022,16 @@ def CIR_LoweringOptionsAttr
     `enable_noundef_attrs` mirrors `CodeGenOptions::EnableNoundefAttrs`,
     which calling convention lowering reads when it decides whether an
     argument is `noundef`. `ssp_buffer_size` mirrors
-    `CodeGenOptions::SSPBufferSize`.
+    `CodeGenOptions::SSPBufferSize`. `split_stack` mirrors
+    `CodeGenOptions::EnableSegmentedStacks` and is false by default.
 
-    `LowerToLLVM` turns `no_trapping_math` and `ssp_buffer_size` into the
-    `"no-trapping-math"` and `"stack-protector-buffer-size"` LLVM function
-    attributes of every function not marked `runtime_func`. A `strictfp`
-    function does not get `"no-trapping-math"`, since a pragma such as
-    `float_control(except, on)` can make its FP operations observe exceptions
-    even when the TU-wide default ignores them.
+    `LowerToLLVM` turns `no_trapping_math`, `ssp_buffer_size` and `split_stack`
+    into the `"no-trapping-math"`, `"stack-protector-buffer-size"` and
+    `"split-stack"` LLVM function attributes of every function not marked
+    `runtime_func`. A `strictfp` function does not get `"no-trapping-math"`,
+    since a pragma such as `float_control(except, on)` can make its FP
+    operations observe exceptions even when the TU-wide default ignores them. A
+    `no_split_stack` function does not get `"split-stack"`.
 
     Example:
     ```
@@ -3062,7 +3064,8 @@ def CIR_LoweringOptionsAttr
     "bool":$sanitize_hwaddress,
     "bool":$enable_noundef_attrs,
     "bool":$no_trapping_math,
-    "uint32_t":$ssp_buffer_size
+    "uint32_t":$ssp_buffer_size,
+    DefaultValuedParameter<"bool", "false">:$split_stack
   );
 
   let assemblyFormat = [{
@@ -3071,7 +3074,7 @@ def CIR_LoweringOptionsAttr
                $openmp_is_target_device, $clang_abi_compat, $long_double_size,
                $sanitize_address, $sanitize_kernel_address,
                $sanitize_hwaddress, $enable_noundef_attrs, $no_trapping_math,
-               $ssp_buffer_size) `>`
+               $ssp_buffer_size, $split_stack) `>`
   }];
 
   let canHaveIllegalCXXABIType = 0;

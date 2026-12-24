@@ -4054,10 +4054,6 @@ static void RenderSplitStackOptions(const ToolChain &TC, const ArgList &Args,
     if (StringRef(A->getValue()) != "none")
       DiagnoseConflict(A->getAsString(Args));
 
-  // FIXME: ClangIR does not emit the function attribute.
-  if (Args.hasFlag(options::OPT_fclangir, options::OPT_fno_clangir, false))
-    DiagnoseConflict("-fclangir");
-
   CmdArgs.push_back("-fsplit-stack");
 }
 

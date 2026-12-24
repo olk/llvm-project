@@ -2,6 +2,8 @@
 // RUN: %clang -### --target=i386-linux-gnu -fsplit-stack -c %s 2>&1 | FileCheck %s
 // RUN: %clang -### --target=x86_64-unknown-linux -m32 -fsplit-stack -c %s 2>&1 | FileCheck %s
 
+// RUN: %clang -### --target=x86_64-linux-gnu -fsplit-stack -fclangir -c %s 2>&1 | FileCheck %s
+
 // CHECK: "-cc1" {{.*}}"-fsplit-stack"
 
 /// Targets without a stack check or without a field for the stack limit.
@@ -32,7 +34,7 @@
 
 // RUN: not %clang -### --target=x86_64-linux-gnu -fsplit-stack -c %s \
 // RUN:   -fsanitize=safe-stack -fxray-instrument -mfentry -fsplit-machine-functions \
-// RUN:   -fbasic-block-sections=all -mcmodel=large -fcf-protection -fclangir \
+// RUN:   -fbasic-block-sections=all -mcmodel=large -fcf-protection \
 // RUN:   2>&1 | FileCheck %s --check-prefix=CONFLICT
 // RUN: not %clang -### --target=x86_64-linux-gnu -fsplit-stack -c %s \
 // RUN:   -fpatchable-function-entry=2 -fcf-protection=branch \
@@ -47,7 +49,6 @@
 // CONFLICT:  error: invalid argument '-fbasic-block-sections=all' not allowed with '-fsplit-stack'
 // CONFLICT:  error: invalid argument '-mcmodel=large' not allowed with '-fsplit-stack'
 // CONFLICT:  error: invalid argument '-fcf-protection' not allowed with '-fsplit-stack'
-// CONFLICT:  error: invalid argument '-fclangir' not allowed with '-fsplit-stack'
 
 // CONFLICT2: error: invalid argument '-fpatchable-function-entry=2' not allowed with '-fsplit-stack'
 // CONFLICT2: error: invalid argument '-fbasic-block-sections=list={{.*}}' not allowed with '-fsplit-stack'
@@ -57,7 +58,7 @@
 
 // RUN: %clang -### --target=x86_64-linux-gnu -fsplit-stack -c %s \
 // RUN:   -fno-sanitize=safe-stack -fno-xray-instrument -fno-split-machine-functions \
-// RUN:   -fbasic-block-sections=none -mcmodel=medium -fcf-protection=none -fno-clangir \
+// RUN:   -fbasic-block-sections=none -mcmodel=medium -fcf-protection=none \
 // RUN:   2>&1 | FileCheck %s
 
 /// Offloading: only the code for the host uses segmented stacks.

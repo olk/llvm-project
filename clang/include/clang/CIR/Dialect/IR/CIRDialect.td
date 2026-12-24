@@ -124,6 +124,9 @@ defset list<CIR_NamedAttr> CIR_NamedAttrs = {
   def CIR_TrapFuncNameAttrName : CIR_NamedAttr<"trap_func_name">;
   def CIR_ZeroCallUsedRegsAttrName : CIR_NamedAttr<"zero_call_used_regs">;
   def CIR_SaveRegParamsAttrName : CIR_NamedUnitAttr<"save_reg_params">;
+  // Marks a function that does not get the TU-wide "split-stack" function
+  // attribute recorded in #cir.lowering_options.
+  def CIR_NoSplitStackAttrName : CIR_NamedUnitAttr<"no_split_stack">;
   // Marks a runtime library function (classic codegen's
   // CreateRuntimeFunction). Unlike every other function, it does not get the
   // TU-wide default function attributes recorded in
