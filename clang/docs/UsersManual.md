@@ -3095,14 +3095,16 @@ Keep these limitations in mind:
   code without a check runs on a segment of at least 1 MiB, even if it only uses
   a few KiB of it. This includes functions with a stack protector, because they
   call `__stack_chk_fail`.
+- With `-fcf-protection=branch`, variadic functions that call code without a
+  check need support from libgcc, which current versions do not have. lld reports
+  an error for such functions. With gold, they can read wrong arguments.
 - On i386, current versions of libgcc keep too little stack for some functions
   of the C library. Shared libraries compiled with this option can therefore
   crash.
 
 `-fsplit-stack` cannot be combined with `-fsanitize=safe-stack`,
-`-mcmodel=large`, or `-fcf-protection=` with the values `return` and `full`.
-With `-fcf-protection=branch`, variadic functions are not supported. For the
-implementation, see [Segmented Stacks in
+`-mcmodel=large`, or `-fcf-protection=` with the values `return` and `full`. For
+the implementation, see [Segmented Stacks in
 LLVM](https://llvm.org/docs/SegmentedStacks.html).
 :::
 
