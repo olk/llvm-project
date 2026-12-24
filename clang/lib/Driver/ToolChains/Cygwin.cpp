@@ -352,9 +352,6 @@ void cygwin::Linker::ConstructJob(Compilation &C, const JobAction &JA,
       if (WantPthread)
         CmdArgs.push_back("-lpthread");
 
-      if (tools::isSplitStackEnabled(Args))
-        CmdArgs.push_back("--wrap=pthread_create");
-
       if (!Args.hasArg(options::OPT_nolibc))
         CmdArgs.push_back("-lc");
 
