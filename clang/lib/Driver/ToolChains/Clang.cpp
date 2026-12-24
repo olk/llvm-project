@@ -4036,14 +4036,6 @@ static void RenderSplitStackOptions(const ToolChain &TC, const ArgList &Args,
        {options::OPT_mfentry, options::OPT_fpatchable_function_entry_EQ})
     if (Arg *A = Args.getLastArg(Opt))
       DiagnoseConflict(A->getAsString(Args));
-  if (Args.hasFlag(options::OPT_fsplit_machine_functions,
-                   options::OPT_fno_split_machine_functions, false))
-    DiagnoseConflict("-fsplit-machine-functions");
-  if (Arg *A = Args.getLastArg(options::OPT_fbasic_block_sections_EQ)) {
-    StringRef Val = A->getValue();
-    if (Val != "none" && Val != "labels")
-      DiagnoseConflict(A->getAsString(Args));
-  }
   if (Arg *A = Args.getLastArg(options::OPT_mcmodel_EQ))
     if (StringRef(A->getValue()) == "large")
       DiagnoseConflict(A->getAsString(Args));

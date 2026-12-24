@@ -621,6 +621,12 @@ void BasicBlockSections::assignBlockAlignments(MachineFunction &MF) {
 // according to the specification provided by the -fbasic-block-sections flag,
 // or according to the PGO/AutoFDO profile with -function-splitting=all.
 bool BasicBlockSections::handleBBSections(MachineFunction &MF) {
+  // If a split-stack function calls code without a stack check, the linker
+  // adjusts the check and the call of __morestack. It finds all of them by the
+  // address range of the function, so keep the function in one section.
+  if (MF.shouldSplitStack())
+    return false;
+
   auto BBSectionsType = MF.getTarget().getBBSectionsType();
 
   DenseMap<UniqueBBID, BBClusterInfo> FuncClusterInfo;
