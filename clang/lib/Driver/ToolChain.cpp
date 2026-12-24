@@ -1345,6 +1345,17 @@ std::string ToolChain::GetLinkerPath(bool *LinkerIsLLD) const {
   // If we're passed -fuse-ld= with no argument, or with the argument ld,
   // then use whatever the default system linker is.
   if (UseLinker.empty() || UseLinker == "ld") {
+    // GNU ld does not adjust the stack checks of -fsplit-stack functions that
+    // call other code. Prefer lld for them.
+    if (UseLinker.empty() && Triple.isX86() && Triple.isOSLinux() &&
+        tools::isSplitStackEnabled(Args)) {
+      std::string LLD = GetProgramPath("ld.lld");
+      if (llvm::sys::fs::can_execute(LLD)) {
+        if (LinkerIsLLD)
+          *LinkerIsLLD = true;
+        return LLD;
+      }
+    }
     const char *DefaultLinker = getDefaultLinker();
     if (llvm::sys::path::is_absolute(DefaultLinker))
       return std::string(DefaultLinker);

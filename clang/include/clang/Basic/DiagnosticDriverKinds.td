@@ -777,6 +777,11 @@ def warn_drv_msvc_not_found : Warning<
   "try running Clang from a developer command prompt">,
   InGroup<DiagGroup<"msvc-not-found">>;
 
+def warn_drv_split_stack_linker : Warning<
+  "code compiled with '-fsplit-stack' can overflow the stack when it calls "
+  "other code if it is linked with '%0'; use lld instead">,
+  InGroup<DiagGroup<"split-stack-linker">>;
+
 def warn_drv_fuse_ld_path : Warning<
   "'-fuse-ld=' taking a path is deprecated; use '--ld-path=' instead">,
   InGroup<FUseLdPath>, DefaultIgnore;

@@ -612,6 +612,20 @@ void tools::gnutools::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   Args.addAllArgs(CmdArgs, {options::OPT_T});
 
   const char *Exec = Args.MakeArgString(ToolChain.GetLinkerPath());
+
+  // Respect the choice of the user, but warn if there is none and the default
+  // linker is not lld. gold adjusts a stack check only at the first byte of a
+  // function, but other options can put code in front of it.
+  if (Triple.isX86() && Triple.isOSLinux() && isSplitStackEnabled(Args) &&
+      Args.getLastArgValue(options::OPT_fuse_ld_EQ).empty() &&
+      !Args.hasArg(options::OPT_ld_path_EQ)) {
+    SmallString<128> RealPath;
+    if (llvm::sys::fs::real_path(Exec, RealPath))
+      RealPath = Exec;
+    if (!RealPath.ends_with("lld"))
+      D.Diag(diag::warn_drv_split_stack_linker) << Exec;
+  }
+
   C.addCommand(std::make_unique<Command>(JA, *this,
                                          ResponseFileSupport::AtFileCurCP(),
                                          Exec, CmdArgs, Inputs, Output));
