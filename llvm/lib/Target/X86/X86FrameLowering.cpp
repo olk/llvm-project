@@ -3882,14 +3882,16 @@ void X86FrameLowering::adjustForSegmentedStacks(
           .addExternalSymbol("__morestack");
   }
 
-  if (IsNested)
-    BuildMI(allocMBB, DL, TII.get(X86::MORESTACK_RET_RESTORE_R10));
-  else if (VarArgsReg)
+  if (VarArgsReg)
     BuildMI(allocMBB, DL, TII.get(X86::MORESTACK_RET_VARARGS))
         .addImm(BytesToPop)
         .addReg(VarArgsReg, RegState::ImplicitDefine);
   else
     BuildMI(allocMBB, DL, TII.get(X86::MORESTACK_RET)).addImm(BytesToPop);
+
+  // __morestack calls the function behind the RET. It preserves RAX, not R10.
+  if (IsNested)
+    BuildMI(allocMBB, DL, TII.get(X86::MOV64rr), X86::R10).addReg(X86::RAX);
 
   allocMBB->addSuccessor(&EntryMBB);
 

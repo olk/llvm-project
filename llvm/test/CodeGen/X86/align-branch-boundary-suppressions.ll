@@ -134,8 +134,8 @@ define void @segmented_stack_nest(ptr nest %callee) "split-stack" {
 ; CHECK-NEXT:    callq __morestack
 ; CHECK-NEXT:    #noautopadding
 ; CHECK-NEXT:    retq
-; CHECK-NEXT:    movq %rax, %r10
 ; CHECK-NEXT:    #autopadding
+; CHECK-NEXT:    movq %rax, %r10
 ; CHECK-NEXT:    jmp .LBB4_2
 entry:
   %mem = alloca i64
