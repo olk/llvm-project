@@ -4026,16 +4026,8 @@ static void RenderSplitStackOptions(const ToolChain &TC, const ArgList &Args,
   if (TC.getSanitizerArgs(Args).needsSafeStackRt())
     DiagnoseConflict("-fsanitize=safe-stack");
 
-  // The linker gives a function that calls ordinary code more stack. It expects
-  // the check at the start of the function, and it has to find a direct call of
-  // __morestack before the end of the function.
-  if (Args.hasFlag(options::OPT_fxray_instrument,
-                   options::OPT_fno_xray_instrument, false))
-    DiagnoseConflict("-fxray-instrument");
-  for (auto Opt :
-       {options::OPT_mfentry, options::OPT_fpatchable_function_entry_EQ})
-    if (Arg *A = Args.getLastArg(Opt))
-      DiagnoseConflict(A->getAsString(Args));
+  // A function that calls ordinary code needs more stack. The linker cannot
+  // redirect the indirect call of __morestack to __morestack_non_split.
   if (Arg *A = Args.getLastArg(options::OPT_mcmodel_EQ))
     if (StringRef(A->getValue()) == "large")
       DiagnoseConflict(A->getAsString(Args));
