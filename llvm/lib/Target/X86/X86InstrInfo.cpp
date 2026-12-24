@@ -10822,6 +10822,12 @@ bool X86InstrInfo::isFunctionSafeToOutlineFrom(
   if (!OutlineFromLinkOnceODRs && F.hasLinkOnceODRLinkage())
     return false;
 
+  // If a split-stack function calls code without a stack check, the linker
+  // makes its check ask for more stack. An outlined function has no check that
+  // the linker could adjust.
+  if (MF.shouldSplitStack())
+    return false;
+
   // This function is viable for outlining, so return true.
   return true;
 }
