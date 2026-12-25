@@ -33,6 +33,13 @@ void __cxa_free_exception(void*) noexcept;
 }
 #  endif
 
+#  if _LIBCPP_FIBER_HAS_SHADOW_STACK
+#    include <sys/syscall.h>
+#    ifndef SYS_map_shadow_stack
+#      define SYS_map_shadow_stack 453
+#    endif
+#  endif
+
 _LIBCPP_BEGIN_NAMESPACE_EXPERIMENTAL
 _LIBCPP_BEGIN_EXPLICIT_ABI_ANNOTATIONS
 inline namespace __fiber_context_v1 {
@@ -132,6 +139,28 @@ _LIBCPP_EXPORTED_FROM_ABI void __deallocate_fiber_stack(span<byte> stack) noexce
   const size_t page_size = static_cast<size_t>(::sysconf(_SC_PAGESIZE));
   ::munmap(stack.data() - page_size, page_size + stack.size());
 }
+
+#  if _LIBCPP_FIBER_HAS_SHADOW_STACK
+[[gnu::target("shstk")]] _LIBCPP_EXPORTED_FROM_ABI void* __allocate_fiber_shadow_stack(size_t size, void*& token) {
+  // The instruction does nothing if there is no shadow stack.
+  if (__builtin_ia32_rdsspq(0) == 0)
+    return nullptr;
+  const size_t page_size = static_cast<size_t>(::sysconf(_SC_PAGESIZE));
+  size                   = (size + page_size - 1) & ~(page_size - 1);
+  // Shadow stacks are not writable. The kernel puts a restore token on the new one.
+  constexpr unsigned long set_token = 1; // SHADOW_STACK_SET_TOKEN
+  const long result                 = ::syscall(SYS_map_shadow_stack, 0, size, set_token);
+  if (result == -1)
+    std::__throw_bad_alloc();
+  token = reinterpret_cast<void*>(result + size - 8);
+  return reinterpret_cast<void*>(result);
+}
+
+_LIBCPP_EXPORTED_FROM_ABI void __deallocate_fiber_shadow_stack(void* shadow_stack, size_t size) noexcept {
+  const size_t page_size = static_cast<size_t>(::sysconf(_SC_PAGESIZE));
+  ::munmap(shadow_stack, (size + page_size - 1) & ~(page_size - 1));
+}
+#  endif
 
 } // namespace __fiber_context_v1
 _LIBCPP_END_EXPLICIT_ABI_ANNOTATIONS

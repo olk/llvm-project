@@ -133,6 +133,13 @@ used. The header calls them if the translation unit is compiled with one of the 
 has more members, so that the class is in another inline namespace. A program that passes a `fiber_context` between
 functions with and without a sanitizer cannot be linked.
 
+### Shadow stacks
+
+If an x86-64 Linux program runs with a shadow stack, each fiber needs a shadow stack, too. A constructor in code that
+is compiled with `-fcf-protection=return` or `-fcf-protection=full` allocates one with the system call
+`map_shadow_stack`. It is as large as the stack of the fiber. The kernel provides the memory when the fiber uses it.
+LLVM's libunwind has to be built with `LIBUNWIND_ENABLE_CET=ON`.
+
 ### Unwinder
 
 `unwind` calls `_Unwind_ForcedUnwind`. This has to be the unwinder that the C++ ABI library uses. A program that is

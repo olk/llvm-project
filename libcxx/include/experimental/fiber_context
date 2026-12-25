@@ -104,6 +104,13 @@ _LIBCPP_PUSH_MACROS
 #      define _LIBCPP_FIBER_ENTRY
 #    endif
 
+// Linux provides shadow stacks for 64-bit programs.
+#    if defined(__x86_64__) && defined(__linux__)
+#      define _LIBCPP_FIBER_HAS_SHADOW_STACK 1
+#    else
+#      define _LIBCPP_FIBER_HAS_SHADOW_STACK 0
+#    endif
+
 extern "C" {
 #    if __has_feature(address_sanitizer)
 _LIBCPP_EXPORTED_FROM_ABI void __sanitizer_start_switch_fiber(void**, const void*, std::size_t);
@@ -151,6 +158,13 @@ _LIBCPP_HIDE_FROM_ABI inline __fiber_exception_state* __this_thread_exception_st
 // Allocates a stack of at least __size bytes. The memory below it cannot be accessed.
 _LIBCPP_EXPORTED_FROM_ABI span<byte> __allocate_fiber_stack(size_t __size);
 _LIBCPP_EXPORTED_FROM_ABI void __deallocate_fiber_stack(span<byte> __stack) noexcept;
+
+#    if _LIBCPP_FIBER_HAS_SHADOW_STACK
+// Allocates a shadow stack of at least __size bytes, and stores the address of its restore token. If the program does
+// not use shadow stacks, the result is a null pointer.
+_LIBCPP_EXPORTED_FROM_ABI void* __allocate_fiber_shadow_stack(size_t __size, void*& __token);
+_LIBCPP_EXPORTED_FROM_ABI void __deallocate_fiber_shadow_stack(void* __shadow_stack, size_t __size) noexcept;
+#    endif
 
 #    if _LIBCPP_HAS_EXCEPTIONS
 // Unwinds the stack of the running fiber. Then this calls __at_end with the address of the end of the stack and __arg.
@@ -270,6 +284,10 @@ template <class _Entry, class _Deleter>
 struct __fiber_record : __fiber_state_with_action {
   // The stack of the fiber begins below this object, so that its address needs the alignment of a stack.
   alignas(16) span<byte> __stack_;
+#    if _LIBCPP_FIBER_HAS_SHADOW_STACK
+  // This does not depend on -fcf-protection, because it is allowed to mix object files.
+  void* __shadow_stack_ = nullptr;
+#    endif
   // The fiber destroys its entry function when it ends, and the next fiber destroys the rest.
   union {
     _Entry __entry_;
@@ -399,6 +417,15 @@ private:
     byte* __storage = __stack.data() + __stack.size() - sizeof(_Record);
     __storage -= reinterpret_cast<uintptr_t>(__storage) % alignof(_Record);
 
+#    if _LIBCPP_FIBER_HAS_SHADOW_STACK && defined(__CET__) && (__CET__ & 2)
+    void* __token              = nullptr;
+    void* const __shadow_stack = experimental::__allocate_fiber_shadow_stack(__stack.size(), __token);
+    auto __guard               = std::__make_exception_guard([&] {
+      if (__shadow_stack != nullptr)
+        experimental::__deallocate_fiber_shadow_stack(__shadow_stack, __stack.size());
+    });
+#    endif
+
     _Record* const __record = ::new (static_cast<void*>(__storage))
         _Record(__stack, std::forward<_Fp>(__entry), std::forward<_Dp>(__deleter));
     // In case that the fiber is unwound
@@ -406,6 +433,11 @@ private:
     // The stack of the fiber begins below the record.
     __builtin_fiber_init(__record->__registers_, __storage, reinterpret_cast<void (*)(void*, void*)>(&__run<_Record>));
 
+#    if _LIBCPP_FIBER_HAS_SHADOW_STACK && defined(__CET__) && (__CET__ & 2)
+    __guard.__complete();
+    __record->__registers_[5] = __token;
+    __record->__shadow_stack_ = __shadow_stack;
+#    endif
     experimental::__after_creation(*__record, __stack);
     return __record;
   }
@@ -522,6 +554,10 @@ private:
     _Record* const __record  = static_cast<_Record*>(__previous);
     const span<byte> __stack = __record->__stack_;
     experimental::__before_release(*__record);
+#    if _LIBCPP_FIBER_HAS_SHADOW_STACK
+    if (__record->__shadow_stack_ != nullptr) [[__unlikely__]]
+      experimental::__deallocate_fiber_shadow_stack(__record->__shadow_stack_, __stack.size());
+#    endif
     auto __deleter = std::move(__record->__deleter_);
     std::destroy_at(__record);
     std::invoke(__deleter, __stack);
