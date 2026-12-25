@@ -5734,6 +5734,33 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
 
     return RValue::get(nullptr);
   }
+  case Builtin::BI__builtin_fiber_init: {
+    Value *State = EmitScalarExpr(E->getArg(0));
+    Value *StackTop = EmitScalarExpr(E->getArg(1));
+    Value *Entry = EmitScalarExpr(E->getArg(2));
+    getTargetHooks().emitFiberInit(*this, State, StackTop, Entry);
+    return RValue::get(nullptr);
+  }
+  case Builtin::BI__builtin_fiber_switch: {
+    Value *From = EmitScalarExpr(E->getArg(0));
+    Value *To = EmitScalarExpr(E->getArg(1));
+    Value *Arg = EmitScalarExpr(E->getArg(2));
+    return RValue::get(Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::fiber_switch), {From, To, Arg}));
+  }
+  case Builtin::BI__builtin_fiber_jump: {
+    Value *To = EmitScalarExpr(E->getArg(0));
+    Value *Arg = EmitScalarExpr(E->getArg(1));
+    Builder.CreateCall(CGM.getIntrinsic(Intrinsic::fiber_jump), {To, Arg});
+
+    // The fiber does not continue; mark this as unreachable.
+    Builder.CreateUnreachable();
+
+    // We do need to preserve an insertion point.
+    EmitBlock(createBasicBlock("fiber_jump.cont"));
+
+    return RValue::get(nullptr);
+  }
   case Builtin::BI__builtin_launder: {
     const Expr *Arg = E->getArg(0);
     QualType ArgTy = Arg->getType()->getPointeeType();

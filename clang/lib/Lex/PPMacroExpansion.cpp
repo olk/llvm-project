@@ -1810,6 +1810,11 @@ void Preprocessor::ExpandBuiltinMacro(Token &Tok) {
               return getTargetInfo().supportsCpuInit();
             case Builtin::BI__builtin_cpu_supports:
               return getTargetInfo().supportsCpuSupports();
+            case Builtin::BI__builtin_fiber_init:
+            case Builtin::BI__builtin_fiber_switch:
+            case Builtin::BI__builtin_fiber_jump:
+              return getTargetInfo().hasFiberSwitch() &&
+                     !getLangOpts().Sanitize.has(SanitizerKind::SafeStack);
             case Builtin::BI__builtin_operator_new:
             case Builtin::BI__builtin_operator_delete:
               // denotes date of behavior change to support calling arbitrary

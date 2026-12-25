@@ -4610,6 +4610,94 @@ required to the value of the stack pointer register.
 `__builtin_stack_address` performs the necessary adjustments and returns the
 correct boundary address.
 
+(fiber-builtins)=
+
+### `__builtin_fiber_init`, `__builtin_fiber_switch` and `__builtin_fiber_jump`
+
+A *fiber* is a function that runs on a stack of its own, together with the
+functions that it calls. It can be suspended at any point and continues there
+when it is resumed. These builtins prepare a fiber and switch from one fiber to
+another. They are compatible with the builtins of the same names in GCC and are
+meant for the implementation of libraries. libc++ uses them for
+`std::experimental::fiber_context`, which also takes care of the exceptions and
+the stacks.
+
+**Syntax**:
+
+```c
+void __builtin_fiber_init(void *state, void *stack_top,
+                          void (*entry)(void *, void *));
+void *__builtin_fiber_switch(void *from, void *to, void *value);
+void __builtin_fiber_jump(void *to, void *value);
+```
+
+**Example**:
+
+```c
+#ifdef __i386__
+#define FIBER_ENTRY __attribute__((fastcall))
+#else
+#define FIBER_ENTRY
+#endif
+
+void *main_state[6], *fiber_state[6];
+_Alignas(16) char stack[64 * 1024];
+
+FIBER_ENTRY void count(void *self, void *value) {
+  for (int i = 0;; ++i)
+    __builtin_fiber_switch(self, main_state, &i);
+}
+
+int main(void) {
+  __builtin_fiber_init(fiber_state, stack + sizeof(stack),
+                       (void (*)(void *, void *))count);
+  int sum = 0;
+  for (int i = 0; i < 5; ++i)
+    sum += *(int *)__builtin_fiber_switch(main_state, fiber_state, 0);
+  return sum; // 0 + 1 + 2 + 3 + 4
+}
+```
+
+**Description**:
+
+While a fiber does not run, its *state* holds what is needed to resume it. The
+program provides the memory for the state, an array of six pointers, which can be
+on the stack of the fiber.
+
+`__builtin_fiber_init` stores the state of a new fiber in `state`. When the fiber
+is resumed for the first time, it calls `entry` with `state` as the first
+argument and the value that is passed to it as the second one. `entry` must not
+return. The stack of the fiber ends at the address `stack_top`, which has to be
+aligned to 16 bytes. On i386, `entry` has to be the address of a function with the
+attribute `fastcall`.
+
+`__builtin_fiber_switch` suspends the running fiber, stores its state in `from`
+and resumes the fiber whose state is `to`. It returns when another fiber resumes
+the suspended one. The result is the value that this fiber passes.
+
+`__builtin_fiber_jump` ends the running fiber and resumes the one whose state is
+`to`. The fiber that is resumed can release the stack of the one that ended.
+
+A state can be used once: a fiber has to be suspended again before it can be
+resumed again. A fiber must be resumed by the thread that suspended it, because
+the compiler can keep the addresses of thread-local variables while the fiber is
+suspended. Any thread can be the first one to resume a new fiber. The
+floating-point environment, for example the rounding mode, and the signal mask
+belong to the thread. The builtins neither save nor change them.
+
+If a program for x86-64 is compiled with `-fcf-protection=return` or
+`-fcf-protection=full` and runs with a shadow stack, each fiber needs a shadow
+stack, too. The program then has to store the address of a restore token in
+`state[5]` after `__builtin_fiber_init`, for example of the token that the system
+call `map_shadow_stack` creates. With `-fsplit-stack`, the program has to switch
+the split-stack context. AddressSanitizer, MemorySanitizer and ThreadSanitizer
+have functions that have to be called for each switch.
+
+The builtins are available for x86-64 and i386 on systems that use ELF, but not
+for x32. Use `__has_builtin(__builtin_fiber_switch)` or the macro
+`__GCC_HAVE_FIBER_SWITCH` to test for them. They cannot be used with
+`-fsanitize=safe-stack` or in functions with speculative load hardening.
+
 ### C++ standard library support
 
 Several builtin functions are provided which are intended for implementing C++

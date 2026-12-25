@@ -483,6 +483,11 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
   expression into account where possible. This can improve devirtualization
   when `-fwhole-program-vtables` or `-fdevirtualize-speculatively` is used.
 
+- Added `__builtin_fiber_init`, `__builtin_fiber_switch` and
+  `__builtin_fiber_jump`, which run code on several stacks in one thread. They
+  are available for x86-64 and i386 on systems that use ELF, and compatible with
+  the builtins of GCC. libc++ uses them for `std::experimental::fiber_context`.
+
 ### New Compiler Flags
 
 - Added `--[no-]offload-embed-virtual-arch` for device offloading, which

@@ -3174,6 +3174,11 @@ private:
   /// This checks that the target supports __builtin_setjmp.
   bool BuiltinSetjmp(CallExpr *TheCall);
 
+  /// Handle __builtin_fiber_init, __builtin_fiber_switch and
+  /// __builtin_fiber_jump. This checks that they can be used, and the arguments
+  /// of __builtin_fiber_init.
+  bool BuiltinFiber(unsigned BuiltinID, CallExpr *TheCall);
+
   /// We have a call to a function like __sync_fetch_and_add, which is an
   /// overloaded function based on the pointer type of its first argument.
   /// The main BuildCallExpr routines have already promoted the types of

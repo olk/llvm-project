@@ -1,0 +1,45 @@
+// RUN: %clang_cc1 -triple x86_64-linux-gnu -fsyntax-only -verify %s
+// RUN: %clang_cc1 -triple i386-unknown-freebsd -fsyntax-only -verify %s
+// RUN: %clang_cc1 -triple x86_64-linux-gnu -fsyntax-only -fsanitize=safe-stack -DNO_FIBERS -verify=safestack %s
+// RUN: %clang_cc1 -triple x86_64-linux-gnux32 -fsyntax-only -DNO_FIBERS -verify=target %s
+// RUN: %clang_cc1 -triple x86_64-pc-windows-msvc -fsyntax-only -DNO_FIBERS -verify=target %s
+// RUN: %clang_cc1 -triple x86_64-apple-darwin -fsyntax-only -DNO_FIBERS -verify=target %s
+// RUN: %clang_cc1 -triple aarch64-linux-gnu -fsyntax-only -DNO_FIBERS -verify=target %s
+
+void entry(void *, void *);
+
+void init(void *state, char *top) {
+  __builtin_fiber_init(state, top, entry); // #init
+  // safestack-error@#init {{builtin cannot be used with '-fsanitize=safe-stack'}}
+  // target-error@#init {{builtin is not supported on this target}}
+}
+
+void *resume(void *from, void *to, void *value) {
+  return __builtin_fiber_switch(from, to, value); // #switch
+  // safestack-error@#switch {{builtin cannot be used with '-fsanitize=safe-stack'}}
+  // target-error@#switch {{builtin is not supported on this target}}
+}
+
+// The builtin does not return.
+_Noreturn void finish(void *to, void *value) {
+  __builtin_fiber_jump(to, value); // #jump
+  // safestack-error@#jump {{builtin cannot be used with '-fsanitize=safe-stack'}}
+  // target-error@#jump {{builtin is not supported on this target}}
+}
+
+#ifndef NO_FIBERS
+void types(void *state, void *top, int n) {
+  _Static_assert(__builtin_types_compatible_p(
+      __typeof__(__builtin_fiber_switch(state, state, 0)), void *), "");
+  _Static_assert(__builtin_types_compatible_p(
+      __typeof__(__builtin_fiber_init(state, top, entry)), void), "");
+
+  __builtin_fiber_init(state, top);              // expected-error {{too few arguments to function call, expected 3, have 2}}
+  __builtin_fiber_init(state, top, entry, 0);    // expected-error {{too many arguments to function call, expected 3, have 4}}
+  __builtin_fiber_init(n, top, entry);           // expected-error {{incompatible integer to pointer conversion passing 'int' to parameter of type 'void *'}}
+  __builtin_fiber_init(state, n, entry);         // expected-error {{incompatible integer to pointer conversion passing 'int' to parameter of type 'void *'}}
+  __builtin_fiber_init(state, top, types);       // expected-error {{incompatible function pointer types passing 'void (void *, void *, int)' to parameter of type 'void (*)(void *, void *)'}}
+  __builtin_fiber_switch(state, top);            // expected-error {{too few arguments to function call, expected 3, have 2}}
+  __builtin_fiber_jump(state, n);                // expected-error {{incompatible integer to pointer conversion passing 'int' to parameter of type 'void *'}}
+}
+#endif

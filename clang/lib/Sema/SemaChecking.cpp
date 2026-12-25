@@ -3528,6 +3528,12 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
     if (BuiltinSetjmp(TheCall))
       return ExprError();
     break;
+  case Builtin::BI__builtin_fiber_init:
+  case Builtin::BI__builtin_fiber_switch:
+  case Builtin::BI__builtin_fiber_jump:
+    if (BuiltinFiber(BuiltinID, TheCall))
+      return ExprError();
+    break;
   case Builtin::BI__builtin_complex:
     if (BuiltinComplex(TheCall))
       return ExprError();
@@ -7396,6 +7402,30 @@ bool Sema::BuiltinSetjmp(CallExpr *TheCall) {
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_setjmp_unsupported)
            << SourceRange(TheCall->getBeginLoc(), TheCall->getEndLoc());
   return false;
+}
+
+bool Sema::BuiltinFiber(unsigned BuiltinID, CallExpr *TheCall) {
+  if (!Context.getTargetInfo().hasFiberSwitch())
+    return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported)
+           << TheCall->getSourceRange();
+
+  // All fibers of a thread would use the same unsafe stack.
+  if (getLangOpts().Sanitize.has(SanitizerKind::SafeStack))
+    return Diag(TheCall->getBeginLoc(), diag::err_builtin_fiber_safe_stack)
+           << TheCall->getSourceRange();
+
+  if (BuiltinID != Builtin::BI__builtin_fiber_init)
+    return false;
+
+  // void __builtin_fiber_init(void *, void *, void (*)(void *, void *));
+  if (checkArgCount(TheCall, 3))
+    return true;
+  QualType EntryTy = Context.getPointerType(Context.getFunctionType(
+      Context.VoidTy, {Context.VoidPtrTy, Context.VoidPtrTy},
+      FunctionProtoType::ExtProtoInfo()));
+  return convertArgumentToType(TheCall->getArgs()[0], Context.VoidPtrTy) ||
+         convertArgumentToType(TheCall->getArgs()[1], Context.VoidPtrTy) ||
+         convertArgumentToType(TheCall->getArgs()[2], EntryTy);
 }
 
 bool Sema::BuiltinCountedByRef(CallExpr *TheCall) {

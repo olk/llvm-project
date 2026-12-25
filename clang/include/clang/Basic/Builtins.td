@@ -1224,6 +1224,26 @@ def BuiltinLongjmp : Builtin {
   let Prototype = "void(void**, int)";
 }
 
+// The third parameter is a pointer to a function, which a prototype cannot
+// express.
+def FiberInit : Builtin {
+  let Spellings = ["__builtin_fiber_init"];
+  let Attributes = [NoThrow, CustomTypeChecking];
+  let Prototype = "void(...)";
+}
+
+def FiberSwitch : Builtin {
+  let Spellings = ["__builtin_fiber_switch"];
+  let Attributes = [NoThrow];
+  let Prototype = "void*(void*, void*, void*)";
+}
+
+def FiberJump : Builtin {
+  let Spellings = ["__builtin_fiber_jump"];
+  let Attributes = [NoThrow, NoReturn];
+  let Prototype = "void(void*, void*)";
+}
+
 def UnwindInit : Builtin {
   let Spellings = ["__builtin_unwind_init"];
   let Prototype = "void()";

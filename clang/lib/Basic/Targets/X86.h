@@ -422,6 +422,11 @@ public:
 
   bool hasSjLjLowering() const override { return true; }
 
+  bool hasFiberSwitch() const override {
+    const llvm::Triple &T = getTriple();
+    return T.isOSBinFormatELF() && !T.isX32() && !T.isLFI();
+  }
+
   void setSupportedOpenCLOpts() override { supportAllOpenCLOpts(); }
 
   uint64_t getPointerWidthV(LangAS AS) const override {

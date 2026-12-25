@@ -329,6 +329,14 @@ void nb19() [[clang::nonblocking]] {
 	__builtin_operator_delete(p2); // expected-warning {{function with 'nonblocking' attribute must not call non-'nonblocking' function '__builtin_operator_delete'}}
 }
 
+#if __has_builtin(__builtin_fiber_switch)
+// Other fibers can do anything until this one is resumed.
+void nb19b(void *from, void *to) [[clang::nonblocking]] {
+	__builtin_fiber_switch(from, to, nullptr); // expected-warning {{function with 'nonblocking' attribute must not call non-'nonblocking' function '__builtin_fiber_switch'}}
+	__builtin_fiber_jump(to, nullptr); // expected-warning {{function with 'nonblocking' attribute must not call non-'nonblocking' function '__builtin_fiber_jump'}}
+}
+#endif
+
 // Fortified builtins, as used by _FORTIFY_SOURCE wrappers
 void nb19a(char *dst, const char *src, __SIZE_TYPE__ n, __builtin_va_list ap) [[clang::nonblocking]] {
 	__builtin___memcpy_chk(dst, src, n, __builtin_object_size(dst, 0));

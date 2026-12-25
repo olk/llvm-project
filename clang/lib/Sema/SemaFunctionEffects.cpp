@@ -164,6 +164,10 @@ static FunctionEffectKindSet getBuiltinFunctionEffects(unsigned BuiltinID) {
   case Builtin::ID::BI__builtin_longjmp:
   case Builtin::ID::BIobjc_exception_throw:
 
+  // Other fibers can run any code until the function is resumed.
+  case Builtin::ID::BI__builtin_fiber_switch:
+  case Builtin::ID::BI__builtin_fiber_jump:
+
   // Objective-C runtime.
   case Builtin::ID::BIobjc_msgSend:
   case Builtin::ID::BIobjc_msgSend_fpret:

@@ -209,6 +209,13 @@ public:
     return Address;
   }
 
+  /// Stores the state with which llvm.fiber.switch starts a new fiber that
+  /// calls \p Entry. Implements __builtin_fiber_init.
+  virtual void emitFiberInit(CodeGen::CodeGenFunction &CGF, llvm::Value *State,
+                             llvm::Value *StackTop, llvm::Value *Entry) const {
+    llvm_unreachable("target has no fibers");
+  }
+
   /// Performs a target specific test of a floating point value for things
   /// like IsNaN, Infinity, ... Nullptr is returned if no implementation
   /// exists.

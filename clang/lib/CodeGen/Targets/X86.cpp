@@ -45,6 +45,26 @@ static llvm::Type *X86AdjustInlineAsmType(CodeGen::CodeGenFunction &CGF,
   return Ty;
 }
 
+/// Implements __builtin_fiber_init. The LLVM Language Reference describes the
+/// state (llvm.fiber.switch). Shared between x86_32 and x86_64.
+static void emitX86FiberInit(CodeGen::CodeGenFunction &CGF, llvm::Value *State,
+                             llvm::Value *StackTop, llvm::Value *Entry) {
+  CGBuilderTy &Builder = CGF.Builder;
+  llvm::Value *Null = llvm::ConstantPointerNull::get(CGF.VoidPtrTy);
+
+  // Entry finds the stack as if it had been called. The return address of zero
+  // ends the unwinding.
+  Address StackPtr = Builder.CreateConstInBoundsByteGEP(
+      Address(StackTop, CGF.Int8Ty, CharUnits::fromQuantity(16)),
+      -CGF.getPointerSize());
+  Builder.CreateStore(Null, StackPtr.withElementType(CGF.VoidPtrTy));
+
+  Address StateAddr(State, CGF.VoidPtrTy, CGF.getPointerAlign());
+  Builder.CreateStore(StackPtr.emitRawPointer(CGF), StateAddr);
+  Builder.CreateStore(Null, Builder.CreateConstInBoundsGEP(StateAddr, 1));
+  Builder.CreateStore(Entry, Builder.CreateConstInBoundsGEP(StateAddr, 2));
+}
+
 /// Returns true if this type can be passed in SSE registers with the
 /// X86_VectorCall calling convention. Shared between x86_32 and x86_64.
 static bool isX86VectorTypeForVectorCall(ASTContext &Context, QualType Ty) {
@@ -221,6 +241,11 @@ public:
 
   bool initDwarfEHRegSizeTable(CodeGen::CodeGenFunction &CGF,
                                llvm::Value *Address) const override;
+
+  void emitFiberInit(CodeGen::CodeGenFunction &CGF, llvm::Value *State,
+                     llvm::Value *StackTop, llvm::Value *Entry) const override {
+    emitX86FiberInit(CGF, State, StackTop, Entry);
+  }
 
   llvm::Type* adjustInlineAsmType(CodeGen::CodeGenFunction &CGF,
                                   StringRef Constraint,
@@ -1573,6 +1598,11 @@ public:
       : TargetCodeGenInfo(std::make_unique<X86_64ABIInfo>(CGT, AVXLevel)) {
     SwiftInfo =
         std::make_unique<SwiftABIInfo>(CGT, /*SwiftErrorInRegister=*/true);
+  }
+
+  void emitFiberInit(CodeGen::CodeGenFunction &CGF, llvm::Value *State,
+                     llvm::Value *StackTop, llvm::Value *Entry) const override {
+    emitX86FiberInit(CGF, State, StackTop, Entry);
   }
 
   /// Disable tail call on x86-64. The epilogue code before the tail jump blocks

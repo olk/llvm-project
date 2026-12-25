@@ -1855,6 +1855,11 @@ public:
     return false;
   }
 
+  /// Controls if __builtin_fiber_switch / __builtin_fiber_jump can be lowered
+  /// to llvm.fiber.switch / llvm.fiber.jump. Targets for which this is true
+  /// also implement TargetCodeGenInfo::emitFiberInit.
+  virtual bool hasFiberSwitch() const { return false; }
+
   /// Check if the target supports CFProtection branch.
   virtual bool
   checkCFProtectionBranchSupported(DiagnosticsEngine &Diags) const;
