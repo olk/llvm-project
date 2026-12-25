@@ -15740,6 +15740,97 @@ the {ref}`alloca address space <alloca_addrspace>`.
 
 See the description for {ref}`llvm.stacksave <int_stacksave>`.
 
+(int_fiber_switch)=
+
+#### '`llvm.fiber.switch`' Intrinsic
+
+##### Syntax:
+
+```
+declare ptr @llvm.fiber.switch(ptr <from>, ptr <to>, ptr <value>)
+```
+
+##### Overview:
+
+The '`llvm.fiber.switch`' intrinsic suspends the running *fiber* and resumes
+another one. A fiber is a function that runs on a stack of its own, together
+with the functions that it calls.
+
+##### Arguments:
+
+While a fiber does not run, its *state* holds what is needed to resume it. The
+first argument points to memory for the state of the running fiber, and the
+second one to the state of the fiber to resume. A state has the size and the
+alignment of `[6 x ptr]`. The third argument is passed to the fiber that is
+resumed.
+
+##### Semantics:
+
+The intrinsic stores the state of the running fiber and resumes the other one.
+The call returns when a fiber resumes the suspended one with
+'`llvm.fiber.switch`' or {ref}`llvm.fiber.jump <int_fiber_jump>`, and its result
+is the last argument of that call. A stored state can be used once. If the fiber
+is never resumed, the call does not return.
+
+While the fiber is suspended, other fibers can call any function, including the
+one that contains the call, and can access all memory that has escaped. The
+intrinsic therefore has the effects of a call to an unknown function. It does
+not unwind.
+
+A fiber must be resumed by the thread that suspended it. The compiler can assume
+that the result of
+{ref}`llvm.threadlocal.address <int_threadlocal_address>` is the same before and
+after the call. Any thread can be the first one to resume a new fiber.
+
+The {ref}`floating-point environment <floatenv>` and the signal mask belong to
+the thread. The intrinsic neither saves nor changes them.
+
+This intrinsic is only implemented for x86 targets that use ELF, except for x32.
+There, the state consists of the following pointers:
+
+| Element | Content |
+| --- | --- |
+| 0 | The stack pointer. |
+| 1 | The frame pointer (`rbp` or `ebp`). |
+| 2 | The address at which the fiber continues. |
+| 3, 4 | Unused. |
+| 5 | The address of a restore token on the shadow stack of the fiber. It is used in 64-bit mode if the module has the flag `cf-protection-return` and the program runs with a shadow stack. |
+
+The fiber that is resumed finds the address of its state in `rdi` (`ecx` in
+32-bit mode) and the third argument in `rsi` (`edx`). These are the registers for
+the first two arguments of a function (with the calling convention
+`x86_fastcallcc` in 32-bit mode). A new fiber can therefore be started with a
+state whose third element is the address of a function that does not return. The
+stack pointer in this state has to be the one that the function expects at its
+entry. A return address of zero ends the unwinding of the stack.
+
+(int_fiber_jump)=
+
+#### '`llvm.fiber.jump`' Intrinsic
+
+##### Syntax:
+
+```
+declare void @llvm.fiber.jump(ptr <to>, ptr <value>) noreturn
+```
+
+##### Overview:
+
+The '`llvm.fiber.jump`' intrinsic ends the running fiber and resumes another
+one.
+
+##### Arguments:
+
+The first argument points to the state of the fiber to resume. The second
+argument is passed to that fiber.
+
+##### Semantics:
+
+The intrinsic resumes a fiber like
+{ref}`llvm.fiber.switch <int_fiber_switch>`, but it does not store the state of
+the running fiber, which cannot be resumed any more. The fiber that is resumed
+can release the stack of the one that ended.
+
 (i_structured_gep)=
 
 #### '`llvm.structured.gep`' Intrinsic

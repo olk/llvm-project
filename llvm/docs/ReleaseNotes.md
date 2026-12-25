@@ -182,6 +182,10 @@ Makes programs 10x faster by doing Special New Thing.
 * The verifier now rejects a `"wchar_size"` module flag whose value is not
   positive.
 
+* Added the `llvm.fiber.switch` and `llvm.fiber.jump` intrinsics, which suspend
+  the running function and continue another one on a different stack. They are
+  only implemented for x86 targets that use ELF.
+
 ### Changes to LLVM infrastructure
 
 * `cl::ParseCommandLineOptions` no longer recognizes library options declared in TableGen, which include most CodeGen, MC, and target options.

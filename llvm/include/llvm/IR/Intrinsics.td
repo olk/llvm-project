@@ -1744,6 +1744,18 @@ def int_eh_sjlj_setjmp          : Intrinsic<[llvm_i32_ty], [llvm_ptr_ty]>;
 def int_eh_sjlj_longjmp         : Intrinsic<[], [llvm_ptr_ty], [IntrNoReturn]>;
 def int_eh_sjlj_setup_dispatch  : Intrinsic<[], []>;
 
+//===------------------------- Fiber Intrinsics ---------------------------===//
+
+// Suspends the running fiber and resumes another one. Until the call returns,
+// other fibers can call any function of the module and access any memory.
+// Therefore none of the default attributes nocallback, nofree, nosync and
+// willreturn applies.
+def int_fiber_switch : Intrinsic<[llvm_ptr_ty],
+                                 [llvm_ptr_ty, llvm_ptr_ty, llvm_ptr_ty]>;
+
+// Ends the running fiber and resumes another one.
+def int_fiber_jump : Intrinsic<[], [llvm_ptr_ty, llvm_ptr_ty], [IntrNoReturn]>;
+
 //===---------------- Generic Variable Attribute Intrinsics----------------===//
 //
 def int_var_annotation : DefaultAttrsIntrinsic<
