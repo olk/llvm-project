@@ -111,6 +111,11 @@ static bool isDependentException(_Unwind_Exception* unwind_exception) {
     return (__getExceptionClass(unwind_exception) & 0xFF) == 0x01;
 }
 
+//  Is it the exception that unwinds a fiber?
+static bool isFiberUnwind(const _Unwind_Exception* unwind_exception) {
+    return __getExceptionClass(unwind_exception) == kFiberUnwindClass;
+}
+
 //  This does not need to be atomic
 static inline int incrementHandlerCount(__cxa_exception *exception) {
     return ++exception->handlerCount;
@@ -138,6 +143,33 @@ exception_cleanup_func(_Unwind_Reason_Code reason, _Unwind_Exception* unwind_exc
     // Just in case there exists a dependent exception that is pointing to this,
     //    check the reference count and only destroy this if that count goes to zero.
     __cxa_decrement_exception_refcount(unwind_exception + 1);
+}
+
+//  Returns the exception that unwinds the running fiber if a handler for it is
+//  active.
+static __cxa_exception* findFiberUnwind(__cxa_eh_globals* globals) {
+    for (__cxa_exception* header = globals->caughtExceptions; header != NULL;
+         header = header->nextException) {
+        if (isFiberUnwind(&header->unwindHeader))
+            return header;
+        // Any other foreign exception has no header and is the only one.
+        if (!__isOurExceptionClass(&header->unwindHeader))
+            break;
+    }
+    return NULL;
+}
+
+//  Goes on with the unwinding of a fiber after a handler for it has rethrown it,
+//  or has thrown an exception that nothing catches.
+[[noreturn]] static void resumeFiberUnwind(__cxa_exception* exception_header) {
+    // Tell __cxa_end_catch that the unwinding goes on already.
+    if (exception_header->handlerCount > 0)
+        exception_header->handlerCount = -exception_header->handlerCount;
+#if __has_builtin(__builtin_fiber_switch) && !defined(__USING_SJLJ_EXCEPTIONS__)
+    _Unwind_Resume_or_Rethrow(&exception_header->unwindHeader);
+#endif
+    // Without support for fibers, or if the unwinder fails
+    std::terminate();
 }
 
 [[noreturn]] static void failed_throw(__cxa_exception* exception_header) {
@@ -298,6 +330,13 @@ __cxa_throw(void *thrown_object, std::type_info *tinfo, void (_LIBCXXABI_DTOR_FU
 #endif
     //  This only happens when there is no handler, or some unexpected unwinding
     //     error happens.
+    if (__cxa_exception* fiber_unwind = findFiberUnwind(globals)) {
+        // The exception would leave a handler for the unwinding of the fiber.
+        //    Destroy it, and go on with the unwinding.
+        globals->uncaughtExceptions -= 1;
+        __cxa_decrement_exception_refcount(thrown_object);
+        resumeFiberUnwind(fiber_unwind);
+    }
     failed_throw(exception_header);
 }
 
@@ -447,12 +486,17 @@ to terminate or unexpected during unwinding.
   in __cxa_throw (or one of our rethrow functions).
 * If we haven't terminated, assume the exception object is just past the
   _Unwind_Exception and return a pointer to that.
+
+If the exception unwinds a fiber, it has a __cxa_exception header, so that the
+handlers can be counted like those of a native exception. It is not counted as an
+uncaught exception.
 */
 void*
 __cxa_begin_catch(void* unwind_arg) throw()
 {
     _Unwind_Exception* unwind_exception = static_cast<_Unwind_Exception*>(unwind_arg);
     bool native_exception = __isOurExceptionClass(unwind_exception);
+    bool fiber_unwind = isFiberUnwind(unwind_exception);
     __cxa_eh_globals* globals = __cxa_get_globals();
     // exception_header is a hackish offset from a foreign exception, but it
     //   works as long as we're careful not to try to access any __cxa_exception
@@ -470,7 +514,7 @@ __cxa_begin_catch(void* unwind_arg) throw()
     _UnwindZOS_PopException();
 #endif
 
-    if (native_exception)
+    if (native_exception || fiber_unwind)
     {
         // Increment the handler count, removing the flag about being rethrown
         exception_header->handlerCount = exception_header->handlerCount < 0 ?
@@ -482,6 +526,8 @@ __cxa_begin_catch(void* unwind_arg) throw()
             exception_header->nextException = globals->caughtExceptions;
             globals->caughtExceptions = exception_header;
         }
+        if (fiber_unwind)
+            return unwind_exception + 1;
         globals->uncaughtExceptions -= 1;   // Not atomically, since globals are thread-local
 #if defined(_LIBCXXABI_ARM_EHABI)
         return reinterpret_cast<void*>(exception_header->unwindHeader.barrier_cache.bitpattern[0]);
@@ -516,6 +562,10 @@ For a native exception:
 For a foreign exception:
 * If it has been rethrown, there is nothing to do.
 * Otherwise delete the exception and pop the catch stack to empty.
+
+For the exception that unwinds a fiber:
+* The handlers are counted like those of a native exception.
+* At the end of the last one, go on with the unwinding.
 */
 void __cxa_end_catch() {
   static_assert(sizeof(__cxa_exception) == sizeof(__cxa_dependent_exception),
@@ -538,9 +588,10 @@ void __cxa_end_catch() {
     if (NULL != exception_header)
     {
         bool native_exception = __isOurExceptionClass(&exception_header->unwindHeader);
-        if (native_exception)
+        bool fiber_unwind = isFiberUnwind(&exception_header->unwindHeader);
+        if (native_exception || fiber_unwind)
         {
-            // This is a native exception
+            // This is a native exception, or it unwinds a fiber
             if (exception_header->handlerCount < 0)
             {
                 //  The exception has been rethrown by __cxa_rethrow, so don't delete it
@@ -561,6 +612,12 @@ void __cxa_end_catch() {
                 {
                     //  Remove from the chain of uncaught exceptions
                     globals->caughtExceptions = exception_header->nextException;
+                    if (fiber_unwind)
+                    {
+                        // This does not return.
+                        _Unwind_DeleteException(&exception_header->unwindHeader);
+                        return;
+                    }
                     // Destroy this exception, being careful to distinguish
                     //    between dependent and primary exceptions
                     if (isDependentException(&exception_header->unwindHeader))
@@ -613,7 +670,8 @@ std::type_info *__cxa_current_exception_type() {
 }
 
 // 2.5.4 Rethrowing Exceptions
-/*  This routine can rethrow native or foreign exceptions.
+/*  This routine can rethrow native or foreign exceptions, and the one that unwinds
+a fiber.
 If the exception is native:
 * marks the exception object on top of the caughtExceptions stack
   (in an implementation-defined way) as being rethrown.
@@ -629,6 +687,8 @@ void __cxa_rethrow() {
     __cxa_exception* exception_header = globals->caughtExceptions;
     if (NULL == exception_header)
         std::terminate();      // throw; called outside of a exception handler
+    if (isFiberUnwind(&exception_header->unwindHeader))
+        resumeFiberUnwind(exception_header);
     bool native_exception = __isOurExceptionClass(&exception_header->unwindHeader);
     if (native_exception)
     {
@@ -650,6 +710,14 @@ void __cxa_rethrow() {
 #else
     _Unwind_RaiseException(&exception_header->unwindHeader);
 #endif
+
+    if (__cxa_exception* fiber_unwind = findFiberUnwind(globals)) {
+        // Nothing catches the exception, which would leave a handler for the
+        //    unwinding of the fiber. The end of its own handler destroys it.
+        exception_header->handlerCount = -exception_header->handlerCount;
+        globals->uncaughtExceptions -= 1;
+        resumeFiberUnwind(fiber_unwind);
+    }
 
     //  If we get here, some kind of unwinding error has occurred.
     //  There is some weird code generation bug happening with
@@ -768,13 +836,22 @@ __cxa_rethrow_primary_exception(void* thrown_object)
         dep_exception_header->unexpectedHandler = std::get_unexpected();
         dep_exception_header->terminateHandler = std::get_terminate();
         setDependentExceptionClass(&dep_exception_header->unwindHeader);
-        __cxa_get_globals()->uncaughtExceptions += 1;
+        __cxa_eh_globals* globals = __cxa_get_globals();
+        globals->uncaughtExceptions += 1;
         dep_exception_header->unwindHeader.exception_cleanup = dependent_exception_cleanup;
 #ifdef __USING_SJLJ_EXCEPTIONS__
         _Unwind_SjLj_RaiseException(&dep_exception_header->unwindHeader);
 #else
         _Unwind_RaiseException(&dep_exception_header->unwindHeader);
 #endif
+        if (__cxa_exception* fiber_unwind = findFiberUnwind(globals)) {
+            // Nothing catches the exception, which would leave a handler for the
+            //    unwinding of the fiber.
+            globals->uncaughtExceptions -= 1;
+            dependent_exception_cleanup(_URC_FOREIGN_EXCEPTION_CAUGHT,
+                                        &dep_exception_header->unwindHeader);
+            resumeFiberUnwind(fiber_unwind);
+        }
         // Some sort of unwinding error.  Note that terminate is a handler.
         __cxa_begin_catch(&dep_exception_header->unwindHeader);
     }
