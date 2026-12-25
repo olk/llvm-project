@@ -50,6 +50,9 @@ public:
   friend void swap(fiber_context& lhs, fiber_context& rhs) noexcept;
 };
 
+// Extension: ends the fiber and destroys the objects on its stack
+void unwind(fiber_context&& fiber);
+
 } // namespace std::experimental
 
 */
@@ -108,6 +111,12 @@ inline namespace __fiber_context_v1 {
 
 class fiber_context;
 
+#    if _LIBCPP_HAS_EXCEPTIONS
+// Ends the fiber that the argument represents, which can be suspended or not have started, and destroys the objects on
+// its stack. This is an extension.
+_LIBCPP_HIDE_FROM_ABI void unwind(fiber_context&& __fiber);
+#    endif
+
 // What the C++ ABI library stores for each thread: the exceptions that the running fiber has caught, and the number of
 // those that it has thrown and not caught yet. This is the beginning of __cxa_eh_globals in the Itanium C++ ABI. The
 // C++ ABI library uses that type, and link-time optimization can see the accesses through both.
@@ -150,6 +159,11 @@ struct __fiber_state_with_action : __fiber_state {
   _LIBCPP_HIDE_FROM_ABI void* __tagged_address() noexcept { return reinterpret_cast<char*>(this) + 1; }
 };
 
+#    if _LIBCPP_HAS_EXCEPTIONS
+// The action of a fiber that waits in unwind(). This unwinds the stack of the next fiber and resumes the previous one.
+[[noreturn]] _LIBCPP_EXPORTED_FROM_ABI __fiber_state* __unwind_running_fiber(__fiber_state_with_action* __previous);
+#    endif
+
 // The state of a fiber that waits in resume_with.
 template <class _Fn>
 struct __fiber_state_with_function : __fiber_state_with_action {
@@ -190,8 +204,9 @@ struct __fiber_stack_deleter {
   }
 };
 
-// The stack that a fiber needs in addition to its __fiber_record.
-inline constexpr size_t __min_fiber_stack_size = 8 * 1024;
+// The stack that a fiber needs in addition to its __fiber_record. The unwinder uses up to 6 KiB on x86-64 and 3 KiB on
+// i386 for an exception. If the CPU has AVX-512, the dynamic linker can add 2 KiB on x86-64.
+inline constexpr size_t __min_fiber_stack_size = (sizeof(void*) == 8 ? 12 : 8) * 1024;
 
 template <class _Fp>
 concept __fiber_function =
@@ -271,6 +286,20 @@ public:
 
   _LIBCPP_HIDE_FROM_ABI friend void swap(fiber_context& __lhs, fiber_context& __rhs) noexcept { __lhs.swap(__rhs); }
 
+#    if _LIBCPP_HAS_EXCEPTIONS
+  _LIBCPP_HIDE_FROM_ABI friend void unwind(fiber_context&& __fiber) {
+    if (__fiber.__state_ != nullptr && __fiber.__state_->__owner_ == nullptr) {
+      // The fiber has not started, so that its state is a __fiber_record.
+      auto* const __record = static_cast<__fiber_state_with_action*>(std::exchange(__fiber.__state_, nullptr));
+      __record->__action_(__record);
+      return;
+    }
+    __fiber_state_with_action __self;
+    __self.__action_ = &__unwind_running_fiber;
+    __fiber.__switch_from(__self, __self.__tagged_address());
+  }
+#    endif
+
 private:
   __fiber_state* __state_ = nullptr;
 
@@ -281,6 +310,8 @@ private:
     __storage -= reinterpret_cast<uintptr_t>(__storage) % alignof(_Record);
     _Record* const __record = ::new (static_cast<void*>(__storage))
         _Record(__stack, std::forward<_Fp>(__entry), std::forward<_Dp>(__deleter));
+    // In case that the fiber is unwound
+    __record->__action_ = &__discard<_Record>;
     // The stack of the fiber begins below the record.
     __builtin_fiber_init(__record->__registers_, __storage, reinterpret_cast<void (*)(void*, void*)>(&__run<_Record>));
     return __record;
@@ -349,6 +380,13 @@ private:
     std::destroy_at(std::addressof(__record->__entry_));
     __record->__action_ = &__release_stack<_Record>;
     __builtin_fiber_jump(std::exchange(__next.__state_, nullptr)->__registers_, __record->__tagged_address());
+  }
+
+  // The action of a fiber that has not started or that has been unwound
+  template <class _Record>
+  _LIBCPP_HIDE_FROM_ABI static __fiber_state* __discard(__fiber_state_with_action* __previous) noexcept {
+    std::destroy_at(std::addressof(static_cast<_Record*>(__previous)->__entry_));
+    return __release_stack<_Record>(__previous);
   }
 
   // The action of a fiber that has ended. This releases its stack.

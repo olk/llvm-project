@@ -93,7 +93,8 @@ Improvements and New Features
 
 - Added ``<experimental/fiber_context>`` with ``std::experimental::fiber_context`` from P0876R24, which runs code on
   several stacks in one thread. It is guarded by ``-fexperimental-library`` and needs C++20 and a compiler with
-  ``__builtin_fiber_switch``. Clang provides it for x86-64 and i386 on systems that use ELF. See
+  ``__builtin_fiber_switch``. Clang provides it for x86-64 and i386 on systems that use ELF. As an extension,
+  ``std::experimental::unwind`` ends a suspended fiber and destroys the objects on its stack. See
   :doc:`/DesignDocs/FiberContext`.
 
 Deprecations and Removals
