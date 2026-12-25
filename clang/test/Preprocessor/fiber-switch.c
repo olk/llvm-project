@@ -1,0 +1,24 @@
+// RUN: %clang_cc1 -E -triple x86_64-linux-gnu %s | FileCheck %s --check-prefixes=YES,NOSIZE
+// RUN: %clang_cc1 -E -triple i386-linux-gnu %s | FileCheck %s --check-prefixes=YES,NOSIZE
+// RUN: %clang_cc1 -E -triple x86_64-linux-gnu -x c++ %s | FileCheck %s --check-prefixes=YES,SIZE64
+// RUN: %clang_cc1 -E -triple i386-linux-gnu -x c++ %s | FileCheck %s --check-prefixes=YES,SIZE32
+// RUN: %clang_cc1 -E -triple x86_64-linux-gnu -x c++ -ffiber-stack-size=20000 %s | FileCheck %s --check-prefixes=YES,SIZE
+// RUN: %clang_cc1 -E -triple x86_64-linux-gnu -x c++ -fsanitize=safe-stack %s | FileCheck %s --check-prefixes=NO,NOSIZE
+// RUN: %clang_cc1 -E -triple x86_64-linux-gnux32 -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
+// RUN: %clang_cc1 -E -triple x86_64-pc-windows-msvc -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
+// RUN: %clang_cc1 -E -triple x86_64-apple-darwin -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
+// RUN: %clang_cc1 -E -triple aarch64-linux-gnu -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
+
+// YES: builtins: 1 1 1
+// NO: builtins: 0 0 0
+builtins: __has_builtin(__builtin_fiber_init) __has_builtin(__builtin_fiber_switch) __has_builtin(__builtin_fiber_jump)
+
+// YES: switch: 1
+// NO: switch: __GCC_HAVE_FIBER_SWITCH
+switch: __GCC_HAVE_FIBER_SWITCH
+
+// NOSIZE: size: __GCC_FIBER_STACK_SIZE
+// SIZE: size: 20000
+// SIZE32: size: 65536
+// SIZE64: size: 131072
+size: __GCC_FIBER_STACK_SIZE

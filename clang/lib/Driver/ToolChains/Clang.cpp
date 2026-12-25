@@ -7084,6 +7084,17 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   Args.AddLastArg(CmdArgs, options::OPT_fconstexpr_depth_EQ);
   Args.AddLastArg(CmdArgs, options::OPT_fconstexpr_steps_EQ);
 
+  if (const Arg *A = Args.getLastArg(options::OPT_ffiber_stack_size_EQ)) {
+    // The limits are those of GCC.
+    unsigned Size;
+    if (StringRef(A->getValue()).getAsInteger(0, Size) || Size < 16 * 1024 ||
+        Size > 1024 * 1024 * 1024)
+      D.Diag(diag::err_drv_invalid_int_value)
+          << A->getAsString(Args) << A->getValue();
+    else
+      A->render(Args, CmdArgs);
+  }
+
   Args.AddLastArg(CmdArgs, options::OPT_fexperimental_library);
 
   if (CLANG_USE_EXPERIMENTAL_CONST_INTERP) {

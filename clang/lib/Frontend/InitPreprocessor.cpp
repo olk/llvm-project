@@ -1570,6 +1570,19 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
   if (CGOpts.Dwarf2CFIAsm)
     Builder.defineMacro("__GCC_HAVE_DWARF2_CFI_ASM");
 
+  if (TI.hasFiberSwitch() && !LangOpts.Sanitize.has(SanitizerKind::SafeStack)) {
+    Builder.defineMacro("__GCC_HAVE_FIBER_SWITCH");
+    // The C++ library allocates the stack where the fiber is created, so that
+    // translation units with different sizes can be linked.
+    if (LangOpts.CPlusPlus) {
+      unsigned Size = LangOpts.FiberStackSize;
+      if (!Size)
+        Size =
+            TI.getPointerWidth(LangAS::Default) == 64 ? 128 * 1024 : 64 * 1024;
+      Builder.defineMacro("__GCC_FIBER_STACK_SIZE", Twine(Size));
+    }
+  }
+
   // Get other target #defines.
   TI.getTargetDefines(LangOpts, Builder);
 }

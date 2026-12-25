@@ -2998,6 +2998,21 @@ such as kernels and boot loaders, that performs pointer arithmetic over
 externally defined memory layouts rather than ordinary C or C++ objects.
 :::
 
+:::{option} -ffiber-stack-size=<bytes>
+
+Set the size of the stack that the C++ library allocates for each
+`std::experimental::fiber_context` that is constructed without a stack. The size
+has to be between 16384 bytes (16 KiB) and 1073741824 bytes (1 GiB), and the
+library rounds it up to a multiple of the page size. The default is 128 KiB for
+64-bit targets and 64 KiB for 32-bit targets.
+
+The size applies to the fibers that are created in the translation unit, so that
+translation units with different sizes can be linked. If the header comes from a
+module, the size with which the module was built applies. The macro
+`__GCC_FIBER_STACK_SIZE` contains the size. See {ref}`the builtins for fibers
+<fiber-builtins>` for the targets that support them.
+:::
+
 :::{option} -ftrivial-auto-var-init=[uninitialized, zero, pattern]
 
 Initialize automatic variables that would otherwise be left uninitialized.

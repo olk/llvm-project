@@ -2322,6 +2322,10 @@ def fconstexpr_steps_EQ : Joined<["-"], "fconstexpr-steps=">, Group<f_Group>,
   Visibility<[ClangOption, CC1Option]>,
   HelpText<"Set the maximum number of steps in constexpr function evaluation (0 = no limit)">,
   MarshallingInfoInt<LangOpts<"ConstexprStepLimit">, "1048576">;
+def ffiber_stack_size_EQ : Joined<["-"], "ffiber-stack-size=">, Group<f_Group>,
+  Visibility<[ClangOption, CC1Option]>, MetaVarName<"<bytes>">,
+  HelpText<"Set the size of the stack that the C++ library allocates for a fiber (16384 to 1073741824)">,
+  MarshallingInfoInt<LangOpts<"FiberStackSize">>;
 defm experimental_new_constant_interpreter : BoolFOption<"experimental-new-constant-interpreter",
   LangOpts<"EnableNewConstInterp">, Default<"CLANG_USE_EXPERIMENTAL_CONST_INTERP">,
   PosFlag<SetTrue, [], [ClangOption, CC1Option]>,

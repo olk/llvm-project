@@ -563,6 +563,9 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
   plugin named `<plugin>`, as `opt -plugin-arg=<plugin>,<arg>` does. It reaches
   plugins loaded with `-fpass-plugin=` and statically linked ones such as Polly.
 
+- Added `-ffiber-stack-size=<bytes>`, which sets the size of the stack that the
+  C++ library allocates for a `std::experimental::fiber_context`.
+
 ### Deprecated Compiler Flags
 
 ### Modified Compiler Flags
