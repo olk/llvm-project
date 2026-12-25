@@ -306,6 +306,7 @@ endif()
 
 # Build the experimental static library
 set(LIBCXX_EXPERIMENTAL_SOURCES
+  experimental/fiber_context.cpp
   experimental/keep.cpp
   experimental/log_hardening_failure.cpp
   pstl/statpart.cpp

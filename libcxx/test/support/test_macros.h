@@ -475,6 +475,10 @@ inline Tp const& DoNotOptimize(Tp const& value) {
 #  endif
 #endif
 
+#if defined(_LIBCPP_VERSION) && !_LIBCPP_HAS_FIBER_CONTEXT
+#  define TEST_HAS_NO_FIBER_CONTEXT
+#endif
+
 #if defined(_LIBCPP_VERSION) && defined(_LIBCPP_HAS_FILESYSTEM) && !_LIBCPP_HAS_FILESYSTEM
 #  define TEST_HAS_NO_FILESYSTEM
 #elif defined(_LIBCPP_VERSION) && defined(_LIBCPP_HAS_NO_FILESYSTEM) /* old libc++ version */

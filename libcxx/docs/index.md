@@ -203,6 +203,7 @@ DesignDocs/CapturingConfigInfo
 DesignDocs/ExperimentalFeatures
 DesignDocs/ExtendedCXX03Support
 DesignDocs/FeatureTestMacros
+DesignDocs/FiberContext
 DesignDocs/FileTimeType
 DesignDocs/HeaderRemovalPolicy
 DesignDocs/NoexceptPolicy

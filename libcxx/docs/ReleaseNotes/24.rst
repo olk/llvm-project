@@ -91,6 +91,11 @@ Improvements and New Features
 - Reduction algorithms (``std::reduce`` and ``std::transform_reduce``) are now up to ~4X faster when reducing
   floating-point numbers.
 
+- Added ``<experimental/fiber_context>`` with ``std::experimental::fiber_context`` from P0876R24, which runs code on
+  several stacks in one thread. It is guarded by ``-fexperimental-library`` and needs C++20 and a compiler with
+  ``__builtin_fiber_switch``. Clang provides it for x86-64 and i386 on systems that use ELF. See
+  :doc:`/DesignDocs/FiberContext`.
+
 Deprecations and Removals
 -------------------------
 

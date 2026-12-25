@@ -249,6 +249,12 @@ exception typeinfo
 exception version
 execution version
 expected version
+experimental/fiber_context cstdint
+experimental/fiber_context initializer_list
+experimental/fiber_context limits
+experimental/fiber_context span
+experimental/fiber_context stdexcept
+experimental/fiber_context version
 experimental/iterator bitset
 experimental/iterator cctype
 experimental/iterator cerrno

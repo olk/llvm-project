@@ -1,0 +1,98 @@
+//===----------------------------------------------------------------------===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+
+// UNSUPPORTED: c++03, c++11, c++14, c++17
+// UNSUPPORTED: no-fiber-context
+
+// UNSUPPORTED: no-exceptions
+
+// <experimental/fiber_context>
+
+// The stack of a fiber ends with a function of the library. The unwinder does not continue on another stack.
+
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <experimental/fiber_context>
+#include <span>
+#include <unwind.h>
+#include <utility>
+
+using std::experimental::fiber_context;
+
+alignas(16) std::byte memory[256 * 1024];
+
+struct Backtrace {
+  int num_frames = 0;
+  std::uintptr_t lowest, highest;
+
+  bool on_stack() const {
+    const std::uintptr_t begin = reinterpret_cast<std::uintptr_t>(memory);
+    return lowest >= begin && highest <= begin + sizeof(memory);
+  }
+};
+
+_Unwind_Reason_Code add_frame(_Unwind_Context* context, void* arg) {
+  Backtrace& backtrace         = *static_cast<Backtrace*>(arg);
+  const std::uintptr_t address = _Unwind_GetCFA(context);
+  if (backtrace.num_frames++ == 0)
+    backtrace.lowest = address;
+  backtrace.highest = address;
+  return backtrace.num_frames < 1000 ? _URC_NO_REASON : _URC_NORMAL_STOP;
+}
+
+// Prevents that the function before it is called at the end of its caller, without a frame for the caller.
+#define NO_TAIL_CALL() asm volatile("" : : : "memory")
+
+[[gnu::noinline]] void get_backtrace(int depth, Backtrace& backtrace) {
+  if (depth != 0) {
+    get_backtrace(depth - 1, backtrace);
+  } else {
+    backtrace = Backtrace();
+    _Unwind_Backtrace(add_frame, &backtrace);
+  }
+  NO_TAIL_CALL();
+}
+
+[[gnu::noinline]] fiber_context resume(fiber_context f, int depth) {
+  if (depth == 0)
+    return std::move(f).resume();
+  fiber_context result = resume(std::move(f), depth - 1);
+  NO_TAIL_CALL();
+  return result;
+}
+
+int main(int, char**) {
+  Backtrace backtrace;
+  auto test = [&backtrace] {
+    get_backtrace(0, backtrace);
+    const int num_frames = backtrace.num_frames;
+    assert(num_frames < 20 && backtrace.on_stack());
+    get_backtrace(10, backtrace);
+    assert(backtrace.num_frames == num_frames + 10 && backtrace.on_stack());
+    return num_frames;
+  };
+  fiber_context f(
+      [&](fiber_context&& caller) {
+        const int num_frames = test();
+        caller               = std::move(caller).resume();
+        // The function that has resumed this fiber does not matter.
+        assert(test() == num_frames);
+        return std::move(caller);
+      },
+      std::span<std::byte>(memory),
+      [](std::span<std::byte>) {});
+  f = resume(std::move(f), 0);
+  f = resume(std::move(f), 20);
+  assert(f.empty());
+
+  get_backtrace(0, backtrace);
+  assert(backtrace.num_frames < 1000 && !backtrace.on_stack());
+
+  return 0;
+}

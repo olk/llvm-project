@@ -2371,6 +2371,10 @@ module std {
 
   // Experimental C++ Standard Library interfaces
   module experimental {
+    module fiber_context {
+      header "experimental/fiber_context"
+      export *
+    }
     module iterator           { header "experimental/iterator" }
     module memory             { header "experimental/memory" }
     module propagate_const    { header "experimental/propagate_const" }
