@@ -321,6 +321,13 @@ public:
 
   bool isLFI() const { return TargetTriple.isLFI(); }
 
+  /// Returns true if llvm.fiber.switch and llvm.fiber.jump can be lowered.
+  /// Systems with other object formats keep the bounds of the stack of a
+  /// thread, which a switch would have to change.
+  bool hasFiberSwitch() const {
+    return isTargetELF() && !isTarget64BitILP32() && !isLFI();
+  }
+
   bool isTargetWindowsMSVC() const {
     return TargetTriple.isWindowsMSVCEnvironment();
   }

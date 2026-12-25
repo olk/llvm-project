@@ -1140,6 +1140,10 @@ def CC_X86 : CallingConv<[
 
 def CSR_NoRegs : CalleeSavedRegs<(add)>;
 
+// When a fiber is resumed, only the frame pointer has the value from before the
+// switch. EBP is a part of RBP.
+def CSR_FiberSwitch : CalleeSavedRegs<(add RBP)>;
+
 def CSR_IPRA_32 : CalleeSavedRegs<(add EBP, ESI)>;
 def CSR_IPRA_64 : CalleeSavedRegs<(add RBP, RBX)>;
 

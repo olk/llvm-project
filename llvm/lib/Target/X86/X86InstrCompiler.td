@@ -315,6 +315,26 @@ def MORESTACK_RET_VARARGS
 }
 
 //===----------------------------------------------------------------------===//
+// Pseudo instructions used by fibers.
+//
+
+// X86AsmPrinter emits the instructions of a switch and the label at which the
+// fiber continues, so that no pass can put anything between them, and so that
+// each copy of the instruction gets a label of its own. To all passes, a switch
+// is a call that preserves no register but the frame pointer.
+//
+// The address of the state of the other fiber and the value for it are in the
+// registers of the first two arguments of a function (fastcall in 32-bit mode).
+// $shstk tells to change the shadow stack, and $endbr to continue at an ENDBR.
+let isPseudo = 1, isCall = 1, hasSideEffects = 1, mayLoad = 1, mayStore = 1,
+    Uses = [RSP, SSP], SchedRW = [WriteJumpLd] in {
+def FIBER_SWITCH
+    : I<0, Pseudo, (outs),
+        (ins i1imm:$shstk, i1imm:$endbr, i64mem:$from, GR32:$picbase), "", []>;
+def FIBER_JUMP : I<0, Pseudo, (outs), (ins i1imm:$shstk), "", []>;
+}
+
+//===----------------------------------------------------------------------===//
 // Alias Instructions
 //===----------------------------------------------------------------------===//
 

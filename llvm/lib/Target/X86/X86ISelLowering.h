@@ -46,6 +46,11 @@ namespace llvm {
     bool isOffsetSuitableForCodeModel(int64_t Offset, CodeModel::Model M,
                                       bool hasSymbolicDisplacement);
 
+    /// Returns the name of the thunk for an indirect branch to the address in
+    /// \p Reg.
+    const char *getIndirectThunkSymbol(const X86Subtarget &Subtarget,
+                                       Register Reg);
+
     /// Determines whether the callee is required to pop its
     /// own arguments. Callee pop is necessary to support tail calls.
     bool isCalleePop(CallingConv::ID CallingConv,

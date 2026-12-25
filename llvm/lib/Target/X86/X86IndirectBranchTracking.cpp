@@ -151,6 +151,12 @@ static bool runIndirectBranchTracking(MachineFunction &MF) {
       // __morestack enters the function behind this RET with an indirect call.
       if (I->getOpcode() == X86::MORESTACK_RET)
         Changed |= addENDBR(MBB, std::next(I));
+      // This instruction includes the address at which the fiber continues.
+      if (I->getOpcode() == X86::FIBER_SWITCH) {
+        I->getOperand(1).setImm(1);
+        ++NumEndBranchAdded;
+        Changed = true;
+      }
       // This instruction includes the code behind the RET.
       if (I->getOpcode() == X86::MORESTACK_RET_VARARGS) {
         I->getOperand(1).setImm(1);

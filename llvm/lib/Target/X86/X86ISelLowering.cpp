@@ -28716,6 +28716,105 @@ bool X86::isExtendedSwiftAsyncFrameSupported(const X86Subtarget &Subtarget,
   return !MF.usesWindowsUnwindInfo();
 }
 
+/// Lowers llvm.fiber.switch and llvm.fiber.jump. The fiber that is resumed
+/// expects the address of its state and the value in the registers of the first
+/// two arguments of a function (fastcall in 32-bit mode), so that a switch can
+/// also enter the first function of a fiber.
+static SDValue LowerFiberSwitch(SDValue Op, const X86Subtarget &Subtarget,
+                                SelectionDAG &DAG) {
+  SDLoc DL(Op);
+  MachineFunction &MF = DAG.getMachineFunction();
+  const X86RegisterInfo *TRI = Subtarget.getRegisterInfo();
+  const bool Is64Bit = Subtarget.is64Bit();
+  const bool IsJump = Op.getConstantOperandVal(1) == Intrinsic::fiber_jump;
+  SDValue Chain = Op.getOperand(0);
+
+  const char *Unsupported = nullptr;
+  if (!Subtarget.hasFiberSwitch())
+    Unsupported = "switch between fibers on this target";
+  // A fiber that resumes this one neither passes a predicate state in the stack
+  // pointer nor leaves a return address on the stack.
+  else if (Subtarget.getCLOpts().speculative_load_hardening ||
+           MF.getFunction().hasFnAttribute(Attribute::SpeculativeLoadHardening))
+    Unsupported = "switch between fibers with speculative load hardening";
+  if (Unsupported) {
+    DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
+        MF.getFunction(), Unsupported, DL.getDebugLoc()));
+    if (IsJump)
+      return Chain;
+    return DAG.getMergeValues({DAG.getUNDEF(Op.getValueType()), Chain}, DL);
+  }
+
+  const MVT PtrVT = Is64Bit ? MVT::i64 : MVT::i32;
+  const MCRegister StateReg = Is64Bit ? X86::RDI : X86::ECX;
+  const MCRegister ValueReg = Is64Bit ? X86::RSI : X86::EDX;
+  const unsigned FirstArg = IsJump ? 2 : 3;
+  Chain =
+      DAG.getCopyToReg(Chain, DL, StateReg, Op.getOperand(FirstArg), SDValue());
+  Chain = DAG.getCopyToReg(Chain, DL, ValueReg, Op.getOperand(FirstArg + 1),
+                           Chain.getValue(1));
+  SDValue Glue = Chain.getValue(1);
+
+  // Linux provides shadow stacks for 64-bit programs only.
+  const bool HasShadowStack =
+      Is64Bit &&
+      MF.getFunction().getParent()->getModuleFlag("cf-protection-return");
+  SmallVector<SDValue, 13> Ops;
+  Ops.push_back(DAG.getTargetConstant(HasShadowStack, DL, MVT::i8));
+
+  if (IsJump) {
+    // This function does not continue, so that nothing has to be saved. The
+    // mask of an ordinary call tells the passes that they have to clear the
+    // upper halves of the vector registers and the x87 stack.
+    Ops.append(
+        {DAG.getRegister(StateReg, PtrVT), DAG.getRegister(ValueReg, PtrVT),
+         DAG.getRegisterMask(TRI->getCallPreservedMask(MF, CallingConv::C)),
+         Chain, Glue});
+    return SDValue(DAG.getMachineNode(X86::FIBER_JUMP, DL,
+                                      DAG.getVTList(MVT::Other, MVT::Glue),
+                                      Ops),
+                   0);
+  }
+
+  // The fiber can be resumed through a thunk, which writes below the stack
+  // pointer. This function must not use the red zone.
+  MF.getFrameInfo().setAdjustsStack(true);
+  MF.getInfo<X86MachineFunctionInfo>()->setBPClobberedByCall(true);
+
+  // X86IndirectBranchTracking changes this operand.
+  Ops.push_back(DAG.getTargetConstant(0, DL, MVT::i8));
+
+  // The address of the state of this fiber, often a local variable.
+  SDValue From = Op.getOperand(2);
+  int64_t Offset = 0;
+  if (DAG.isBaseWithConstantOffset(From)) {
+    const int64_t Value = From.getConstantOperandAPInt(1).getSExtValue();
+    if (isInt<16>(Value)) {
+      Offset = Value;
+      From = From.getOperand(0);
+    }
+  }
+  if (auto *FI = dyn_cast<FrameIndexSDNode>(From))
+    From = DAG.getTargetFrameIndex(FI->getIndex(), PtrVT);
+  Ops.append({From, DAG.getTargetConstant(1, DL, MVT::i8),
+              DAG.getRegister(0, PtrVT),
+              DAG.getSignedTargetConstant(Offset, DL, MVT::i32),
+              DAG.getRegister(0, MVT::i16)});
+
+  // The address at which this fiber continues is relative to the PIC base.
+  Ops.push_back(!Is64Bit && DAG.getTarget().isPositionIndependent()
+                    ? DAG.getNode(X86ISD::GlobalBaseReg, SDLoc(), MVT::i32)
+                    : DAG.getRegister(0, MVT::i32));
+
+  Ops.append(
+      {DAG.getRegister(StateReg, PtrVT), DAG.getRegister(ValueReg, PtrVT),
+       DAG.getRegisterMask(TRI->getFiberSwitchPreservedMask()), Chain, Glue});
+  SDNode *Switch = DAG.getMachineNode(
+      X86::FIBER_SWITCH, DL, DAG.getVTList(MVT::Other, MVT::Glue), Ops);
+  return DAG.getCopyFromReg(SDValue(Switch, 0), DL, ValueReg, PtrVT,
+                            SDValue(Switch, 1));
+}
+
 static SDValue LowerINTRINSIC_W_CHAIN(SDValue Op, const X86Subtarget &Subtarget,
                                       SelectionDAG &DAG) {
   unsigned IntNo = Op.getConstantOperandVal(1);
@@ -28754,6 +28853,10 @@ static SDValue LowerINTRINSIC_W_CHAIN(SDValue Op, const X86Subtarget &Subtarget,
                            Op->getOperand(0));
       }
     }
+
+    case Intrinsic::fiber_switch:
+    case Intrinsic::fiber_jump:
+      return LowerFiberSwitch(Op, Subtarget, DAG);
 
     case llvm::Intrinsic::x86_seh_ehregnode:
       return MarkEHRegistrationNode(Op, DAG);
@@ -38629,8 +38732,8 @@ static unsigned getOpcodeForIndirectThunk(unsigned RPOpc) {
   llvm_unreachable("not indirect thunk opcode");
 }
 
-static const char *getIndirectThunkSymbol(const X86Subtarget &Subtarget,
-                                          Register Reg) {
+const char *X86::getIndirectThunkSymbol(const X86Subtarget &Subtarget,
+                                        Register Reg) {
   if (Subtarget.useRetpolineExternalThunk()) {
     // When using an external thunk for retpolines, we pick names that match the
     // names GCC happens to use as well. This helps simplify the implementation
@@ -38735,7 +38838,7 @@ X86TargetLowering::EmitLoweredIndirectThunk(MachineInstr &MI,
     report_fatal_error("calling convention incompatible with retpoline, no "
                        "available registers");
 
-  const char *Symbol = getIndirectThunkSymbol(Subtarget, AvailableReg);
+  const char *Symbol = X86::getIndirectThunkSymbol(Subtarget, AvailableReg);
 
   BuildMI(*BB, MI, MIMD, TII->get(TargetOpcode::COPY), AvailableReg)
       .addReg(CalleeVReg);

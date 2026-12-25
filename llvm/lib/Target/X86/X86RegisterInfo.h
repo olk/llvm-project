@@ -98,6 +98,9 @@ public:
                                        CallingConv::ID) const override;
   const uint32_t *getNoPreservedMask() const override;
 
+  // The registers that a switch to another fiber preserves.
+  const uint32_t *getFiberSwitchPreservedMask() const;
+
   // Calls involved in thread-local variable lookup save more registers than
   // normal calls, so they need a different mask to represent this.
   const uint32_t *getDarwinTLSCallPreservedMask() const;

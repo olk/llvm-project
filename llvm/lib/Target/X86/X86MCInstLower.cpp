@@ -990,6 +990,163 @@ void X86AsmPrinter::LowerASAN_CHECK_MEMACCESS(const MachineInstr &MI) {
               OutContext.getOrCreateSymbol(SymName), OutContext)));
 }
 
+void X86AsmPrinter::LowerFIBER_SWITCH(const MachineInstr &MI) {
+  // The words of the state of a fiber that does not run. The layout and the
+  // registers in which the fiber finds the address of its state and the value
+  // for it are an ABI: a fiber can switch to code of another compiler. Clang
+  // stores the same words for __builtin_fiber_init.
+  enum : int {
+    StateSP = 0,       // Stack pointer.
+    StateFP = 1,       // Frame pointer.
+    StatePC = 2,       // Address at which the fiber continues.
+    StateSSPToken = 5, // Address of the restore token on the shadow stack.
+  };
+
+  const bool Is64Bit = Subtarget->is64Bit();
+  const bool IsJump = MI.getOpcode() == X86::FIBER_JUMP;
+  const int WordSize = Is64Bit ? 8 : 4;
+  const MCRegister ToReg = Is64Bit ? X86::RDI : X86::ECX;
+  const MCRegister SPReg = Is64Bit ? X86::RSP : X86::ESP;
+  const MCRegister FPReg = Is64Bit ? X86::RBP : X86::EBP;
+
+  // The address of the state of this fiber.
+  MCRegister FromReg;
+  int64_t FromDisp = 0;
+  MCRegister PICBase;
+  if (!IsJump) {
+    FromReg = MI.getOperand(2 + X86::AddrBaseReg).getReg().asMCReg();
+    FromDisp = MI.getOperand(2 + X86::AddrDisp).getImm();
+    PICBase = MI.getOperand(2 + X86::AddrNumOperands).getReg().asMCReg();
+  }
+
+  // The switch clobbers all registers, so that any one that is not an operand
+  // is free.
+  static const MCPhysReg FreeRegs64[] = {X86::RAX, X86::RDX};
+  static const MCPhysReg FreeRegs32[] = {X86::EAX, X86::EBX, X86::EDI};
+  const MCRegister Scratch = *find_if(
+      Is64Bit ? ArrayRef(FreeRegs64) : ArrayRef(FreeRegs32),
+      [&](MCRegister Reg) { return Reg != FromReg && Reg != PICBase; });
+
+  auto AddMem = [](MCInstBuilder &Inst, MCRegister Base, int64_t Disp) {
+    Inst.addReg(Base).addImm(1).addReg(0).addImm(Disp).addReg(0);
+  };
+  auto EmitLoad = [&](MCRegister Reg, int Word) {
+    MCInstBuilder Inst(Is64Bit ? X86::MOV64rm : X86::MOV32rm);
+    Inst.addReg(Reg);
+    AddMem(Inst, ToReg, Word * WordSize);
+    EmitAndCountInstruction(Inst);
+  };
+  auto EmitStore = [&](int Word, MCRegister Reg) {
+    MCInstBuilder Inst(Is64Bit ? X86::MOV64mr : X86::MOV32mr);
+    AddMem(Inst, FromReg, FromDisp + Word * WordSize);
+    Inst.addReg(Reg);
+    EmitAndCountInstruction(Inst);
+  };
+
+  if (MI.getOperand(0).getImm()) {
+    // Change to the shadow stack of the other fiber if the program uses shadow
+    // stacks. RDSSP does not change the register otherwise.
+    const MCRegister Scratch32 = getX86SubSuperRegister(Scratch, 32);
+    MCSymbol *NoShadowStack = OutContext.createTempSymbol("fiber_no_shstk");
+    EmitAndCountInstruction(MCInstBuilder(X86::XOR32rr)
+                                .addReg(Scratch32)
+                                .addReg(Scratch32)
+                                .addReg(Scratch32));
+    EmitAndCountInstruction(
+        MCInstBuilder(X86::RDSSPQ).addReg(Scratch).addReg(Scratch));
+    EmitAndCountInstruction(
+        MCInstBuilder(X86::TEST64rr).addReg(Scratch).addReg(Scratch));
+    EmitAndCountInstruction(
+        MCInstBuilder(X86::JCC_1)
+            .addExpr(MCSymbolRefExpr::create(NoShadowStack, OutContext))
+            .addImm(X86::COND_E));
+    if (!IsJump) {
+      // This is where SAVEPREVSSP puts the token.
+      EmitAndCountInstruction(MCInstBuilder(X86::SUB64ri32)
+                                  .addReg(Scratch)
+                                  .addReg(Scratch)
+                                  .addImm(8));
+      EmitStore(StateSSPToken, Scratch);
+    }
+    EmitLoad(Scratch, StateSSPToken);
+    MCInstBuilder Restore(X86::RSTORSSP);
+    AddMem(Restore, Scratch, 0);
+    EmitAndCountInstruction(Restore);
+    if (IsJump) {
+      // Pop the token that refers to the shadow stack of this fiber.
+      EmitAndCountInstruction(
+          MCInstBuilder(X86::MOV32ri).addReg(Scratch32).addImm(1));
+      EmitAndCountInstruction(MCInstBuilder(X86::INCSSPQ).addReg(Scratch));
+    } else {
+      EmitAndCountInstruction(MCInstBuilder(X86::SAVEPREVSSP));
+    }
+    OutStreamer->emitLabel(NoShadowStack);
+  }
+
+  MCSymbol *Resume = nullptr;
+  if (!IsJump) {
+    Resume = OutContext.createTempSymbol("fiber_resume");
+    EmitStore(StateSP, SPReg);
+    EmitStore(StateFP, FPReg);
+    if (!isPositionIndependent() &&
+        (!Is64Bit || TM.getCodeModel() == CodeModel::Small)) {
+      MCInstBuilder Inst(Is64Bit ? X86::MOV64mi32 : X86::MOV32mi);
+      AddMem(Inst, FromReg, FromDisp + StatePC * WordSize);
+      Inst.addExpr(MCSymbolRefExpr::create(Resume, OutContext));
+      EmitAndCountInstruction(Inst);
+    } else {
+      const MCExpr *Address =
+          Is64Bit ? MCSymbolRefExpr::create(Resume, OutContext)
+                  : MCSymbolRefExpr::create(Resume, X86::S_GOTOFF, OutContext);
+      EmitAndCountInstruction(
+          MCInstBuilder(Is64Bit ? X86::LEA64r : X86::LEA32r)
+              .addReg(Scratch)
+              .addReg(Is64Bit ? MCRegister(X86::RIP) : PICBase)
+              .addImm(1)
+              .addReg(0)
+              .addExpr(Address)
+              .addReg(0));
+      EmitStore(StatePC, Scratch);
+    }
+  }
+
+  // Resume the other fiber. The stack pointer comes last, because the unwind
+  // information describes the stack of this fiber.
+  if (Subtarget->useIndirectThunkCalls() ||
+      Subtarget->useIndirectThunkBranches()) {
+    const MCRegister Target = Is64Bit ? X86::R11 : X86::EAX;
+    EmitLoad(Target, StatePC);
+    EmitLoad(FPReg, StateFP);
+    EmitLoad(SPReg, StateSP);
+    if (IndCSPrefix)
+      EmitAndCountInstruction(MCInstBuilder(X86::CS_PREFIX));
+    EmitAndCountInstruction(
+        MCInstBuilder(X86::JMP_1)
+            .addExpr(MCSymbolRefExpr::create(
+                OutContext.getOrCreateSymbol(
+                    X86::getIndirectThunkSymbol(*Subtarget, Target)),
+                OutContext)));
+  } else {
+    EmitLoad(FPReg, StateFP);
+    EmitLoad(SPReg, StateSP);
+    MCInstBuilder Jump(Is64Bit ? X86::JMP64m : X86::JMP32m);
+    AddMem(Jump, ToReg, StatePC * WordSize);
+    EmitAndCountInstruction(Jump);
+    if (Subtarget->hardenSlsIJmp())
+      EmitAndCountInstruction(MCInstBuilder(X86::INT3));
+  }
+
+  if (IsJump)
+    return;
+
+  // The shadow of a stackmap cannot include the target of a branch.
+  SMShadowTracker.emitShadowPadding(*OutStreamer, getSubtargetInfo());
+  OutStreamer->emitLabel(Resume);
+  if (MI.getOperand(1).getImm())
+    EmitAndCountInstruction(
+        MCInstBuilder(Is64Bit ? X86::ENDBR64 : X86::ENDBR32));
+}
+
 void X86AsmPrinter::LowerPATCHABLE_OP(const MachineInstr &MI,
                                       X86MCInstLower &MCIL) {
   // PATCHABLE_OP minsize
@@ -2590,6 +2747,10 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
 
   case X86::ASAN_CHECK_MEMACCESS:
     return LowerASAN_CHECK_MEMACCESS(*MI);
+
+  case X86::FIBER_SWITCH:
+  case X86::FIBER_JUMP:
+    return LowerFIBER_SWITCH(*MI);
 
   case X86::SEH_PushReg:
   case X86::SEH_Push2Regs:

@@ -133,6 +133,9 @@ private:
   // Address sanitizer specific lowering for X86.
   void LowerASAN_CHECK_MEMACCESS(const MachineInstr &MI);
 
+  // Switches between fibers.
+  void LowerFIBER_SWITCH(const MachineInstr &MI);
+
   // Choose between emitting .seh_ directives and .cv_fpo_ directives.
   void EmitSEHInstruction(const MachineInstr *MI);
 
