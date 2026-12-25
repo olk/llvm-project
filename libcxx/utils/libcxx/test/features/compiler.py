@@ -6,7 +6,13 @@
 #
 # ===----------------------------------------------------------------------===##
 
-from libcxx.test.dsl import compilerMacros, Feature, AddCompileFlag, AddFeature
+from libcxx.test.dsl import (
+    compilerMacros,
+    sourceBuilds,
+    Feature,
+    AddCompileFlag,
+    AddFeature,
+)
 
 _isAnyClang = lambda cfg: "__clang__" in compilerMacros(cfg)
 _isAppleClang = lambda cfg: "__apple_build_version__" in compilerMacros(cfg)
@@ -77,6 +83,20 @@ features = [
     ),
     Feature(
         name=lambda cfg: "gcc-{__GNUC__}".format(**compilerMacros(cfg)), when=_isGCC
+    ),
+    # Segmented stacks need the runtime of libgcc.
+    Feature(
+        name="has-split-stack",
+        when=lambda cfg: sourceBuilds(
+            cfg,
+            """
+            #ifndef __SPLIT_STACK__
+            #  error -fsplit-stack is not supported
+            #endif
+            int main(int, char**) { return 0; }
+            """,
+            ["-fsplit-stack"],
+        ),
     ),
     Feature(
         name=lambda cfg: "gcc-{__GNUC__}.{__GNUC_MINOR__}".format(

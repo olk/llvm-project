@@ -63,6 +63,7 @@ void unwind(fiber_context&& fiber);
 #  include <__config>
 
 #  if _LIBCPP_STD_VER >= 20 && _LIBCPP_HAS_FIBER_CONTEXT
+#    include <__algorithm/max.h>
 #    include <__assert>
 #    include <__concepts/same_as.h>
 #    include <__cstddef/byte.h>
@@ -124,6 +125,13 @@ _LIBCPP_EXPORTED_FROM_ABI void* __tsan_create_fiber(unsigned);
 _LIBCPP_EXPORTED_FROM_ABI void __tsan_destroy_fiber(void*);
 _LIBCPP_EXPORTED_FROM_ABI void __tsan_switch_to_fiber(void*, unsigned);
 #    endif
+#    ifdef __SPLIT_STACK__
+// libgcc
+_LIBCPP_EXPORTED_FROM_ABI void __splitstack_getcontext(void**);
+_LIBCPP_EXPORTED_FROM_ABI void __splitstack_setcontext(void**);
+_LIBCPP_EXPORTED_FROM_ABI void* __splitstack_resetcontext(void**, std::size_t*);
+_LIBCPP_EXPORTED_FROM_ABI void __splitstack_releasecontext(void**);
+#    endif
 }
 
 _LIBCPP_BEGIN_NAMESPACE_EXPERIMENTAL
@@ -171,14 +179,17 @@ _LIBCPP_EXPORTED_FROM_ABI void __deallocate_fiber_shadow_stack(void* __shadow_st
 [[noreturn]] _LIBCPP_EXPORTED_FROM_ABI void __unwind_fiber_stack(void (*__at_end)(void*, void*), void* __arg);
 #    endif
 
-// The sanitizers need more data for each fiber. Code that is compiled without the same option cannot use the same
-// fiber_context.
+// The sanitizers and split stacks need more data for each fiber. Code that is compiled without the same option cannot
+// use the same fiber_context.
 #    if __has_feature(address_sanitizer)
 inline namespace __asan {
 #    elif __has_feature(memory_sanitizer)
 inline namespace __msan {
 #    elif __has_feature(thread_sanitizer)
 inline namespace __tsan {
+#    endif
+#    ifdef __SPLIT_STACK__
+inline namespace __split_stack {
 #    endif
 
 class fiber_context;
@@ -205,14 +216,29 @@ struct __fiber_state {
 #    elif __has_feature(thread_sanitizer)
   void* __tsan_fiber_;
 #    endif
+#    ifdef __SPLIT_STACK__
+  void* __split_stack_[10];
+#    endif
 };
 
-// The following functions tell the sanitizers about fibers. In other programs, they do nothing. They are inlined
-// because the calls of functions belong to one of the fibers, too.
+#    ifdef __SPLIT_STACK__
+// lld and gold change the check of the stack limit in a function that calls code without a check, such as libgcc. gold
+// cannot do that in all functions. This function has no check itself, so that nothing has to be changed in its callers.
+[[__gnu__::__no_split_stack__]] _LIBCPP_NOINLINE _LIBCPP_HIDE_FROM_ABI inline void
+__switch_split_stack(void** __from, void** __to) noexcept {
+  ::__splitstack_getcontext(__from);
+  ::__splitstack_setcontext(__to);
+}
+#    endif
 
-// __state is the state of a new fiber that uses __stack.
+// The following functions tell the sanitizers and libgcc about fibers. In other programs, they do nothing. They are
+// inlined because the calls of functions belong to one of the fibers, too.
+
+// __state is the state of a new fiber, whose stack begins below __stack_end.
 _LIBCPP_HIDE_FROM_ABI _LIBCPP_ALWAYS_INLINE inline void
-__after_creation([[__maybe_unused__]] __fiber_state& __state, [[__maybe_unused__]] span<byte> __stack) noexcept {
+__after_creation([[__maybe_unused__]] __fiber_state& __state,
+                 [[__maybe_unused__]] span<byte> __stack,
+                 [[__maybe_unused__]] byte* __stack_end) noexcept {
 #    if __has_feature(address_sanitizer) || __has_feature(memory_sanitizer)
   __state.__stack_bottom_ = __stack.data();
   __state.__stack_size_   = __stack.size();
@@ -221,6 +247,15 @@ __after_creation([[__maybe_unused__]] __fiber_state& __state, [[__maybe_unused__
   __state.__fake_stack_ = nullptr;
 #    elif __has_feature(thread_sanitizer)
   __state.__tsan_fiber_ = ::__tsan_create_fiber(0);
+#    endif
+#    ifdef __SPLIT_STACK__
+  // Elements 4 and 5 are the end and the size of a stack that libgcc has not allocated. It calculates the limit.
+  size_t __size = __stack_end - __stack.data();
+  for (void*& __element : __state.__split_stack_)
+    __element = nullptr;
+  __state.__split_stack_[4] = __stack_end;
+  __state.__split_stack_[5] = reinterpret_cast<void*>(__size);
+  ::__splitstack_resetcontext(__state.__split_stack_, &__size);
 #    endif
 }
 
@@ -242,6 +277,9 @@ __before_switch([[__maybe_unused__]] __fiber_state& __self,
   __self.__tsan_fiber_ = ::__tsan_get_current_fiber();
   ::__tsan_switch_to_fiber(__next.__tsan_fiber_, 0);
 #    endif
+#    ifdef __SPLIT_STACK__
+  experimental::__switch_split_stack(__self.__split_stack_, __next.__split_stack_);
+#    endif
 }
 
 // The running fiber, whose state was __self, has been started or resumed. __previous is the state of the previous one.
@@ -259,6 +297,9 @@ _LIBCPP_HIDE_FROM_ABI _LIBCPP_ALWAYS_INLINE inline void
 __before_release([[__maybe_unused__]] __fiber_state& __state) noexcept {
 #    if __has_feature(thread_sanitizer)
   ::__tsan_destroy_fiber(__state.__tsan_fiber_);
+#    endif
+#    ifdef __SPLIT_STACK__
+  ::__splitstack_releasecontext(__state.__split_stack_);
 #    endif
 }
 
@@ -315,6 +356,16 @@ struct __fiber_stack_deleter {
 // The stack that a fiber needs in addition to its __fiber_record. The unwinder uses up to 6 KiB on x86-64 and 3 KiB on
 // i386 for an exception. If the CPU has AVX-512, the dynamic linker can add 2 KiB on x86-64.
 inline constexpr size_t __min_fiber_stack_size = (sizeof(void*) == 8 ? 12 : 8) * 1024;
+
+// The size of the shadow stack for a stack of __size bytes. Each call needs at least as much of the stack as of the
+// shadow stack, but only a split stack can grow.
+_LIBCPP_HIDE_FROM_ABI constexpr size_t __fiber_shadow_stack_size(size_t __size) noexcept {
+#    ifdef __SPLIT_STACK__
+  return std::max<size_t>(__size, 8 * 1024 * 1024);
+#    else
+  return __size;
+#    endif
+}
 
 template <class _Fp>
 concept __fiber_function =
@@ -418,11 +469,12 @@ private:
     __storage -= reinterpret_cast<uintptr_t>(__storage) % alignof(_Record);
 
 #    if _LIBCPP_FIBER_HAS_SHADOW_STACK && defined(__CET__) && (__CET__ & 2)
-    void* __token              = nullptr;
-    void* const __shadow_stack = experimental::__allocate_fiber_shadow_stack(__stack.size(), __token);
-    auto __guard               = std::__make_exception_guard([&] {
+    const size_t __shadow_stack_size = experimental::__fiber_shadow_stack_size(__stack.size());
+    void* __token                    = nullptr;
+    void* const __shadow_stack       = experimental::__allocate_fiber_shadow_stack(__shadow_stack_size, __token);
+    auto __guard                     = std::__make_exception_guard([&] {
       if (__shadow_stack != nullptr)
-        experimental::__deallocate_fiber_shadow_stack(__shadow_stack, __stack.size());
+        experimental::__deallocate_fiber_shadow_stack(__shadow_stack, __shadow_stack_size);
     });
 #    endif
 
@@ -438,7 +490,7 @@ private:
     __record->__registers_[5] = __token;
     __record->__shadow_stack_ = __shadow_stack;
 #    endif
-    experimental::__after_creation(*__record, __stack);
+    experimental::__after_creation(*__record, __stack, __storage);
     return __record;
   }
 
@@ -556,7 +608,8 @@ private:
     experimental::__before_release(*__record);
 #    if _LIBCPP_FIBER_HAS_SHADOW_STACK
     if (__record->__shadow_stack_ != nullptr) [[__unlikely__]]
-      experimental::__deallocate_fiber_shadow_stack(__record->__shadow_stack_, __stack.size());
+      experimental::__deallocate_fiber_shadow_stack(
+          __record->__shadow_stack_, experimental::__fiber_shadow_stack_size(__stack.size()));
 #    endif
     auto __deleter = std::move(__record->__deleter_);
     std::destroy_at(__record);
@@ -565,6 +618,9 @@ private:
   }
 };
 
+#    ifdef __SPLIT_STACK__
+} // namespace __split_stack
+#    endif
 #    if __has_feature(address_sanitizer) || __has_feature(memory_sanitizer) || __has_feature(thread_sanitizer)
 } // namespace __asan, __msan or __tsan
 #    endif
