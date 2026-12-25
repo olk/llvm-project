@@ -126,6 +126,13 @@ object also identifies the thread, and the header keeps it in a variable with th
 Other standard libraries define `std::experimental::fiber_context`, too. The class is therefore in an inline namespace
 of its own.
 
+### Sanitizers
+
+AddressSanitizer, MemorySanitizer and ThreadSanitizer have functions that have to be called when another stack is
+used. The header calls them if the translation unit is compiled with one of the sanitizers. The state of a fiber then
+has more members, so that the class is in another inline namespace. A program that passes a `fiber_context` between
+functions with and without a sanitizer cannot be linked.
+
 ### Unwinder
 
 `unwind` calls `_Unwind_ForcedUnwind`. This has to be the unwinder that the C++ ABI library uses. A program that is

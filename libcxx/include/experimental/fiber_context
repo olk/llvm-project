@@ -104,18 +104,25 @@ _LIBCPP_PUSH_MACROS
 #      define _LIBCPP_FIBER_ENTRY
 #    endif
 
+extern "C" {
+#    if __has_feature(address_sanitizer)
+_LIBCPP_EXPORTED_FROM_ABI void __sanitizer_start_switch_fiber(void**, const void*, std::size_t);
+_LIBCPP_EXPORTED_FROM_ABI void __sanitizer_finish_switch_fiber(void*, const void**, std::size_t*);
+#    elif __has_feature(memory_sanitizer)
+_LIBCPP_EXPORTED_FROM_ABI void __msan_start_switch_fiber(const void*, std::size_t);
+_LIBCPP_EXPORTED_FROM_ABI void __msan_finish_switch_fiber(const void**, std::size_t*);
+#    elif __has_feature(thread_sanitizer)
+_LIBCPP_EXPORTED_FROM_ABI void* __tsan_get_current_fiber();
+_LIBCPP_EXPORTED_FROM_ABI void* __tsan_create_fiber(unsigned);
+_LIBCPP_EXPORTED_FROM_ABI void __tsan_destroy_fiber(void*);
+_LIBCPP_EXPORTED_FROM_ABI void __tsan_switch_to_fiber(void*, unsigned);
+#    endif
+}
+
 _LIBCPP_BEGIN_NAMESPACE_EXPERIMENTAL
 _LIBCPP_BEGIN_EXPLICIT_ABI_ANNOTATIONS
 // Other standard libraries define std::experimental::fiber_context, too.
 inline namespace __fiber_context_v1 {
-
-class fiber_context;
-
-#    if _LIBCPP_HAS_EXCEPTIONS
-// Ends the fiber that the argument represents, which can be suspended or not have started, and destroys the objects on
-// its stack. This is an extension.
-_LIBCPP_HIDE_FROM_ABI void unwind(fiber_context&& __fiber);
-#    endif
 
 // What the C++ ABI library stores for each thread: the exceptions that the running fiber has caught, and the number of
 // those that it has thrown and not caught yet. This is the beginning of __cxa_eh_globals in the Itanium C++ ABI. The
@@ -141,13 +148,105 @@ _LIBCPP_HIDE_FROM_ABI inline __fiber_exception_state* __this_thread_exception_st
   return __cached_fiber_exception_state;
 }
 
+// Allocates a stack of at least __size bytes. The memory below it cannot be accessed.
+_LIBCPP_EXPORTED_FROM_ABI span<byte> __allocate_fiber_stack(size_t __size);
+_LIBCPP_EXPORTED_FROM_ABI void __deallocate_fiber_stack(span<byte> __stack) noexcept;
+
+#    if _LIBCPP_HAS_EXCEPTIONS
+// Unwinds the stack of the running fiber. Then this calls __at_end with the address of the end of the stack and __arg.
+[[noreturn]] _LIBCPP_EXPORTED_FROM_ABI void __unwind_fiber_stack(void (*__at_end)(void*, void*), void* __arg);
+#    endif
+
+// The sanitizers need more data for each fiber. Code that is compiled without the same option cannot use the same
+// fiber_context.
+#    if __has_feature(address_sanitizer)
+inline namespace __asan {
+#    elif __has_feature(memory_sanitizer)
+inline namespace __msan {
+#    elif __has_feature(thread_sanitizer)
+inline namespace __tsan {
+#    endif
+
+class fiber_context;
+
+#    if _LIBCPP_HAS_EXCEPTIONS
+// Ends the fiber that the argument represents, which can be suspended or not have started, and destroys the objects on
+// its stack. This is an extension.
+_LIBCPP_HIDE_FROM_ABI void unwind(fiber_context&& __fiber);
+#    endif
+
 // A fiber that does not run. This is what a fiber_context refers to.
 struct __fiber_state {
   // Where the fiber continues, see __builtin_fiber_switch. This has to be the first member.
   void* __registers_[6];
   // Identifies the thread that owns the fiber. A fiber that has not run yet has no owner.
   __fiber_exception_state* __owner_;
+
+#    if __has_feature(address_sanitizer) || __has_feature(memory_sanitizer)
+  const void* __stack_bottom_;
+  size_t __stack_size_;
+#    endif
+#    if __has_feature(address_sanitizer)
+  void* __fake_stack_;
+#    elif __has_feature(thread_sanitizer)
+  void* __tsan_fiber_;
+#    endif
 };
+
+// The following functions tell the sanitizers about fibers. In other programs, they do nothing. They are inlined
+// because the calls of functions belong to one of the fibers, too.
+
+// __state is the state of a new fiber that uses __stack.
+_LIBCPP_HIDE_FROM_ABI _LIBCPP_ALWAYS_INLINE inline void
+__after_creation([[__maybe_unused__]] __fiber_state& __state, [[__maybe_unused__]] span<byte> __stack) noexcept {
+#    if __has_feature(address_sanitizer) || __has_feature(memory_sanitizer)
+  __state.__stack_bottom_ = __stack.data();
+  __state.__stack_size_   = __stack.size();
+#    endif
+#    if __has_feature(address_sanitizer)
+  __state.__fake_stack_ = nullptr;
+#    elif __has_feature(thread_sanitizer)
+  __state.__tsan_fiber_ = ::__tsan_create_fiber(0);
+#    endif
+}
+
+// The running fiber, whose state is __self, is about to resume __next. If it __ends, it does not continue.
+_LIBCPP_HIDE_FROM_ABI _LIBCPP_ALWAYS_INLINE inline void
+__before_switch([[__maybe_unused__]] __fiber_state& __self,
+                [[__maybe_unused__]] __fiber_state& __next,
+                [[__maybe_unused__]] bool __ends = false) noexcept {
+#    if __has_feature(address_sanitizer)
+  ::__sanitizer_start_switch_fiber(
+      __ends ? nullptr : &__self.__fake_stack_, __next.__stack_bottom_, __next.__stack_size_);
+#    elif __has_feature(memory_sanitizer)
+  // It does not see that __after_switch stores these values.
+  __self.__stack_bottom_ = nullptr;
+  __self.__stack_size_   = 0;
+  // A new fiber gets two arguments. It finds the information that they are initialized where this call has stored it.
+  ::__msan_start_switch_fiber(__next.__stack_bottom_, __next.__stack_size_);
+#    elif __has_feature(thread_sanitizer)
+  __self.__tsan_fiber_ = ::__tsan_get_current_fiber();
+  ::__tsan_switch_to_fiber(__next.__tsan_fiber_, 0);
+#    endif
+}
+
+// The running fiber, whose state was __self, has been started or resumed. __previous is the state of the previous one.
+_LIBCPP_HIDE_FROM_ABI _LIBCPP_ALWAYS_INLINE inline void
+__after_switch([[__maybe_unused__]] __fiber_state& __self, [[__maybe_unused__]] __fiber_state& __previous) noexcept {
+#    if __has_feature(address_sanitizer)
+  ::__sanitizer_finish_switch_fiber(__self.__fake_stack_, &__previous.__stack_bottom_, &__previous.__stack_size_);
+#    elif __has_feature(memory_sanitizer)
+  ::__msan_finish_switch_fiber(&__previous.__stack_bottom_, &__previous.__stack_size_);
+#    endif
+}
+
+// The fiber with this state has ended or will not be started.
+_LIBCPP_HIDE_FROM_ABI _LIBCPP_ALWAYS_INLINE inline void
+__before_release([[__maybe_unused__]] __fiber_state& __state) noexcept {
+#    if __has_feature(thread_sanitizer)
+  ::__tsan_destroy_fiber(__state.__tsan_fiber_);
+#    endif
+}
 
 // The state of a fiber that wants something to be done before the next fiber continues.
 struct __fiber_state_with_action : __fiber_state {
@@ -158,11 +257,6 @@ struct __fiber_state_with_action : __fiber_state {
   // action. The next fiber does not have to load anything to find that out.
   _LIBCPP_HIDE_FROM_ABI void* __tagged_address() noexcept { return reinterpret_cast<char*>(this) + 1; }
 };
-
-#    if _LIBCPP_HAS_EXCEPTIONS
-// The action of a fiber that waits in unwind(). This unwinds the stack of the next fiber and resumes the previous one.
-[[noreturn]] _LIBCPP_EXPORTED_FROM_ABI __fiber_state* __unwind_running_fiber(__fiber_state_with_action* __previous);
-#    endif
 
 // The state of a fiber that waits in resume_with.
 template <class _Fn>
@@ -193,10 +287,6 @@ struct __fiber_record : __fiber_state_with_action {
 
   _LIBCPP_HIDE_FROM_ABI ~__fiber_record() {}
 };
-
-// Allocates a stack of at least __size bytes. The memory below it cannot be accessed.
-_LIBCPP_EXPORTED_FROM_ABI span<byte> __allocate_fiber_stack(size_t __size);
-_LIBCPP_EXPORTED_FROM_ABI void __deallocate_fiber_stack(span<byte> __stack) noexcept;
 
 struct __fiber_stack_deleter {
   _LIBCPP_HIDE_FROM_ABI void operator()(span<byte> __stack) const noexcept {
@@ -308,12 +398,15 @@ private:
   _LIBCPP_HIDE_FROM_ABI static __fiber_state* __prepare(span<byte> __stack, _Fp&& __entry, _Dp&& __deleter) {
     byte* __storage = __stack.data() + __stack.size() - sizeof(_Record);
     __storage -= reinterpret_cast<uintptr_t>(__storage) % alignof(_Record);
+
     _Record* const __record = ::new (static_cast<void*>(__storage))
         _Record(__stack, std::forward<_Fp>(__entry), std::forward<_Dp>(__deleter));
     // In case that the fiber is unwound
     __record->__action_ = &__discard<_Record>;
     // The stack of the fiber begins below the record.
     __builtin_fiber_init(__record->__registers_, __storage, reinterpret_cast<void (*)(void*, void*)>(&__run<_Record>));
+
+    experimental::__after_creation(*__record, __stack);
     return __record;
   }
 
@@ -332,7 +425,8 @@ private:
     __self.__owner_                        = __state;
     if (__state->__caught_ != nullptr || __state->__thrown_ != 0) [[__unlikely__]]
       return __switch_with_exceptions(__self, __next, __value);
-    return __arrive(__builtin_fiber_switch(__self.__registers_, __next->__registers_, __value));
+    experimental::__before_switch(__self, *__next);
+    return __arrive(__self, __builtin_fiber_switch(__self.__registers_, __next->__registers_, __value));
   }
 
   // Each fiber has its own exceptions, but the C++ ABI library only knows threads.
@@ -340,18 +434,23 @@ private:
   __switch_with_exceptions(__fiber_state& __self, __fiber_state* __next, void* __value) {
     __self.__owner_                       = experimental::__this_thread_exception_state();
     const __fiber_exception_state __saved = std::exchange(*__self.__owner_, __fiber_exception_state());
-    void* const __previous                = __builtin_fiber_switch(__self.__registers_, __next->__registers_, __value);
-    *__self.__owner_                      = __saved;
-    return __arrive(__previous);
+    experimental::__before_switch(__self, *__next);
+    void* const __previous = __builtin_fiber_switch(__self.__registers_, __next->__registers_, __value);
+    *__self.__owner_       = __saved;
+    return __arrive(__self, __previous);
   }
 
-  // Runs in the fiber that has been resumed. __previous is the value that the previous fiber has passed.
-  _LIBCPP_HIDE_FROM_ABI static __fiber_state* __arrive(void* __previous) {
+  // Runs in the fiber that has been resumed, whose state was __self. __previous is the value that the previous fiber
+  // has passed.
+  _LIBCPP_HIDE_FROM_ABI _LIBCPP_ALWAYS_INLINE static __fiber_state* __arrive(__fiber_state& __self, void* __previous) {
     if (reinterpret_cast<uintptr_t>(__previous) % 2 != 0) [[__unlikely__]] {
       auto* const __state = reinterpret_cast<__fiber_state_with_action*>(static_cast<char*>(__previous) - 1);
+      experimental::__after_switch(__self, *__state);
       return __state->__action_(__state);
     }
-    return static_cast<__fiber_state*>(__previous);
+    auto* const __state = static_cast<__fiber_state*>(__previous);
+    experimental::__after_switch(__self, *__state);
+    return __state;
   }
 
   _LIBCPP_HIDE_FROM_ABI static fiber_context __represent(__fiber_state* __state) noexcept {
@@ -372,15 +471,43 @@ private:
   template <class _Record>
   [[__noreturn__]] _LIBCPP_HIDE_FROM_ABI _LIBCPP_FIBER_ENTRY static void __run(void* __self, void* __previous) {
     _Record* const __record = static_cast<_Record*>(static_cast<__fiber_state*>(__self));
-    fiber_context __next    = std::invoke(__record->__entry_, __represent(__arrive(__previous)));
+    fiber_context __next    = std::invoke(__record->__entry_, __represent(__arrive(*__record, __previous)));
     if (__next.empty()) [[__unlikely__]]
       std::terminate();
     _LIBCPP_ASSERT_ARGUMENT_WITHIN_DOMAIN(
         __next.can_resume(), "fiber_context: the entry function returned a fiber that belongs to another thread");
     std::destroy_at(std::addressof(__record->__entry_));
     __record->__action_ = &__release_stack<_Record>;
-    __builtin_fiber_jump(std::exchange(__next.__state_, nullptr)->__registers_, __record->__tagged_address());
+    __end(*__record, *std::exchange(__next.__state_, nullptr));
   }
+
+  // Ends the running fiber, whose state is __self, and resumes __next.
+  [[__noreturn__]] _LIBCPP_HIDE_FROM_ABI static void
+  __end(__fiber_state_with_action& __self, __fiber_state& __next) noexcept {
+    void* const __value = __self.__tagged_address();
+    experimental::__before_switch(__self, __next, /*__ends=*/true);
+    __builtin_fiber_jump(__next.__registers_, __value);
+  }
+
+#    if _LIBCPP_HAS_EXCEPTIONS
+  // The action of a fiber that waits in unwind()
+  [[__noreturn__]] _LIBCPP_HIDE_FROM_ABI static __fiber_state*
+  __unwind_running_fiber(__fiber_state_with_action* __caller) {
+    experimental::__unwind_fiber_stack(&__end_unwound_fiber, static_cast<__fiber_state*>(__caller));
+  }
+
+  // Runs in a fiber whose stack has been unwound, still on this stack.
+  [[__noreturn__]] _LIBCPP_HIDE_FROM_ABI static void __end_unwound_fiber(void* __stack_end, void* __caller) noexcept {
+    // The stack of a fiber begins below its record, which still contains the state with which the fiber has started. It
+    // has the initial stack pointer, one word below the record. Otherwise this is the first fiber of the thread.
+    auto* const __record = static_cast<__fiber_state_with_action*>(static_cast<__fiber_state*>(__stack_end));
+    if (__record->__registers_[0] != static_cast<void**>(__stack_end) - 1)
+      std::terminate();
+    // Other C++ ABI libraries than libc++abi do not remove the exception that has unwound the stack.
+    *experimental::__this_thread_exception_state() = __fiber_exception_state();
+    __end(*__record, *static_cast<__fiber_state*>(__caller));
+  }
+#    endif
 
   // The action of a fiber that has not started or that has been unwound
   template <class _Record>
@@ -394,13 +521,17 @@ private:
   _LIBCPP_HIDE_FROM_ABI static __fiber_state* __release_stack(__fiber_state_with_action* __previous) noexcept {
     _Record* const __record  = static_cast<_Record*>(__previous);
     const span<byte> __stack = __record->__stack_;
-    auto __deleter           = std::move(__record->__deleter_);
+    experimental::__before_release(*__record);
+    auto __deleter = std::move(__record->__deleter_);
     std::destroy_at(__record);
     std::invoke(__deleter, __stack);
     return nullptr;
   }
 };
 
+#    if __has_feature(address_sanitizer) || __has_feature(memory_sanitizer) || __has_feature(thread_sanitizer)
+} // namespace __asan, __msan or __tsan
+#    endif
 } // namespace __fiber_context_v1
 _LIBCPP_END_EXPLICIT_ABI_ANNOTATIONS
 _LIBCPP_END_NAMESPACE_EXPERIMENTAL

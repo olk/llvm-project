@@ -72,7 +72,9 @@ void test_stack(Stack stack) {
 
   f = std::move(f).resume();
   assert(events.next == 0);
+#if !TEST_HAS_FEATURE(address_sanitizer) // This stores local variables elsewhere.
   assert(events.local >= stack.data() && events.local < stack.data() + stack.size());
+#endif
 
   f = std::move(f).resume();
   assert(f.empty());
