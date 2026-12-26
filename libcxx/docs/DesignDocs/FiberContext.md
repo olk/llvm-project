@@ -93,8 +93,13 @@ fiber of a thread, and if a handler of a fiber that is unwound resumes another f
 again. In the handlers and destructors, `std::current_exception()` is null and `std::uncaught_exceptions()` does not
 count the unwinding.
 
-The function is not declared with `-fno-exceptions`. It needs the libc++abi of the same release. With another C++ ABI
-library, `std::terminate` is called in more cases, for example if the fiber is suspended in a handler.
+The function is not declared with `-fno-exceptions`. It needs the libc++abi of the same release. Other C++ ABI
+libraries support fewer cases:
+
+- With libstdc++, `std::terminate` is called in more cases, for example if the fiber is suspended in a handler.
+- libcxxrt, the library of FreeBSD, does not enter handlers `catch (...)`, and the unwinding goes on behind `noexcept`
+  functions. If the fiber is suspended in a `try` block with such a handler or in a `noexcept` function, the objects of
+  this function are not destroyed.
 
 Do not compile functions that have a handler `catch (...)` with `-fassume-nothrow-exception-dtor` if such a fiber can run
 them. The unwinding goes on at the end of the handler, but this option tells the compiler that nothing leaves a handler

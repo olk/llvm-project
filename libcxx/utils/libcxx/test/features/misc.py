@@ -225,6 +225,18 @@ features = [
           """,
         ),
     ),
+    # Whether libc++abi is the C++ ABI library. It installs this header next to
+    # the headers of libc++.
+    Feature(
+        name="has-libcxxabi",
+        when=lambda cfg: sourceBuilds(
+            cfg,
+            """
+            #include <__cxxabi_config.h>
+            int main(int, char**) { return 0; }
+          """,
+        ),
+    ),
     # Check for Glibc < 2.36, where there was no support for char8_t functions.
     Feature(
         name="glibc-no-char8_t-support",
