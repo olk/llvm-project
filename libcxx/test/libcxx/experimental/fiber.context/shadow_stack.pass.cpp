@@ -8,7 +8,7 @@
 
 // UNSUPPORTED: c++03, c++11, c++14, c++17
 // UNSUPPORTED: no-fiber-context
-// REQUIRES: target={{x86_64-.+-linux.*}}
+// REQUIRES: target={{x86_64-(.+-)?linux.*}}
 
 // ADDITIONAL_COMPILE_FLAGS: -fcf-protection=full
 

@@ -9,7 +9,7 @@
 // UNSUPPORTED: c++03, c++11, c++14, c++17
 // UNSUPPORTED: no-fiber-context
 
-// REQUIRES: linux
+// REQUIRES: linux || freebsd
 // The sanitizers have their own signal handlers.
 // UNSUPPORTED: asan, hwasan, msan, tsan
 
