@@ -150,7 +150,8 @@ LLVM's libunwind has to be built with `LIBUNWIND_ENABLE_CET=ON`.
 With `-fsplit-stack`, the stack of a fiber grows, also if the program provides it. The sizes above are those of the
 first segment. libgcc stores the segments for each thread, so that a switch also has to exchange this information.
 This takes about 20 ns. The class is in another inline namespace, like for the sanitizers. If the program runs with a
-shadow stack, that of a fiber has at least 8 MiB, because it cannot grow.
+shadow stack, that of a fiber has at least 8 MiB, because it cannot grow. AddressSanitizer does not know the segments of
+a stack, so that it can report errors that do not exist after a fiber has ended.
 
 ### Unwinder
 

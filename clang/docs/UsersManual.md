@@ -3100,6 +3100,9 @@ Keep these limitations in mind:
   include `std::thread` from a shared libstdc++. `-static-libstdc++` solves this
   problem.
 - `longjmp` must not leave a stack segment.
+- AddressSanitizer does not know the stack segments. When an exception has left
+  one, other functions use its memory, and AddressSanitizer can report errors in
+  them that do not exist.
 - Signal handlers need a stack of their own, see `sigaltstack`. The kernel does
   not check the stack limit when it stores the registers for a handler, which
   takes several KiB on CPUs with AVX-512. Block all other signals in the handler
