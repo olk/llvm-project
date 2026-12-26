@@ -39,6 +39,8 @@ from the [LLVM releases web site](https://llvm.org/releases/).
   `__fentry__`, patchable NOPs, or an XRay sled.
 * A program with `-fsplit-stack` code is only marked as compatible with shadow
   stacks if `__morestack_non_split` in libgcc supports them.
+* With `-fsplit-stack`, the stack of the main thread also grows if libgcc is from
+  GCC 11 or older.
 
 ### Breaking changes
 

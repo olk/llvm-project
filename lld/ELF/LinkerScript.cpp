@@ -47,6 +47,17 @@ static bool isSectionPrefix(StringRef prefix, StringRef name) {
   return name.consume_front(prefix) && (name.empty() || name[0] == '.');
 }
 
+// The split-stack runtime in libgcc has a constructor that sets the stack limit
+// of the main thread. Up to GCC 11, it is in .ctors.65535. If the startup files
+// use .init_array, nothing runs it there, and the stack does not grow.
+static bool isSplitStackConstructor(Ctx &ctx, const InputSection *s) {
+  if (s->name() != ".ctors.65535")
+    return false;
+  auto *d =
+      dyn_cast_or_null<Defined>(ctx.symtab->find("__stack_split_initialize"));
+  return d && d->file == s->file;
+}
+
 StringRef LinkerScript::getOutputSectionName(const InputSection *s) const {
   // This is for --emit-relocs and -r. If .text.foo is emitted as .text.bar, we
   // want to emit .rela.text.foo as .rela.text.bar for consistency (this is not
@@ -81,6 +92,10 @@ StringRef LinkerScript::getOutputSectionName(const InputSection *s) const {
 
   // When no SECTIONS is specified, emulate GNU ld's internal linker scripts
   // by grouping sections with certain prefixes.
+
+  // GNU ld moves all .ctors sections to .init_array, but we do not.
+  if (isSplitStackConstructor(ctx, s))
+    return ".init_array";
 
   // GNU ld places text sections with prefix ".text.hot.", ".text.unknown.",
   // ".text.unlikely.", ".text.startup." or ".text.exit." before others.
