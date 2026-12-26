@@ -323,8 +323,8 @@ struct __fiber_state_with_function : __fiber_state_with_action {
 // its state.
 template <class _Entry, class _Deleter>
 struct __fiber_record : __fiber_state_with_action {
-  // The stack of the fiber begins below this object, so that its address needs the alignment of a stack.
-  alignas(16) span<byte> __stack_;
+  // The alignment ensures that the stack below this object does not end with a page, see __fiber_stack_gap.
+  alignas(32) span<byte> __stack_;
 #    if _LIBCPP_FIBER_HAS_SHADOW_STACK
   // This does not depend on -fcf-protection, because it is allowed to mix object files.
   void* __shadow_stack_ = nullptr;
@@ -352,6 +352,12 @@ struct __fiber_stack_deleter {
     experimental::__deallocate_fiber_stack(__stack);
   }
 };
+
+// The record of a fiber is this number of bytes above its stack, and the address of the record is stored in between.
+// unwind() looks for it there when it has unwound a stack. This can also be the stack of a thread, which can end where
+// the memory ends, so that nothing can be read there. But then it ends with a page, and the stack of a fiber never
+// does.
+inline constexpr size_t __fiber_stack_gap = 16;
 
 // The stack that a fiber needs in addition to its __fiber_record. The unwinder uses up to 6 KiB on x86-64 and 3 KiB on
 // i386 for an exception. If the CPU has AVX-512, the dynamic linker can add 2 KiB on x86-64.
@@ -383,7 +389,7 @@ public:
     static_assert(__fiber_function<decay_t<_Fp>>,
                   "decay_t<F> must be invocable with an rvalue of type fiber_context and return a fiber_context");
     using _Record            = __fiber_record<decay_t<_Fp>, __fiber_stack_deleter>;
-    const span<byte> __stack = experimental::__allocate_fiber_stack(sizeof(_Record) + alignof(_Record) + _StackSize);
+    const span<byte> __stack = experimental::__allocate_fiber_stack(__record_space<_Record> + _StackSize);
     auto __guard             = std::__make_exception_guard([&] { experimental::__deallocate_fiber_stack(__stack); });
     __state_                 = __prepare<_Record>(__stack, std::forward<_Fp>(__entry), __fiber_stack_deleter());
     __guard.__complete();
@@ -397,7 +403,7 @@ public:
                   "decay_t<F> must be invocable with an rvalue of type fiber_context and return a fiber_context");
     static_assert(is_invocable_v<decay_t<_Dp>, span<byte>>, "decay_t<D> must be invocable with a span<byte>");
     using _Record = __fiber_record<decay_t<_Fp>, decay_t<_Dp>>;
-    if (__stack.size() < sizeof(_Record) + alignof(_Record) + __min_fiber_stack_size)
+    if (__stack.size() < __record_space<_Record> + __min_fiber_stack_size)
       std::__throw_length_error("fiber_context: the stack is too small");
     __state_ = __prepare<_Record>(__stack, std::forward<_Fp>(__entry), std::forward<_Dp>(__deleter));
   }
@@ -462,6 +468,10 @@ public:
 private:
   __fiber_state* __state_ = nullptr;
 
+  // What a fiber needs in addition to its stack, for any address of the memory
+  template <class _Record>
+  static constexpr size_t __record_space = sizeof(_Record) + alignof(_Record) + __fiber_stack_gap;
+
   // Prepares a fiber on __stack, which is large enough.
   template <class _Record, class _Fp, class _Dp>
   _LIBCPP_HIDE_FROM_ABI static __fiber_state* __prepare(span<byte> __stack, _Fp&& __entry, _Dp&& __deleter) {
@@ -481,16 +491,18 @@ private:
     _Record* const __record = ::new (static_cast<void*>(__storage))
         _Record(__stack, std::forward<_Fp>(__entry), std::forward<_Dp>(__deleter));
     // In case that the fiber is unwound
-    __record->__action_ = &__discard<_Record>;
-    // The stack of the fiber begins below the record.
-    __builtin_fiber_init(__record->__registers_, __storage, reinterpret_cast<void (*)(void*, void*)>(&__run<_Record>));
+    __record->__action_     = &__discard<_Record>;
+    byte* const __stack_end = __storage - __fiber_stack_gap;
+    ::new (static_cast<void*>(__stack_end)) void*(static_cast<__fiber_state*>(__record));
+    __builtin_fiber_init(
+        __record->__registers_, __stack_end, reinterpret_cast<void (*)(void*, void*)>(&__run<_Record>));
 
 #    if _LIBCPP_FIBER_HAS_SHADOW_STACK && defined(__CET__) && (__CET__ & 2)
     __guard.__complete();
     __record->__registers_[5] = __token;
     __record->__shadow_stack_ = __shadow_stack;
 #    endif
-    experimental::__after_creation(*__record, __stack, __storage);
+    experimental::__after_creation(*__record, __stack, __stack_end);
     return __record;
   }
 
@@ -582,11 +594,12 @@ private:
 
   // Runs in a fiber whose stack has been unwound, still on this stack.
   [[__noreturn__]] _LIBCPP_HIDE_FROM_ABI static void __end_unwound_fiber(void* __stack_end, void* __caller) noexcept {
-    // The stack of a fiber begins below its record, which still contains the state with which the fiber has started. It
-    // has the initial stack pointer, one word below the record. Otherwise this is the first fiber of the thread.
-    auto* const __record = static_cast<__fiber_state_with_action*>(static_cast<__fiber_state*>(__stack_end));
-    if (__record->__registers_[0] != static_cast<void**>(__stack_end) - 1)
+    // If the address of the record is not there, this is the first fiber of the thread. See __fiber_stack_gap.
+    void* const __record_address = static_cast<byte*>(__stack_end) + __fiber_stack_gap;
+    if (reinterpret_cast<uintptr_t>(__record_address) % 32 != 0 ||
+        *static_cast<void**>(__stack_end) != __record_address)
       std::terminate();
+    auto* const __record = static_cast<__fiber_state_with_action*>(static_cast<__fiber_state*>(__record_address));
     // Other C++ ABI libraries than libc++abi do not remove the exception that has unwound the stack.
     *experimental::__this_thread_exception_state() = __fiber_exception_state();
     __end(*__record, *static_cast<__fiber_state*>(__caller));

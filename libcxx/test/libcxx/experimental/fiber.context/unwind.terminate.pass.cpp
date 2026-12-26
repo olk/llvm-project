@@ -20,8 +20,12 @@
 
 // The situations in which a fiber cannot be unwound
 
+#include <cassert>
+#include <cstddef>
 #include <experimental/fiber_context>
 #include <stdexcept>
+#include <sys/mman.h>
+#include <unistd.h>
 #include <utility>
 
 #include "check_assertion.h"
@@ -48,6 +52,23 @@ void unwind_function(Function function) {
   f = std::move(f).resume();
   unwind(std::move(f));
   unreachable();
+}
+
+void unwind_first_fiber() {
+  fiber_context f([](fiber_context&& caller) {
+    unwind(std::move(caller));
+    unreachable();
+    return std::move(caller);
+  });
+  f = std::move(f).resume();
+  unreachable();
+}
+
+#ifdef __i386__
+[[gnu::fastcall]]
+#endif
+void unwind_first_fiber_on_stack(void*, void*) {
+  unwind_first_fiber();
 }
 
 struct ThrowingDestructor {
@@ -94,28 +115,25 @@ int main(int, char**) {
   });
 
   // The first fiber of the thread
-  EXPECT_STD_TERMINATE([] {
-    fiber_context f([](fiber_context&& caller) {
-      unwind(std::move(caller));
-      unreachable();
-      return std::move(caller);
-    });
-    f = std::move(f).resume();
-    unreachable();
-  });
+  EXPECT_STD_TERMINATE([] { unwind_first_fiber(); });
 
 #ifndef TEST_HAS_NO_THREADS
   // The first fiber of another thread
+  EXPECT_STD_TERMINATE([] { support::make_test_thread(unwind_first_fiber).join(); });
+#endif
+
+  // The stack of the first fiber can end where the memory ends. Some systems create threads with such a stack.
+#if !defined(__SPLIT_STACK__) && !(defined(__CET__) && (__CET__ & 2)) // These need more than __builtin_fiber_switch.
   EXPECT_STD_TERMINATE([] {
-    support::make_test_thread([] {
-      fiber_context f([](fiber_context&& caller) {
-        unwind(std::move(caller));
-        unreachable();
-        return std::move(caller);
-      });
-      f = std::move(f).resume();
-      unreachable();
-    }).join();
+    const std::size_t page_size  = getpagesize();
+    const std::size_t stack_size = 64 * page_size;
+    void* const mapping = mmap(nullptr, stack_size + page_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    assert(mapping != MAP_FAILED);
+    std::byte* const stack_end = static_cast<std::byte*>(mapping) + stack_size;
+    assert(mprotect(stack_end, page_size, PROT_NONE) == 0);
+    void *self[6], *state[6];
+    __builtin_fiber_init(state, stack_end, reinterpret_cast<void (*)(void*, void*)>(&unwind_first_fiber_on_stack));
+    __builtin_fiber_switch(self, state, nullptr);
   });
 #endif
 

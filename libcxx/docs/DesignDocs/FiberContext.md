@@ -52,7 +52,7 @@ As for all experimental features, there is no guarantee that the API or the ABI 
   translation unit.
 - `fiber_context(F&& entry, span<byte> stack, D&& deleter)` accepts any alignment of `stack`. It throws
   `std::length_error` if there are less than 12 KiB on 64-bit targets or 8 KiB on 32-bit targets, in addition to the
-  entry function object, the deleter and about 100 bytes for the state of the fiber. An exception needs up to 6 KiB (3
+  entry function object, the deleter and about 150 bytes for the state of the fiber. An exception needs up to 6 KiB (3
   KiB on 32-bit targets) of this memory. Nothing detects an overflow of such a stack.
 - The deleter is called by the fiber that runs next, so that it can release the stack.
 - If a constructor throws an exception, the stack still belongs to the caller, and the deleter has neither been called
