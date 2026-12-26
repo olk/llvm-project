@@ -127,10 +127,14 @@ int main(int, char**) {
 #endif
   }
 
-  // The shadow stack is as large as the stack.
+  // The shadow stack is as large as the stack. That of a split stack does not grow, but is large enough for many calls.
   int calls = 0;
   fiber_context f([&](fiber_context&& caller) {
+#ifdef __SPLIT_STACK__
+    calls = recurse(100000);
+#else
     calls = recurse_until(static_cast<char*>(__builtin_frame_address(0)) - __GCC_FIBER_STACK_SIZE * 3 / 4);
+#endif
     return std::move(caller);
   });
   f = std::move(f).resume();

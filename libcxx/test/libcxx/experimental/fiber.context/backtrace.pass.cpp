@@ -72,9 +72,15 @@ int main(int, char**) {
   auto test = [&backtrace] {
     get_backtrace(0, backtrace);
     const int num_frames = backtrace.num_frames;
-    assert(num_frames < 20 && backtrace.on_stack());
+    assert(num_frames < 20);
+#ifndef __SPLIT_STACK__ // Functions can run on another segment of a split stack.
+    assert(backtrace.on_stack());
+#endif
     get_backtrace(10, backtrace);
-    assert(backtrace.num_frames == num_frames + 10 && backtrace.on_stack());
+    assert(backtrace.num_frames == num_frames + 10);
+#ifndef __SPLIT_STACK__
+    assert(backtrace.on_stack());
+#endif
     return num_frames;
   };
   fiber_context f(

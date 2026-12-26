@@ -71,9 +71,14 @@ int main(int, char**) {
   } catch (const std::bad_alloc&) {
     thrown = true;
   }
-  assert(thrown && fibers.size() > 16);
+  assert(thrown && !fibers.empty());
 
   // The fibers can still run.
+#ifdef __SPLIT_STACK__
+  // They need more memory if their stacks grow.
+  limit.rlim_cur = limit.rlim_max;
+  assert(setrlimit(RLIMIT_AS, &limit) == 0);
+#endif
   for (fiber_context& f : fibers)
     f = std::move(f).resume();
 

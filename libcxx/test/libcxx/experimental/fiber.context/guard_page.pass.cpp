@@ -13,6 +13,9 @@
 // The sanitizers have their own signal handlers.
 // UNSUPPORTED: asan, hwasan, msan, tsan
 
+// A split stack grows instead.
+// ADDITIONAL_COMPILE_FLAGS: -fno-split-stack
+
 // <experimental/fiber_context>
 
 // The memory below a stack that the library has allocated cannot be accessed, so that an overflow ends the program.
