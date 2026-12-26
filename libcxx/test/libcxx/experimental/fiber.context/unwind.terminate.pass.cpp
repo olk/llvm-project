@@ -34,6 +34,11 @@
 
 using std::experimental::fiber_context;
 
+#if TEST_HAS_FEATURE(address_sanitizer)
+// Nothing destroys the exceptions that end the program. Do not report them as leaks.
+extern "C" int __lsan_is_turned_off() { return 1; }
+#endif
+
 // EXPECT_STD_TERMINATE distinguishes this from std::terminate.
 [[noreturn]] void unreachable() { __builtin_trap(); }
 

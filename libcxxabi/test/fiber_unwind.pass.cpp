@@ -7,8 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 // libc++ uses an exception of its own class to unwind a fiber, and _Unwind_ForcedUnwind. When a handler catch (...)
-// ends,
-// __cxa_end_catch goes on with the unwinding. The handlers are counted like those of other exceptions.
+// ends, __cxa_end_catch goes on with the unwinding. The handlers are counted like those of other exceptions.
 
 // UNSUPPORTED: no-exceptions, c++03, c++11, c++14
 // Only these targets have fibers.
@@ -177,9 +176,10 @@ int main(int, char**) {
 
   // The program is terminated if a handler throws an exception that another handler would catch.
   events.clear();
+  end_of_stack = UINTPTR_MAX;
   std::set_terminate([] {
     assert(events == "a");
-    std::exit(0);
+    std::_Exit(0); // The exceptions still exist. LeakSanitizer would report them at a normal exit.
   });
   try {
     throw_exception();
