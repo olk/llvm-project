@@ -634,7 +634,7 @@ Ubuntu 22.04 and apt.llvm.org, with GCC 12.3 and glibc 2.35.
   null pointer. This also happens with `-fsanitize=address`.
 
   With GNU ld, such a program crashes because of a bug in libgcc, which the fork
-  of GCC fixes ([362c74075be]).
+  of GCC fixes ([898194e079e]).
 
   <details>
   <summary>Test program</summary>
@@ -742,7 +742,7 @@ Ubuntu 22.04 and apt.llvm.org, with GCC 12.3 and glibc 2.35.
   released versions do not support shadow stacks. lld now checks this
   (`readSecurityNotes` in `lld/ELF/Driver.cpp`) and does not mark the program,
   so that it runs without a shadow stack. The libgcc of the fork of GCC supports
-  shadow stacks ([0543648ea32], [ca0c3bd3d85]).
+  shadow stacks ([2787b7cab93], [c84252d9844]).
 
   So far, the bug only affects a few programs, because glibc does not enable the
   shadow stack unless `GLIBC_TUNABLES` is set as below. It also needs a 64-bit
@@ -795,12 +795,12 @@ Ubuntu 22.04 and apt.llvm.org, with GCC 12.3 and glibc 2.35.
 [9a8368221ec6]: https://github.com/olk/llvm-project/commit/9a8368221ec6c9b8b4001bf823abe5677ae86701
 [bb41e6a88a47]: https://github.com/olk/llvm-project/commit/bb41e6a88a47e1a186e071c541939f3d33354089
 [94c532d1da60]: https://github.com/olk/llvm-project/commit/94c532d1da602a34fa5c7921d07c985938ab8b0e
-[362c74075be]: https://github.com/olk/gcc/commit/362c74075be0eeddd0c90ddc56027c99e8009673
+[898194e079e]: https://github.com/olk/gcc/commit/898194e079e29e304e1753cd484049c295cbe384
 [d40720ad83b3]: https://github.com/olk/llvm-project/commit/d40720ad83b3db8b76111a7b600045b44cb2b791
 [3a0f50119410]: https://github.com/olk/llvm-project/commit/3a0f50119410ecc5bccf05fd30402f2b9584b2d4
 [a76e4dbfaee0]: https://github.com/olk/llvm-project/commit/a76e4dbfaee078d132e7f9f68ac841f79064d070
-[0543648ea32]: https://github.com/olk/gcc/commit/0543648ea32f7c3f38c5cbb3d8d054c545f71d97
-[ca0c3bd3d85]: https://github.com/olk/gcc/commit/ca0c3bd3d8584cca34bd694b377a1cf771058ff6
+[2787b7cab93]: https://github.com/olk/gcc/commit/2787b7cab93852f3c67b2de0e5c3b18eb083a241
+[c84252d9844]: https://github.com/olk/gcc/commit/c84252d984446cf46f4c484efa149780ef81d1bc
 [issue 19571]: https://github.com/llvm/llvm-project/issues/19571
 [issue 243318]: https://github.com/llvm/llvm-project/issues/243318
 [issue 85616]: https://github.com/llvm/llvm-project/issues/85616
