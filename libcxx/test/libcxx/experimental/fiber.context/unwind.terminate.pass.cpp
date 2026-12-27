@@ -30,6 +30,7 @@
 #include <utility>
 
 #include "check_assertion.h"
+#include "fiber_stack.h"
 #include "make_test_thread.h"
 #include "test_macros.h"
 
@@ -120,8 +121,10 @@ int main(int, char**) {
     });
   });
 
-  // The first fiber of the thread
+  // The first fiber of the thread. The startup code of NetBSD/amd64 does not mark the end of the stack.
+#if !defined(__NetBSD__) || !defined(__x86_64__)
   EXPECT_STD_TERMINATE([] { unwind_first_fiber(); });
+#endif
 
 #ifndef TEST_HAS_NO_THREADS
   // The first fiber of another thread
@@ -131,11 +134,8 @@ int main(int, char**) {
   // The stack of the first fiber can end where the memory ends. Some systems create threads with such a stack.
 #if !defined(__SPLIT_STACK__) && !(defined(__CET__) && (__CET__ & 2)) // These need more than __builtin_fiber_switch.
   EXPECT_STD_TERMINATE([] {
-    const std::size_t page_size  = getpagesize();
-    const std::size_t stack_size = 64 * page_size;
-    void* const mapping = mmap(nullptr, stack_size + page_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
-    assert(mapping != MAP_FAILED);
-    std::byte* const stack_end = static_cast<std::byte*>(mapping) + stack_size;
+    const std::size_t page_size = getpagesize();
+    std::byte* const stack_end  = support::allocate_fiber_stack(64 * page_size).last(page_size).data();
     assert(mprotect(stack_end, page_size, PROT_NONE) == 0);
     void *self[6], *state[6];
     __builtin_fiber_init(state, stack_end, reinterpret_cast<void (*)(void*, void*)>(&unwind_first_fiber_on_stack));

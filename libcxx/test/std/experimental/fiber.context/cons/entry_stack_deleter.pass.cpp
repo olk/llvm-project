@@ -23,12 +23,13 @@
 #include <stdexcept>
 #include <utility>
 
+#include "fiber_stack.h"
 #include "test_macros.h"
 
 using std::experimental::fiber_context;
 using Stack = std::span<std::byte>;
 
-alignas(16) std::byte memory[64 * 1024];
+const Stack memory = support::allocate_fiber_stack(64 * 1024);
 
 // The order of the events when a fiber ends
 struct Events {
@@ -106,7 +107,7 @@ struct Counted {
 template <class F, class D>
 void test_exception(const F& entry, const D& deleter) {
   try {
-    fiber_context f(entry, Stack(memory), deleter);
+    fiber_context f(entry, memory, deleter);
     assert(false);
   } catch (int value) {
     assert(value == 42);
@@ -124,7 +125,7 @@ int main(int, char**) {
   auto entry = [](fiber_context&& f) { return std::move(f); };
   for (std::size_t size : {0, 1, 64, 1024}) {
     try {
-      fiber_context f(entry, Stack(memory).first(size), count);
+      fiber_context f(entry, memory.first(size), count);
       assert(false);
     } catch (const std::length_error&) {
     }
@@ -141,7 +142,7 @@ int main(int, char**) {
     test_exception(ThrowingCopy(), counted);
     assert(Counted::alive == 1);
     {
-      fiber_context f(counted, Stack(memory), counted);
+      fiber_context f(counted, memory, counted);
       assert(Counted::alive == 3);
       f = std::move(f).resume();
       assert(Counted::alive == 1);

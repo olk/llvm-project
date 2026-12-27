@@ -23,10 +23,12 @@
 #include <stdexcept>
 #include <utility>
 
+#include "fiber_stack.h"
+
 using std::experimental::fiber_context;
 using Stack = std::span<std::byte>;
 
-alignas(16) std::byte memory[64 * 1024];
+const Stack memory = support::allocate_fiber_stack(64 * 1024);
 
 // Unwinds a few frames.
 [[gnu::noinline]] void throw_int(int depth) {
@@ -85,28 +87,28 @@ struct ThrowingCopy {
 int main(int, char**) {
   // The smallest stack that the constructor accepts is large enough.
   std::size_t size = 0;
-  while (!use_stack(Stack(memory).last(size)))
+  while (!use_stack(memory.last(size)))
     size += 16;
   assert(size > 4 * 1024 && size < 32 * 1024);
-  assert(!use_stack(Stack(memory).last(size - 16)));
+  assert(!use_stack(memory.last(size - 16)));
 
   // Any address and any size
   for (std::size_t offset = 0; offset != 64; ++offset) {
-    assert(use_stack(Stack(memory).subspan(offset, size + 256)));
-    assert(use_stack(Stack(memory).subspan(64, size + 256 + offset)));
+    assert(use_stack(memory.subspan(offset, size + 256)));
+    assert(use_stack(memory.subspan(64, size + 256 + offset)));
   }
 
   bool moved_from = false;
   Deleter deleter(moved_from);
   const ThrowingCopy entry;
   try {
-    fiber_context f(entry, Stack(memory), std::move(deleter));
+    fiber_context f(entry, memory, std::move(deleter));
     assert(false);
   } catch (int) {
   }
   assert(!moved_from);
   try {
-    fiber_context f(entry, Stack(memory).first(100), std::move(deleter));
+    fiber_context f(entry, memory.first(100), std::move(deleter));
     assert(false);
   } catch (const std::length_error&) {
   }

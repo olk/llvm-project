@@ -23,17 +23,19 @@
 #include <unwind.h>
 #include <utility>
 
+#include "fiber_stack.h"
+
 using std::experimental::fiber_context;
 
-alignas(16) std::byte memory[256 * 1024];
+const std::span<std::byte> memory = support::allocate_fiber_stack(256 * 1024);
 
 struct Backtrace {
   int num_frames = 0;
   std::uintptr_t lowest, highest;
 
   bool on_stack() const {
-    const std::uintptr_t begin = reinterpret_cast<std::uintptr_t>(memory);
-    return lowest >= begin && highest <= begin + sizeof(memory);
+    const std::uintptr_t begin = reinterpret_cast<std::uintptr_t>(memory.data());
+    return lowest >= begin && highest <= begin + memory.size();
   }
 };
 
@@ -91,14 +93,17 @@ int main(int, char**) {
         assert(test() == num_frames);
         return std::move(caller);
       },
-      std::span<std::byte>(memory),
+      memory,
       [](std::span<std::byte>) {});
   f = resume(std::move(f), 0);
   f = resume(std::move(f), 20);
   assert(f.empty());
 
+  // The startup code of NetBSD/amd64 does not mark the end of the stack.
+#if !defined(__NetBSD__) || !defined(__x86_64__)
   get_backtrace(0, backtrace);
   assert(backtrace.num_frames < 1000 && !backtrace.on_stack());
+#endif
 
   return 0;
 }

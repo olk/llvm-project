@@ -26,6 +26,8 @@
 #include <utility>
 #include <vector>
 
+#include "fiber_stack.h"
+
 using std::experimental::fiber_context;
 using Events = std::vector<std::string>;
 
@@ -60,7 +62,7 @@ struct Entry {
 
 void delete_stack(std::span<std::byte>) { events.push_back("deleter"); }
 
-alignas(16) std::byte stack[64 * 1024];
+const std::span<std::byte> stack = support::allocate_fiber_stack(64 * 1024);
 
 void check(const fiber_context& f, const Events& expected) {
   assert(f.empty());
@@ -83,7 +85,7 @@ struct Owner {
 int main(int, char**) {
   {
     // The objects are destroyed in the reverse order, then the entry function, and then the stack is released.
-    fiber_context f(Entry(), std::span(stack), delete_stack);
+    fiber_context f(Entry(), stack, delete_stack);
     f = std::move(f).resume();
     assert(events.empty());
     unwind(std::move(f));
@@ -97,7 +99,7 @@ int main(int, char**) {
   }
   {
     // The entry function of a fiber that has not started is not called.
-    fiber_context f(Entry(), std::span(stack), delete_stack);
+    fiber_context f(Entry(), stack, delete_stack);
     unwind(std::move(f));
     check(f, {"entry function", "deleter"});
     fiber_context g{Entry()};
