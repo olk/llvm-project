@@ -1,4 +1,6 @@
 ; RUN: llc < %s -mtriple=riscv64-linux-gnu -mattr=+m,+a,+f,+d,+c -verify-machineinstrs | FileCheck %s --check-prefix=ASM
+; RUN: llc < %s -mtriple=riscv64-linux-gnu -mattr=+m,+a,+f,+d,+c -target-abi lp64 -verify-machineinstrs | FileCheck %s --check-prefix=ASM
+; RUN: llc < %s -mtriple=riscv64-linux-gnu -mattr=+m,+a,+f,+d,+c -target-abi lp64f -verify-machineinstrs | FileCheck %s --check-prefix=ASM
 ; RUN: llc < %s -mtriple=riscv64-linux-gnu -mattr=+m,+a,+f,+d,+c,+v -verify-machineinstrs | FileCheck %s --check-prefix=ASM
 ; RUN: llc < %s -mtriple=riscv64-linux-gnu -mattr=+m,+a,+f,+d,+c,+relax -verify-machineinstrs | FileCheck %s --check-prefix=ASM
 ; RUN: llc < %s -mtriple=riscv64-linux-gnu -mattr=+m,+a,+f,+d,+c,-relax -verify-machineinstrs | FileCheck %s --check-prefix=ASM

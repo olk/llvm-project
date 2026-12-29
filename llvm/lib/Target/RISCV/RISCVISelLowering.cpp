@@ -18,6 +18,7 @@
 #include "RISCVMachineFunctionInfo.h"
 #include "RISCVRegisterInfo.h"
 #include "RISCVSelectionDAGInfo.h"
+#include "RISCVStateAttributes.h"
 #include "RISCVSubtarget.h"
 #include "RISCVVectorUtils.h"
 #include "llvm/ADT/SmallSet.h"
@@ -14670,10 +14671,32 @@ static SDValue LowerFiberSwitch(SDValue Op, const RISCVSubtarget &Subtarget,
   const bool IsJump = Op.getConstantOperandVal(1) == Intrinsic::fiber_jump;
   SDValue Chain = Op.getOperand(0);
 
-  if (!Subtarget.hasFiberSwitch()) {
+  const RISCVMachineFunctionInfo *FuncInfo =
+      MF.getInfo<RISCVMachineFunctionInfo>();
+  const char *Unsupported = nullptr;
+  if (!Subtarget.hasFiberSwitch())
+    Unsupported = "switch between fibers on this target";
+  // The shadow stack pointer belongs to the thread.
+  else if (FuncInfo->getShadowStackKind(MF) !=
+           RISCVMachineFunctionInfo::ShadowStackKind::None)
+    Unsupported = "switch between fibers with shadow stack";
+  // The matrix state belongs to the thread.
+  else if (RISCVState::hasAttribute(MF.getFunction()))
+    Unsupported = "switch between fibers in a function with matrix state";
+  else {
+    static const Register Regs[] = {RISCV::X1,  RISCV::X2,  RISCV::X5,
+                                    RISCV::X7,  RISCV::X8,  RISCV::X9,
+                                    RISCV::X10, RISCV::X11, RISCV::X12};
+    for (Register Reg : Regs) {
+      if (Subtarget.isRegisterReservedByUser(Reg)) {
+        Unsupported = "switch between fibers with a reserved register";
+        break;
+      }
+    }
+  }
+  if (Unsupported) {
     DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
-        MF.getFunction(), "switch between fibers on this target",
-        DL.getDebugLoc()));
+        MF.getFunction(), Unsupported, DL.getDebugLoc()));
     if (IsJump)
       return Chain;
     return DAG.getMergeValues({DAG.getUNDEF(Op.getValueType()), Chain}, DL);
@@ -32144,6 +32167,11 @@ bool RISCVTargetLowering::shouldInsertFencesForAtomic(
 }
 
 bool RISCVTargetLowering::fallBackToDAGISel(const Instruction &Inst) const {
+  if (const auto *II = dyn_cast<IntrinsicInst>(&Inst))
+    if (II->getIntrinsicID() == Intrinsic::fiber_switch ||
+        II->getIntrinsicID() == Intrinsic::fiber_jump)
+      return true;
+
   if (Subtarget.hasStdExtZfinx())
     return true;
 

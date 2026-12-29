@@ -4137,6 +4137,12 @@ outliner::InstrType RISCVInstrInfo::getOutliningTypeImpl(
       MBB->getParent()->getSubtarget().getRegisterInfo();
   const auto &F = MI.getMF()->getFunction();
 
+  // A call of an outlined function would change the stack pointer that the
+  // switch saves.
+  if (MI.getOpcode() == RISCV::PseudoFIBER_SWITCH ||
+      MI.getOpcode() == RISCV::PseudoFIBER_JUMP)
+    return outliner::InstrType::Illegal;
+
   // We can only outline CFI instructions if we will tail call the outlined
   // function, or fix up the CFI offsets. Currently, CFI instructions are
   // outlined only if in a tail call.
