@@ -11,7 +11,7 @@
 
 // UNSUPPORTED: no-exceptions, c++03, c++11, c++14
 // Only these targets have fibers.
-// REQUIRES: target={{(i.86|x86_64|aarch64)-(.+-)?(linux-gnu|linux-musl|linux-android.*|freebsd.*|openbsd.*)}}
+// REQUIRES: target={{(i.86|x86_64|aarch64|riscv64)-(.+-)?(linux-gnu|linux-musl|linux-android.*|freebsd.*|openbsd.*)}}
 
 #include <cassert>
 #include <csetjmp>
