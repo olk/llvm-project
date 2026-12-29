@@ -1130,6 +1130,17 @@ public:
         std::make_unique<SwiftABIInfo>(CGT, /*SwiftErrorInRegister=*/false);
   }
 
+  void emitFiberInit(CodeGen::CodeGenFunction &CGF, llvm::Value *State,
+                     llvm::Value *StackTop, llvm::Value *Entry) const override {
+    llvm::Value *Null = llvm::ConstantPointerNull::get(CGF.VoidPtrTy);
+    Address StateAddr(State, CGF.VoidPtrTy, CGF.getPointerAlign());
+    CGF.Builder.CreateStore(StackTop, StateAddr);
+    CGF.Builder.CreateStore(Null,
+                            CGF.Builder.CreateConstInBoundsGEP(StateAddr, 1));
+    CGF.Builder.CreateStore(Entry,
+                            CGF.Builder.CreateConstInBoundsGEP(StateAddr, 2));
+  }
+
   void setTargetAttributes(const Decl *D, llvm::GlobalValue *GV,
                            CodeGen::CodeGenModule &CGM) const override {
     const auto *FD = dyn_cast_or_null<FunctionDecl>(D);

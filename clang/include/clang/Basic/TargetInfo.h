@@ -1860,6 +1860,15 @@ public:
   /// also implement TargetCodeGenInfo::emitFiberInit.
   virtual bool hasFiberSwitch() const { return false; }
 
+  /// Returns the option that prevents the fiber builtins from being used with
+  /// these language options, or nullptr if there is no such option.
+  const char *getFiberSwitchDisabledOption(const LangOptions &LangOpts) const;
+
+  /// Returns true if the fiber builtins can be used with \p LangOpts.
+  bool canUseFiberSwitch(const LangOptions &LangOpts) const {
+    return hasFiberSwitch() && !getFiberSwitchDisabledOption(LangOpts);
+  }
+
   /// Check if the target supports CFProtection branch.
   virtual bool
   checkCFProtectionBranchSupported(DiagnosticsEngine &Diags) const;

@@ -1570,8 +1570,7 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
   if (CGOpts.Dwarf2CFIAsm)
     Builder.defineMacro("__GCC_HAVE_DWARF2_CFI_ASM");
 
-  if (TI.hasFiberSwitch() && !LangOpts.Sanitize.has(SanitizerKind::SafeStack) &&
-      !LangOpts.Sanitize.has(SanitizerKind::ShadowCallStack)) {
+  if (TI.canUseFiberSwitch(LangOpts)) {
     Builder.defineMacro("__GCC_HAVE_FIBER_SWITCH");
     // The C++ library allocates the stack where the fiber is created, so that
     // translation units with different sizes can be linked.

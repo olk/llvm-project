@@ -247,6 +247,20 @@ bool TargetInfo::checkCFBranchLabelSchemeSupported(
   return false;
 }
 
+const char *
+TargetInfo::getFiberSwitchDisabledOption(const LangOptions &LangOpts) const {
+  // All fibers of a thread would use the same unsafe stack or shadow call
+  // stack.
+  if (LangOpts.Sanitize.has(SanitizerKind::SafeStack))
+    return "-fsanitize=safe-stack";
+  if (LangOpts.Sanitize.has(SanitizerKind::ShadowCallStack))
+    return "-fsanitize=shadow-call-stack";
+  // A switch does not change the shadow stack of the thread.
+  if (getTriple().isRISCV() && LangOpts.CFProtectionReturn)
+    return "-fcf-protection=return";
+  return nullptr;
+}
+
 bool
 TargetInfo::checkCFProtectionReturnSupported(DiagnosticsEngine &Diags) const {
   Diags.Report(diag::err_opt_not_valid_on_target) << "cf-protection=return";
