@@ -4689,14 +4689,35 @@ If a program for x86-64 is compiled with `-fcf-protection=return` or
 `-fcf-protection=full` and runs with a shadow stack, each fiber needs a shadow
 stack, too. The program then has to store the address of a restore token in
 `state[5]` after `__builtin_fiber_init`, for example of the token that the system
-call `map_shadow_stack` creates. With `-fsplit-stack`, the program has to switch
-the split-stack context. AddressSanitizer, MemorySanitizer and ThreadSanitizer
-have functions that have to be called for each switch.
+call `map_shadow_stack` creates. On AArch64 GNU/Linux the same applies to guarded
+control stacks (GCS) when the program is compiled with `-mbranch-protection=gcs`
+(which defines `__ARM_FEATURE_GCS_DEFAULT`): the program has to store the
+address of a restore token in `state[5]`, and the switch checks with `CHKFEAT`
+whether GCS is enabled at run time and saves and restores the token.
+With `-fsplit-stack` on x86-64 and i386, the program has to switch the
+split-stack context. AddressSanitizer, HardwareAddressSanitizer, MemorySanitizer
+and ThreadSanitizer have functions that have to be called for each switch.
+
+On AArch64, `state[0]`, `state[1]`, `state[2]` and `state[5]` hold the stack
+pointer, the frame pointer `x29`, the address at which the fiber continues and
+the guarded-control-stack token. `state[3]` holds `x19`, which LLVM can use as a
+base pointer, and `state[4]` is unused. GCC ignores `state[3]`, so fibers created
+by Clang and GCC can resume each other. Before a switch or jump, the code calls
+`__arm_za_disable` through a weak, null-checked reference if the runtime provides
+it (GCC 14's libgcc and compiler-rt builtins with SME support do), so that a
+thread's dormant SME ZA state does not leak from one fiber to another. The AArch64
+back end rejects a switch in a function with streaming interface or body, in a
+function with ZA state, with speculative load hardening, or with shadow call
+stack; functions with the streaming-compatible interface are allowed. GCC allows
+a switch in functions with ZA state, so code must put the switch in a function
+without ZA state to be portable between the two compilers.
 
 The builtins are available for x86-64 and i386 on systems that use ELF, but not
-for x32. Use `__has_builtin(__builtin_fiber_switch)` or the macro
-`__GCC_HAVE_FIBER_SWITCH` to test for them. They cannot be used with
-`-fsanitize=safe-stack` or in functions with speculative load hardening.
+for x32, and for AArch64 on ELF systems with 64-bit pointers and FP registers,
+except the `pauthtest` ABI and LFI. Use `__has_builtin(__builtin_fiber_switch)`
+or the macro `__GCC_HAVE_FIBER_SWITCH` to test for them. They cannot be used with
+`-fsanitize=safe-stack` or `-fsanitize=shadow-call-stack`, or in functions with
+speculative load hardening.
 
 ### C++ standard library support
 

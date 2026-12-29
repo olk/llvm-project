@@ -6745,6 +6745,84 @@ static SDValue LowerVectorMatch(SDValue Op, SelectionDAG &DAG) {
   return DAG.getNode(ISD::TRUNCATE, DL, ResVT, Match);
 }
 
+/// Lowers llvm.fiber.switch and llvm.fiber.jump. The fiber that is resumed
+/// finds the address of its state in x0 and the value in x1; the state of this
+/// fiber is in x2, so that the code at the point at which a fiber continues
+/// can use x0 for its own state, and a switch can also enter the first
+/// function of a fiber.
+static SDValue LowerFiberSwitch(SDValue Op, const AArch64Subtarget &Subtarget,
+                                SelectionDAG &DAG) {
+  SDLoc DL(Op);
+  MachineFunction &MF = DAG.getMachineFunction();
+  const AArch64RegisterInfo *TRI =
+      static_cast<const AArch64RegisterInfo *>(Subtarget.getRegisterInfo());
+  const AArch64FunctionInfo *FuncInfo = MF.getInfo<AArch64FunctionInfo>();
+  const bool IsJump = Op.getConstantOperandVal(1) == Intrinsic::fiber_jump;
+  SDValue Chain = Op.getOperand(0);
+
+  const SMEAttrs Attrs = FuncInfo->getSMEFnAttrs();
+  const char *Unsupported = nullptr;
+  if (!Subtarget.hasFiberSwitch())
+    Unsupported = "switch between fibers on this target";
+  // Speculative load hardening keeps its state in x16 and in the stack
+  // pointer. Another fiber has neither.
+  else if (MF.getFunction().hasFnAttribute(Attribute::SpeculativeLoadHardening))
+    Unsupported = "switch between fibers with speculative load hardening";
+  // The shadow call stack pointer belongs to the thread.
+  else if (MF.getFunction().hasFnAttribute(Attribute::ShadowCallStack))
+    Unsupported = "switch between fibers with shadow call stack";
+  // The streaming mode and the ZA state belong to the thread.
+  else if (Attrs.hasStreamingInterfaceOrBody())
+    Unsupported = "switch between fibers in a streaming function";
+  else if (Attrs.hasZAState())
+    Unsupported = "switch between fibers in a function with ZA state";
+  if (Unsupported) {
+    DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
+        MF.getFunction(), Unsupported, DL.getDebugLoc()));
+    if (IsJump)
+      return Chain;
+    return DAG.getMergeValues({DAG.getUNDEF(Op.getValueType()), Chain}, DL);
+  }
+
+  const unsigned FirstArg = IsJump ? 2 : 3;
+  Chain = DAG.getCopyToReg(Chain, DL, AArch64::X0, Op.getOperand(FirstArg),
+                           SDValue());
+  Chain = DAG.getCopyToReg(Chain, DL, AArch64::X1,
+                           Op.getOperand(FirstArg + 1), Chain.getValue(1));
+  if (!IsJump)
+    Chain = DAG.getCopyToReg(Chain, DL, AArch64::X2, Op.getOperand(2),
+                             Chain.getValue(1));
+  SDValue Glue = Chain.getValue(1);
+
+  const auto *GCS = mdconst::extract_or_null<ConstantInt>(
+      MF.getFunction().getParent()->getModuleFlag("guarded-control-stack"));
+  const bool HasGCS = GCS && !GCS->isZero();
+  SmallVector<SDValue, 8> Ops;
+  Ops.push_back(DAG.getTargetConstant(HasGCS, DL, MVT::i32));
+  if (IsJump) {
+    Ops.append({DAG.getRegister(AArch64::X0, MVT::i64),
+                DAG.getRegister(AArch64::X1, MVT::i64),
+                DAG.getRegisterMask(
+                    TRI->getCallPreservedMask(MF, CallingConv::C)),
+                Chain, Glue});
+    return SDValue(DAG.getMachineNode(AArch64::FIBER_JUMP, DL,
+                                      DAG.getVTList(MVT::Other, MVT::Glue),
+                                      Ops),
+                   0);
+  }
+
+  Ops.append({DAG.getRegister(AArch64::X0, MVT::i64),
+              DAG.getRegister(AArch64::X1, MVT::i64),
+              DAG.getRegister(AArch64::X2, MVT::i64),
+              DAG.getRegisterMask(TRI->getFiberSwitchPreservedMask()), Chain,
+              Glue});
+  SDNode *Switch =
+      DAG.getMachineNode(AArch64::FIBER_SWITCH, DL,
+                         DAG.getVTList(MVT::Other, MVT::Glue), Ops);
+  return DAG.getCopyFromReg(SDValue(Switch, 0), DL, AArch64::X1, MVT::i64,
+                            SDValue(Switch, 1));
+}
+
 SDValue AArch64TargetLowering::LowerINTRINSIC_VOID(SDValue Op,
                                                    SelectionDAG &DAG) const {
   unsigned IntNo = Op.getConstantOperandVal(1);
@@ -6752,6 +6830,9 @@ SDValue AArch64TargetLowering::LowerINTRINSIC_VOID(SDValue Op,
   switch (IntNo) {
   default:
     return SDValue(); // Don't custom lower most intrinsics.
+  case Intrinsic::fiber_switch:
+  case Intrinsic::fiber_jump:
+    return LowerFiberSwitch(Op, *Subtarget, DAG);
   case Intrinsic::aarch64_prefetch: {
     SDValue Chain = Op.getOperand(0);
     SDValue Addr = Op.getOperand(2);
@@ -6800,6 +6881,9 @@ SDValue AArch64TargetLowering::LowerINTRINSIC_W_CHAIN(SDValue Op,
   switch (IntNo) {
   default:
     return SDValue(); // Don't custom lower most intrinsics.
+  case Intrinsic::fiber_switch:
+  case Intrinsic::fiber_jump:
+    return LowerFiberSwitch(Op, *Subtarget, DAG);
   case Intrinsic::aarch64_svc:
   case Intrinsic::aarch64_hvc: {
     // The MSVC __svc/__hvc intrinsic takes the 16-bit instruction immediate as
@@ -35172,6 +35256,11 @@ bool AArch64TargetLowering::shouldLocalize(
 }
 
 bool AArch64TargetLowering::fallBackToDAGISel(const Instruction &Inst) const {
+  if (auto *CB = dyn_cast<CallBase>(&Inst))
+    if (CB->getIntrinsicID() == Intrinsic::fiber_switch ||
+        CB->getIntrinsicID() == Intrinsic::fiber_jump)
+      return true;
+
   // Fallback for scalable vectors.
   // Note that with -aarch64-enable-gisel-sve, we allow scalable vector types
   // for all instructions, regardless of whether they are actually supported.

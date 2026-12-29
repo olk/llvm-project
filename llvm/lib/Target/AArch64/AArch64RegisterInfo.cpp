@@ -336,6 +336,10 @@ const uint32_t *AArch64RegisterInfo::getTLSCallPreservedMask() const {
   return CSR_AArch64_TLS_ELF_RegMask;
 }
 
+const uint32_t *AArch64RegisterInfo::getFiberSwitchPreservedMask() const {
+  return CSR_AArch64_FiberSwitch_RegMask;
+}
+
 void AArch64RegisterInfo::UpdateCustomCallPreservedMask(MachineFunction &MF,
                                                  const uint32_t **Mask) const {
   uint32_t *UpdatedMask = MF.allocateRegMask();

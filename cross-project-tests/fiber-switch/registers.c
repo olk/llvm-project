@@ -1,18 +1,23 @@
 // Values that are live across a switch survive, although the other fiber changes
 // all registers.
 
-// RUN: %clang_x64 -O0 %s -o %t && %t
-// RUN: %clang_x64 -O2 %s -o %t && %t
-// RUN: %clang_x64 -O2 -fPIC %s -o %t && %t
-// RUN: %clang_x64 -O2 -fno-omit-frame-pointer %s -o %t && %t
-// RUN: %clang_x64 -O2 -fcf-protection=full %s -o %t && %t
-// RUN: %clang_x64 -O2 -mretpoline %s -o %t && %t
+// RUN: %if fiber-switch-x64 %{ %clang_x64 -O0 %s -o %t && %t %}
+// RUN: %if fiber-switch-x64 %{ %clang_x64 -O2 %s -o %t && %t %}
+// RUN: %if fiber-switch-x64 %{ %clang_x64 -O2 -fPIC %s -o %t && %t %}
+// RUN: %if fiber-switch-x64 %{ %clang_x64 -O2 -fno-omit-frame-pointer %s -o %t && %t %}
+// RUN: %if fiber-switch-x64 %{ %clang_x64 -O2 -fcf-protection=full %s -o %t && %t %}
+// RUN: %if fiber-switch-x64 %{ %clang_x64 -O2 -mretpoline %s -o %t && %t %}
 // RUN: %if fiber-switch-x86 %{ %clang_x86 -O0 -msse2 %s -o %t && %t %}
 // RUN: %if fiber-switch-x86 %{ %clang_x86 -O2 -msse2 %s -o %t && %t %}
 // RUN: %if fiber-switch-x86 %{ %clang_x86 -O2 -fPIC -msse2 %s -o %t && %t %}
 // RUN: %if fiber-switch-x86 %{ %clang_x86 -O2 -fno-omit-frame-pointer -msse2 %s -o %t && %t %}
 // RUN: %if fiber-switch-x86 %{ %clang_x86 -O2 -fcf-protection=full -msse2 %s -o %t && %t %}
 // RUN: %if fiber-switch-x86 %{ %clang_x86 -O2 -mretpoline -msse2 %s -o %t && %t %}
+// RUN: %if fiber-switch-aarch64 %{ %clang_aarch64 -O0 %s -o %t && %t %}
+// RUN: %if fiber-switch-aarch64 %{ %clang_aarch64 -O2 %s -o %t && %t %}
+// RUN: %if fiber-switch-aarch64 %{ %clang_aarch64 -O2 -fPIC %s -o %t && %t %}
+// RUN: %if fiber-switch-aarch64 %{ %clang_aarch64 -O2 -fno-omit-frame-pointer %s -o %t && %t %}
+// RUN: %if fiber-switch-aarch64 %{ %clang_aarch64 -O2 -mbranch-protection=standard %s -o %t && %t %}
 
 #include "Inputs/fiber-switch.h"
 
@@ -32,6 +37,26 @@ STACK(Stack);
 #define INTEGERS                                                               \
   "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12",   \
       "r13", "r14", "r15"
+#elif defined(__aarch64__)
+#define VECTORS(X)                                                             \
+      X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) \
+      X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15) \
+      X(16) X(17) X(18) X(19) X(20) X(21) X(22) X(23) \
+      X(24) X(25) X(26) X(27) X(28) X(29) X(30) X(31)
+// x19 and x29 are preserved by a switch.
+#define SET_INTEGERS                                                           \
+    "mov x0, #-1; mov x1, #-1; mov x2, #-1; mov x3, #-1;" \
+    "mov x4, #-1; mov x5, #-1; mov x6, #-1; mov x7, #-1;" \
+    "mov x8, #-1; mov x9, #-1; mov x10, #-1; mov x11, #-1;" \
+    "mov x12, #-1; mov x13, #-1; mov x14, #-1; mov x15, #-1;" \
+    "mov x16, #-1; mov x17, #-1; mov x18, #-1; mov x20, #-1;" \
+    "mov x21, #-1; mov x22, #-1; mov x23, #-1; mov x24, #-1;" \
+    "mov x25, #-1; mov x26, #-1; mov x27, #-1; mov x28, #-1;"
+#define INTEGERS                                                               \
+    "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", \
+    "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", \
+    "x16", "x17", "x18", "x20", "x21", "x22", "x23", "x24", \
+    "x25", "x26", "x27", "x28"
 #else
 #define VECTORS(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7)
 #define SET_INTEGERS                                                           \
@@ -39,10 +64,16 @@ STACK(Stack);
   "mov $-1, %%esi; mov $-1, %%edi;"
 #define INTEGERS "eax", "ebx", "ecx", "edx", "esi", "edi"
 #endif
+
+#ifdef __aarch64__
+#define SET_XMM(N) "movi v" #N ".16b, #1;"
+#define XMM(N) , "v" #N
+#else
 #define SET_XMM(N) "pcmpeqd %%xmm" #N ", %%xmm" #N ";"
 #define SET_YMM(N) "vpcmpeqd %%ymm" #N ", %%ymm" #N ", %%ymm" #N ";"
 #define XMM(N) , "xmm" #N
 #define YMM(N) , "ymm" #N
+#endif
 
 #define DEFINE_FIBER(Name, Set, Reg, Attr)                                     \
   ENTRY Attr static void Name(void *Self, void *Value) {                       \
@@ -59,7 +90,11 @@ STACK(Stack);
 #define EACH(I, N)                                                             \
   _Pragma("clang loop unroll(full)") for (int I = 0; I != N; ++I)
 
+#ifdef __aarch64__
+typedef int Vector __attribute__((vector_size(16)));
+#else
 typedef double Vector __attribute__((vector_size(32)));
+#endif
 
 // The compiler keeps the elements of the arrays in registers. There are not
 // enough registers for all of them.
@@ -100,20 +135,26 @@ typedef double Vector __attribute__((vector_size(32)));
 
 #define AVX2 __attribute__((target("avx2")))
 DEFINE_FIBER(fiber, SET_XMM, XMM, )
+#ifndef __aarch64__
 DEFINE_FIBER(fiberAVX, SET_YMM, YMM, AVX2)
+#endif
 DEFINE_WORK(fewValues, 3, 1, )
 DEFINE_WORK(manyValues, 14, 6, )
+#ifndef __aarch64__
 DEFINE_WORK(fewValuesAVX, 3, 1, AVX2)
 DEFINE_WORK(manyValuesAVX, 14, 6, AVX2)
+#endif
 
 int main(void) {
   __builtin_fiber_init(Fiber, Stack + sizeof(Stack), (Entry)fiber);
   fewValues(hide(100));
   manyValues(hide(200));
+#ifndef __aarch64__
   if (__builtin_cpu_supports("avx2")) {
     __builtin_fiber_init(Fiber, Stack + sizeof(Stack), (Entry)fiberAVX);
     fewValuesAVX(hide(300));
     manyValuesAVX(hide(400));
   }
+#endif
   return 0;
 }

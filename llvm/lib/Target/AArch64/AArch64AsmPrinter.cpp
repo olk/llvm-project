@@ -163,6 +163,7 @@ public:
       HwasanMemaccessTuple;
   std::map<HwasanMemaccessTuple, MCSymbol *> HwasanMemaccessSymbols;
   void LowerKCFI_CHECK(const MachineInstr &MI);
+  void LowerFIBER(const MachineInstr &MI);
   void LowerHWASAN_CHECK_MEMACCESS(const MachineInstr &MI);
   void emitHwasanMemaccessSymbols(Module &M);
 
@@ -790,6 +791,99 @@ void AArch64AsmPrinter::LowerKCFI_CHECK(const MachineInstr &MI) {
   unsigned ESR = 0x8000 | ((TypeIndex & 31) << 5) | (AddrIndex & 31);
   EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::BRK).addImm(ESR));
   OutStreamer->emitLabel(Pass);
+}
+
+void AArch64AsmPrinter::LowerFIBER(const MachineInstr &MI) {
+  const bool IsJump = MI.getOpcode() == AArch64::FIBER_JUMP;
+  const bool HasGCS = MI.getOperand(0).getImm() != 0;
+
+  // Change to the guarded control stack of the other fiber if the thread uses
+  // one. Word 5 of the state of a fiber is the address of the token on its
+  // guarded control stack.
+  if (HasGCS) {
+    MCSymbol *NoGCS = OutContext.createTempSymbol("fiber_no_gcs");
+    emitMOVZ(AArch64::X16, 1, 0);
+    EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::HINT).addImm(40)); // chkfeat x16
+    EmitToStreamer(*OutStreamer,
+                   MCInstBuilder(AArch64::CBNZX)
+                       .addReg(AArch64::X16)
+                       .addExpr(MCSymbolRefExpr::create(NoGCS, OutContext)));
+    EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::LDRXui)
+                                     .addReg(AArch64::X16)
+                                     .addReg(AArch64::X0)
+                                     .addImm(5));
+    EmitToStreamer(*OutStreamer,
+                   MCInstBuilder(AArch64::GCSSS1).addReg(AArch64::X16));
+    EmitToStreamer(*OutStreamer,
+                   MCInstBuilder(AArch64::GCSSS2).addReg(AArch64::X17));
+    if (!IsJump)
+      EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::STRXui)
+                                       .addReg(AArch64::X17)
+                                       .addReg(AArch64::X2)
+                                       .addImm(5));
+    OutStreamer->emitLabel(NoGCS);
+  }
+
+  MCSymbol *Resume = nullptr;
+  if (!IsJump) {
+    Resume = OutContext.createTempSymbol("fiber_resume");
+    EmitToStreamer(*OutStreamer,
+                   MCInstBuilder(AArch64::ADR)
+                       .addReg(AArch64::X16)
+                       .addExpr(MCSymbolRefExpr::create(Resume, OutContext)));
+    EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::ADDXri)
+                                     .addReg(AArch64::X17)
+                                     .addReg(AArch64::SP)
+                                     .addImm(0)
+                                     .addImm(0));
+    EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::STPXi)
+                                     .addReg(AArch64::X17)
+                                     .addReg(AArch64::FP)
+                                     .addReg(AArch64::X2)
+                                     .addImm(0));
+    EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::STPXi)
+                                     .addReg(AArch64::X16)
+                                     .addReg(AArch64::X19)
+                                     .addReg(AArch64::X2)
+                                     .addImm(2));
+  }
+  EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::LDPXi)
+                                   .addReg(AArch64::X17)
+                                   .addReg(AArch64::FP)
+                                   .addReg(AArch64::X0)
+                                   .addImm(0));
+  EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::LDRXui)
+                                   .addReg(AArch64::X16)
+                                   .addReg(AArch64::X0)
+                                   .addImm(2));
+  // A fiber that starts has no caller, which ends the unwinding.
+  emitMovXReg(AArch64::LR, AArch64::XZR);
+  EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::ADDXri)
+                                   .addReg(AArch64::SP)
+                                   .addReg(AArch64::X17)
+                                   .addImm(0)
+                                   .addImm(0));
+  EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::BR).addReg(AArch64::X16));
+
+  if (STI->hardenSlsRetBr()) {
+    if (STI->hasSB()) {
+      EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::SB));
+    } else {
+      EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::DSB).addImm(0xf));
+      EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::ISB).addImm(0xf));
+    }
+  }
+
+  if (!IsJump) {
+    OutStreamer->emitLabel(Resume);
+    if (AArch64FI->branchTargetEnforcement())
+      EmitToStreamer(*OutStreamer,
+                     MCInstBuilder(AArch64::HINT).addImm(36)); // bti j
+    EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::LDRXui)
+                                     .addReg(AArch64::X19)
+                                     .addReg(AArch64::X0)
+                                     .addImm(3));
+  }
 }
 
 void AArch64AsmPrinter::LowerHWASAN_CHECK_MEMACCESS(const MachineInstr &MI) {
@@ -4013,6 +4107,11 @@ void AArch64AsmPrinter::emitInstructionImpl(const MachineInstr *MI) {
 
   case AArch64::KCFI_CHECK:
     LowerKCFI_CHECK(*MI);
+    return;
+
+  case AArch64::FIBER_SWITCH:
+  case AArch64::FIBER_JUMP:
+    LowerFIBER(*MI);
     return;
 
   case AArch64::HWASAN_CHECK_MEMACCESS:

@@ -1,9 +1,12 @@
 // A thunk for indirect branches writes below the stack pointer of the fiber that
 // it resumes. A function that switches must not keep local variables there,
-// although it does not call another function.
+// although it does not call another function. AArch64 has no red zone, but the
+// test still checks that the locals of a leaf function survive a switch.
 
-// RUN: %clang_x64 -O0 -mretpoline %s -o %t && %t
-// RUN: %clang_x64 -O2 -mretpoline %s -o %t && %t
+// RUN: %if fiber-switch-x64 %{ %clang_x64 -O0 -mretpoline %s -o %t && %t %}
+// RUN: %if fiber-switch-x64 %{ %clang_x64 -O2 -mretpoline %s -o %t && %t %}
+// RUN: %if fiber-switch-aarch64 %{ %clang_aarch64 -O0 %s -o %t && %t %}
+// RUN: %if fiber-switch-aarch64 %{ %clang_aarch64 -O2 %s -o %t && %t %}
 
 #include "Inputs/fiber-switch.h"
 

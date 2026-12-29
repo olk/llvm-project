@@ -1,22 +1,26 @@
 // RUN: %clang_cc1 -triple x86_64-linux-gnu -fsyntax-only -verify %s
 // RUN: %clang_cc1 -triple i386-unknown-freebsd -fsyntax-only -verify %s
 // RUN: %clang_cc1 -triple x86_64-linux-gnu -fsyntax-only -fsanitize=safe-stack -DNO_FIBERS -verify=safestack %s
+// RUN: %clang_cc1 -triple x86_64-linux-gnu -fsyntax-only -fsanitize=shadow-call-stack -DNO_FIBERS -verify=scs %s
 // RUN: %clang_cc1 -triple x86_64-linux-gnux32 -fsyntax-only -DNO_FIBERS -verify=target %s
 // RUN: %clang_cc1 -triple x86_64-pc-windows-msvc -fsyntax-only -DNO_FIBERS -verify=target %s
 // RUN: %clang_cc1 -triple x86_64-apple-darwin -fsyntax-only -DNO_FIBERS -verify=target %s
-// RUN: %clang_cc1 -triple aarch64-linux-gnu -fsyntax-only -DNO_FIBERS -verify=target %s
+// RUN: %clang_cc1 -triple riscv64-linux-gnu -fsyntax-only -DNO_FIBERS -verify=target %s
+// RUN: %clang_cc1 -triple aarch64-linux-gnu -fsyntax-only -verify %s
 
 void entry(void *, void *);
 
 void init(void *state, char *top) {
   __builtin_fiber_init(state, top, entry); // #init
   // safestack-error@#init {{builtin cannot be used with '-fsanitize=safe-stack'}}
+  // scs-error@#init {{builtin cannot be used with '-fsanitize=shadow-call-stack'}}
   // target-error@#init {{builtin is not supported on this target}}
 }
 
 void *resume(void *from, void *to, void *value) {
   return __builtin_fiber_switch(from, to, value); // #switch
   // safestack-error@#switch {{builtin cannot be used with '-fsanitize=safe-stack'}}
+  // scs-error@#switch {{builtin cannot be used with '-fsanitize=shadow-call-stack'}}
   // target-error@#switch {{builtin is not supported on this target}}
 }
 
@@ -24,6 +28,7 @@ void *resume(void *from, void *to, void *value) {
 _Noreturn void finish(void *to, void *value) {
   __builtin_fiber_jump(to, value); // #jump
   // safestack-error@#jump {{builtin cannot be used with '-fsanitize=safe-stack'}}
+  // scs-error@#jump {{builtin cannot be used with '-fsanitize=shadow-call-stack'}}
   // target-error@#jump {{builtin is not supported on this target}}
 }
 

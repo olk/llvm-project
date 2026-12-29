@@ -370,6 +370,15 @@ public:
   bool isTargetELF() const { return TargetTriple.isOSBinFormatELF(); }
   bool isTargetMachO() const { return TargetTriple.isOSBinFormatMachO(); }
 
+  /// Returns true if llvm.fiber.switch and llvm.fiber.jump can be lowered.
+  /// Other object formats keep the bounds of the stack of a thread, and
+  /// other ABIs do not preserve the registers that the switch would have
+  /// to restore.
+  bool hasFiberSwitch() const {
+    return isTargetELF() && !isTargetILP32() && !isLFI() && hasFPARMv8() &&
+           TargetTriple.getEnvironment() != Triple::PAuthTest;
+  }
+
   bool isTargetILP32() const {
     return TargetTriple.isArch32Bit() ||
            TargetTriple.getEnvironment() == Triple::GNUILP32;

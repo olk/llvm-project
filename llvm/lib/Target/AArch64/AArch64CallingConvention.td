@@ -618,6 +618,10 @@ def CSR_AArch64_AAPCS : CalleeSavedRegs<(add X19, X20, X21, X22, X23, X24,
 // code that needs X18 to be preserved.
 def CSR_AArch64_AAPCS_X18 : CalleeSavedRegs<(add X18, CSR_AArch64_AAPCS)>;
 
+// When a fiber is resumed, only the frame pointer and the base pointer have
+// the values from before the switch.
+def CSR_AArch64_FiberSwitch : CalleeSavedRegs<(add X19, FP)>;
+
 // Win64 has unwinding codes for an (FP,LR) pair, save_fplr and save_fplr_x.
 // We put FP before LR, so that frame lowering logic generates (FP,LR) pairs,
 // and not (LR,FP) pairs.

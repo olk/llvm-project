@@ -8,9 +8,16 @@
 
 // UNSUPPORTED: c++03, c++11, c++14, c++17
 // UNSUPPORTED: no-fiber-context
-// REQUIRES: target={{x86_64-(.+-)?linux.*}}
+// REQUIRES: target={{(x86_64|aarch64)-(.+-)?linux.*}}
 
-// ADDITIONAL_COMPILE_FLAGS: -fcf-protection=full
+// The compile flags of this file are per target, because each architecture
+// spells the option differently.
+// ADDITIONAL_COMPILE_FLAGS(target=x86_64-linux-gnu): -fcf-protection=full
+// ADDITIONAL_COMPILE_FLAGS(target=x86_64-unknown-linux-gnu): -fcf-protection=full
+// ADDITIONAL_COMPILE_FLAGS(target=x86_64-pc-linux-gnu): -fcf-protection=full
+// ADDITIONAL_COMPILE_FLAGS(target=aarch64-linux-gnu): -mbranch-protection=gcs
+// ADDITIONAL_COMPILE_FLAGS(target=aarch64-unknown-linux-gnu): -mbranch-protection=gcs
+// ADDITIONAL_COMPILE_FLAGS(target=aarch64-pc-linux-gnu): -mbranch-protection=gcs
 
 // <experimental/fiber_context>
 
@@ -28,7 +35,15 @@
 
 using std::experimental::fiber_context;
 
+#if defined(__x86_64__)
 [[gnu::noinline, gnu::target("shstk")]] unsigned long long shadow_stack_pointer() { return __builtin_ia32_rdsspq(0); }
+#else
+[[gnu::noinline]] unsigned long long shadow_stack_pointer() {
+  unsigned long long result;
+  asm volatile("mrs %0, s3_3_c2_c5_1" : "=r"(result)); // GCSPR_EL0
+  return result;
+}
+#endif
 
 [[gnu::noinline]] int recurse(int depth) {
   int result = 0;

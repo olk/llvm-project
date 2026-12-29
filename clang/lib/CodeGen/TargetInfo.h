@@ -216,6 +216,10 @@ public:
     llvm_unreachable("target has no fibers");
   }
 
+  /// Emits code that runs before a switch between fibers. Implements
+  /// __builtin_fiber_switch and __builtin_fiber_jump.
+  virtual void emitFiberSwitchPrologue(CodeGen::CodeGenFunction &CGF) const {}
+
   /// Performs a target specific test of a floating point value for things
   /// like IsNaN, Infinity, ... Nullptr is returned if no implementation
   /// exists.

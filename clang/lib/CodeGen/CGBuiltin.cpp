@@ -5745,12 +5745,14 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     Value *From = EmitScalarExpr(E->getArg(0));
     Value *To = EmitScalarExpr(E->getArg(1));
     Value *Arg = EmitScalarExpr(E->getArg(2));
+    getTargetHooks().emitFiberSwitchPrologue(*this);
     return RValue::get(Builder.CreateCall(
         CGM.getIntrinsic(Intrinsic::fiber_switch), {From, To, Arg}));
   }
   case Builtin::BI__builtin_fiber_jump: {
     Value *To = EmitScalarExpr(E->getArg(0));
     Value *Arg = EmitScalarExpr(E->getArg(1));
+    getTargetHooks().emitFiberSwitchPrologue(*this);
     Builder.CreateCall(CGM.getIntrinsic(Intrinsic::fiber_jump), {To, Arg});
 
     // The fiber does not continue; mark this as unreachable.

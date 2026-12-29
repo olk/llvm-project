@@ -11743,7 +11743,7 @@ def err_builtin_longjmp_unsupported : Error<
 def err_builtin_setjmp_unsupported : Error<
   "__builtin_setjmp is not supported for the current target">;
 def err_builtin_fiber_safe_stack : Error<
-  "builtin cannot be used with '-fsanitize=safe-stack'">;
+  "builtin cannot be used with '-fsanitize=%0'">;
 
 def err_builtin_longjmp_invalid_val : Error<
   "argument to __builtin_longjmp must be a constant 1">;

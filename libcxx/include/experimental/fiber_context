@@ -106,14 +106,23 @@ _LIBCPP_PUSH_MACROS
 #    endif
 
 // Linux provides shadow stacks for 64-bit programs.
-#    if defined(__x86_64__) && defined(__linux__)
+#    if (defined(__x86_64__) || defined(__aarch64__)) && defined(__linux__)
 #      define _LIBCPP_FIBER_HAS_SHADOW_STACK 1
 #    else
 #      define _LIBCPP_FIBER_HAS_SHADOW_STACK 0
 #    endif
 
+// The translation unit is compiled to use them.
+#    if _LIBCPP_FIBER_HAS_SHADOW_STACK &&                                             \
+        ((defined(__x86_64__) && defined(__CET__) && (__CET__ & 2)) ||                   \
+         (defined(__aarch64__) && defined(__ARM_FEATURE_GCS_DEFAULT)))
+#      define _LIBCPP_FIBER_USES_SHADOW_STACK 1
+#    else
+#      define _LIBCPP_FIBER_USES_SHADOW_STACK 0
+#    endif
+
 extern "C" {
-#    if __has_feature(address_sanitizer)
+#    if __has_feature(address_sanitizer) || __has_feature(hwaddress_sanitizer)
 _LIBCPP_EXPORTED_FROM_ABI void __sanitizer_start_switch_fiber(void**, const void*, std::size_t);
 _LIBCPP_EXPORTED_FROM_ABI void __sanitizer_finish_switch_fiber(void*, const void**, std::size_t*);
 #    elif __has_feature(memory_sanitizer)
@@ -183,6 +192,8 @@ _LIBCPP_EXPORTED_FROM_ABI void __deallocate_fiber_shadow_stack(void* __shadow_st
 // use the same fiber_context.
 #    if __has_feature(address_sanitizer)
 inline namespace __asan {
+#    elif __has_feature(hwaddress_sanitizer)
+inline namespace __hwasan {
 #    elif __has_feature(memory_sanitizer)
 inline namespace __msan {
 #    elif __has_feature(thread_sanitizer)
@@ -207,11 +218,11 @@ struct __fiber_state {
   // Identifies the thread that owns the fiber. A fiber that has not run yet has no owner.
   __fiber_exception_state* __owner_;
 
-#    if __has_feature(address_sanitizer) || __has_feature(memory_sanitizer)
+#    if __has_feature(address_sanitizer) || __has_feature(hwaddress_sanitizer) || __has_feature(memory_sanitizer)
   const void* __stack_bottom_;
   size_t __stack_size_;
 #    endif
-#    if __has_feature(address_sanitizer)
+#    if __has_feature(address_sanitizer) || __has_feature(hwaddress_sanitizer)
   void* __fake_stack_;
 #    elif __has_feature(thread_sanitizer)
   void* __tsan_fiber_;
@@ -239,11 +250,11 @@ _LIBCPP_HIDE_FROM_ABI _LIBCPP_ALWAYS_INLINE inline void
 __after_creation([[__maybe_unused__]] __fiber_state& __state,
                  [[__maybe_unused__]] span<byte> __stack,
                  [[__maybe_unused__]] byte* __stack_end) noexcept {
-#    if __has_feature(address_sanitizer) || __has_feature(memory_sanitizer)
+#    if __has_feature(address_sanitizer) || __has_feature(hwaddress_sanitizer) || __has_feature(memory_sanitizer)
   __state.__stack_bottom_ = __stack.data();
   __state.__stack_size_   = __stack.size();
 #    endif
-#    if __has_feature(address_sanitizer)
+#    if __has_feature(address_sanitizer) || __has_feature(hwaddress_sanitizer)
   __state.__fake_stack_ = nullptr;
 #    elif __has_feature(thread_sanitizer)
   __state.__tsan_fiber_ = ::__tsan_create_fiber(0);
@@ -264,7 +275,7 @@ _LIBCPP_HIDE_FROM_ABI _LIBCPP_ALWAYS_INLINE inline void
 __before_switch([[__maybe_unused__]] __fiber_state& __self,
                 [[__maybe_unused__]] __fiber_state& __next,
                 [[__maybe_unused__]] bool __ends = false) noexcept {
-#    if __has_feature(address_sanitizer)
+#    if __has_feature(address_sanitizer) || __has_feature(hwaddress_sanitizer)
   ::__sanitizer_start_switch_fiber(
       __ends ? nullptr : &__self.__fake_stack_, __next.__stack_bottom_, __next.__stack_size_);
 #    elif __has_feature(memory_sanitizer)
@@ -285,7 +296,7 @@ __before_switch([[__maybe_unused__]] __fiber_state& __self,
 // The running fiber, whose state was __self, has been started or resumed. __previous is the state of the previous one.
 _LIBCPP_HIDE_FROM_ABI _LIBCPP_ALWAYS_INLINE inline void
 __after_switch([[__maybe_unused__]] __fiber_state& __self, [[__maybe_unused__]] __fiber_state& __previous) noexcept {
-#    if __has_feature(address_sanitizer)
+#    if __has_feature(address_sanitizer) || __has_feature(hwaddress_sanitizer)
   ::__sanitizer_finish_switch_fiber(__self.__fake_stack_, &__previous.__stack_bottom_, &__previous.__stack_size_);
 #    elif __has_feature(memory_sanitizer)
   ::__msan_finish_switch_fiber(&__previous.__stack_bottom_, &__previous.__stack_size_);
@@ -360,8 +371,13 @@ struct __fiber_stack_deleter {
 inline constexpr size_t __fiber_stack_gap = 16;
 
 // The stack that a fiber needs in addition to its __fiber_record. The unwinder uses up to 6 KiB on x86-64 and 3 KiB on
-// i386 for an exception. If the CPU has AVX-512, the dynamic linker can add 2 KiB on x86-64.
+// i386 for an exception. If the CPU has AVX-512, the dynamic linker can add 2 KiB on x86-64. On AArch64, unwinding
+// takes up to 9 KiB with LLVM's libunwind.
+#    if defined(__aarch64__)
+inline constexpr size_t __min_fiber_stack_size = 16 * 1024;
+#    else
 inline constexpr size_t __min_fiber_stack_size = (sizeof(void*) == 8 ? 12 : 8) * 1024;
+#    endif
 
 // The size of the shadow stack for a stack of __size bytes. Each call needs at least as much of the stack as of the
 // shadow stack, but only a split stack can grow.
@@ -478,7 +494,7 @@ private:
     byte* __storage = __stack.data() + __stack.size() - sizeof(_Record);
     __storage -= reinterpret_cast<uintptr_t>(__storage) % alignof(_Record);
 
-#    if _LIBCPP_FIBER_HAS_SHADOW_STACK && defined(__CET__) && (__CET__ & 2)
+#    if _LIBCPP_FIBER_USES_SHADOW_STACK
     const size_t __shadow_stack_size = experimental::__fiber_shadow_stack_size(__stack.size());
     void* __token                    = nullptr;
     void* const __shadow_stack       = experimental::__allocate_fiber_shadow_stack(__shadow_stack_size, __token);
@@ -497,7 +513,7 @@ private:
     __builtin_fiber_init(
         __record->__registers_, __stack_end, reinterpret_cast<void (*)(void*, void*)>(&__run<_Record>));
 
-#    if _LIBCPP_FIBER_HAS_SHADOW_STACK && defined(__CET__) && (__CET__ & 2)
+#    if _LIBCPP_FIBER_USES_SHADOW_STACK
     __guard.__complete();
     __record->__registers_[5] = __token;
     __record->__shadow_stack_ = __shadow_stack;
@@ -634,14 +650,16 @@ private:
 #    ifdef __SPLIT_STACK__
 } // namespace __split_stack
 #    endif
-#    if __has_feature(address_sanitizer) || __has_feature(memory_sanitizer) || __has_feature(thread_sanitizer)
-} // namespace __asan, __msan or __tsan
+#    if __has_feature(address_sanitizer) || __has_feature(hwaddress_sanitizer) || __has_feature(memory_sanitizer) ||  \
+        __has_feature(thread_sanitizer)
+} // namespace __asan, __hwasan, __msan or __tsan
 #    endif
 } // namespace __fiber_context_v1
 _LIBCPP_END_EXPLICIT_ABI_ANNOTATIONS
 _LIBCPP_END_NAMESPACE_EXPERIMENTAL
 
 #    undef _LIBCPP_FIBER_ENTRY
+#    undef _LIBCPP_FIBER_USES_SHADOW_STACK
 
 _LIBCPP_POP_MACROS
 

@@ -7409,10 +7409,12 @@ bool Sema::BuiltinFiber(unsigned BuiltinID, CallExpr *TheCall) {
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported)
            << TheCall->getSourceRange();
 
-  // All fibers of a thread would use the same unsafe stack.
-  if (getLangOpts().Sanitize.has(SanitizerKind::SafeStack))
+  // All fibers of a thread would use the same unsafe stack or shadow call stack.
+  const bool SafeStack      = getLangOpts().Sanitize.has(SanitizerKind::SafeStack);
+  const bool ShadowCallStack = getLangOpts().Sanitize.has(SanitizerKind::ShadowCallStack);
+  if (SafeStack || ShadowCallStack)
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_fiber_safe_stack)
-           << TheCall->getSourceRange();
+           << (SafeStack ? "safe-stack" : "shadow-call-stack") << TheCall->getSourceRange();
 
   if (BuiltinID != Builtin::BI__builtin_fiber_init)
     return false;

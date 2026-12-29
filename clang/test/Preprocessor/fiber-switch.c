@@ -4,10 +4,13 @@
 // RUN: %clang_cc1 -E -triple i386-linux-gnu -x c++ %s | FileCheck %s --check-prefixes=YES,SIZE32
 // RUN: %clang_cc1 -E -triple x86_64-linux-gnu -x c++ -ffiber-stack-size=20000 %s | FileCheck %s --check-prefixes=YES,SIZE
 // RUN: %clang_cc1 -E -triple x86_64-linux-gnu -x c++ -fsanitize=safe-stack %s | FileCheck %s --check-prefixes=NO,NOSIZE
+// RUN: %clang_cc1 -E -triple x86_64-linux-gnu -x c++ -fsanitize=shadow-call-stack %s | FileCheck %s --check-prefixes=NO,NOSIZE
 // RUN: %clang_cc1 -E -triple x86_64-linux-gnux32 -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
 // RUN: %clang_cc1 -E -triple x86_64-pc-windows-msvc -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
 // RUN: %clang_cc1 -E -triple x86_64-apple-darwin -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
-// RUN: %clang_cc1 -E -triple aarch64-linux-gnu -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
+// RUN: %clang_cc1 -E -triple riscv64-linux-gnu -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
+// RUN: %clang_cc1 -E -triple aarch64-linux-gnu %s | FileCheck %s --check-prefixes=YES,NOSIZE
+// RUN: %clang_cc1 -E -triple aarch64-linux-gnu -x c++ %s | FileCheck %s --check-prefixes=YES,SIZE64
 
 // YES: builtins: 1 1 1
 // NO: builtins: 0 0 0

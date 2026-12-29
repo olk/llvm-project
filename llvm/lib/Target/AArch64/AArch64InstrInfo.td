@@ -3877,6 +3877,20 @@ def : Pat<(AArch64tlsdesc_callseq texternalsym:$sym),
 def : Pat<(AArch64tlsdesc_auth_callseq texternalsym:$sym),
           (TLSDESC_AUTH_CALLSEQ texternalsym:$sym)>;
 
+// Switching between fibers. The state of the other fiber is in x0, the value
+// for it in x1, and the state of this fiber in x2. When a fiber continues,
+// only x29 and x19 have the values from before the switch. The sequence is
+// written by the AsmPrinter.
+let isCall = 1, hasSideEffects = 1, mayLoad = 1, mayStore = 1, Uses = [SP],
+    Defs = [X16, X17, LR, NZCV] in {
+def FIBER_SWITCH : Pseudo<(outs), (ins i32imm:$gcs), []>, Sched<[]> {
+  let Size = 80;
+}
+def FIBER_JUMP : Pseudo<(outs), (ins i32imm:$gcs), []>, Sched<[]> {
+  let Size = 52;
+}
+}
+
 //===----------------------------------------------------------------------===//
 // Conditional branch (immediate) instruction.
 //===----------------------------------------------------------------------===//

@@ -1,18 +1,23 @@
 // Exceptions and backtraces work on the stack of a fiber, before and after a
 // switch.
 
-// RUN: %clangxx_x64 -O0 %s -o %t && %t
-// RUN: %clangxx_x64 -O2 %s -o %t && %t
-// RUN: %clangxx_x64 -O2 -fPIC %s -o %t && %t
-// RUN: %clangxx_x64 -O2 -fno-omit-frame-pointer %s -o %t && %t
-// RUN: %clangxx_x64 -O2 -fcf-protection=full %s -o %t && %t
-// RUN: %clangxx_x64 -O2 -mretpoline %s -o %t && %t
+// RUN: %if fiber-switch-x64 %{ %clangxx_x64 -O0 %s -o %t && %t %}
+// RUN: %if fiber-switch-x64 %{ %clangxx_x64 -O2 %s -o %t && %t %}
+// RUN: %if fiber-switch-x64 %{ %clangxx_x64 -O2 -fPIC %s -o %t && %t %}
+// RUN: %if fiber-switch-x64 %{ %clangxx_x64 -O2 -fno-omit-frame-pointer %s -o %t && %t %}
+// RUN: %if fiber-switch-x64 %{ %clangxx_x64 -O2 -fcf-protection=full %s -o %t && %t %}
+// RUN: %if fiber-switch-x64 %{ %clangxx_x64 -O2 -mretpoline %s -o %t && %t %}
 // RUN: %if fiber-switch-x86 %{ %clangxx_x86 -O0 %s -o %t && %t %}
 // RUN: %if fiber-switch-x86 %{ %clangxx_x86 -O2 %s -o %t && %t %}
 // RUN: %if fiber-switch-x86 %{ %clangxx_x86 -O2 -fPIC %s -o %t && %t %}
 // RUN: %if fiber-switch-x86 %{ %clangxx_x86 -O2 -fno-omit-frame-pointer %s -o %t && %t %}
 // RUN: %if fiber-switch-x86 %{ %clangxx_x86 -O2 -fcf-protection=full %s -o %t && %t %}
 // RUN: %if fiber-switch-x86 %{ %clangxx_x86 -O2 -mretpoline %s -o %t && %t %}
+// RUN: %if fiber-switch-aarch64 %{ %clangxx_aarch64 -O0 %s -o %t && %t %}
+// RUN: %if fiber-switch-aarch64 %{ %clangxx_aarch64 -O2 %s -o %t && %t %}
+// RUN: %if fiber-switch-aarch64 %{ %clangxx_aarch64 -O2 -fPIC %s -o %t && %t %}
+// RUN: %if fiber-switch-aarch64 %{ %clangxx_aarch64 -O2 -fno-omit-frame-pointer %s -o %t && %t %}
+// RUN: %if fiber-switch-aarch64 %{ %clangxx_aarch64 -O2 -mbranch-protection=standard %s -o %t && %t %}
 
 #include "Inputs/fiber-switch.h"
 #include <unwind.h>

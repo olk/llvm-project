@@ -1772,6 +1772,11 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
 
 #### Arm and AArch64 Support
 
+- Added support for the `__builtin_fiber_init`, `__builtin_fiber_switch` and
+  `__builtin_fiber_jump` builtins on AArch64 GNU/Linux. They use the same state
+  layout as GCC's builtins and call `__arm_za_disable` before a switch. The port
+  was tested in QEMU.
+
 - Added support for the following Arm processors (command-line identifiers in
   parentheses):
 

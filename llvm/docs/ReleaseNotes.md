@@ -339,6 +339,12 @@ Makes programs 10x faster by doing Special New Thing.
 
 ### Changes to the AArch64 Backend
 
+* Added support for the `llvm.fiber.switch` and `llvm.fiber.jump` intrinsics
+  for switching between fibers. The switch preserves `x29` and `x19` and handles
+  guarded control stacks, branch target identification and straight-line
+  speculation hardening; functions with streaming interface or body or with ZA
+  state are rejected.
+
 * Added support for C2-Pro, C2-Ultra and Neoverse N4 CPUs.
 
 * Added support for hardening return address signing against PACMAN attacks.

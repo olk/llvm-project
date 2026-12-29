@@ -211,6 +211,12 @@ public:
   bool supportsCpuSupports() const override { return true; }
   bool checkArithmeticFenceSupported() const override { return true; }
 
+  bool hasFiberSwitch() const override {
+    const llvm::Triple &T = getTriple();
+    return T.isOSBinFormatELF() && getPointerWidth(LangAS::Default) == 64 &&
+           !HasNoFP && !T.isLFI() && getABI() != "pauthtest";
+  }
+
   bool hasBFloat16Type() const override;
 
   CallingConvCheckResult checkCallingConvention(CallingConv CC) const override;

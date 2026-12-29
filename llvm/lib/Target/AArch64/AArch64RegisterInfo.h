@@ -73,6 +73,9 @@ public:
   // normal calls, so they need a different mask to represent this.
   const uint32_t *getTLSCallPreservedMask() const;
 
+  // The registers that a switch to another fiber preserves.
+  const uint32_t *getFiberSwitchPreservedMask() const;
+
   const uint32_t *getSMStartStopCallPreservedMask() const;
   const uint32_t *SMEABISupportRoutinesCallPreservedMaskFromX0() const;
 

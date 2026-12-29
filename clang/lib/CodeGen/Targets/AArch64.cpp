@@ -136,6 +136,17 @@ public:
     return "mov\tfp, fp\t\t// marker for objc_retainAutoreleaseReturnValue";
   }
 
+  void emitFiberInit(CodeGen::CodeGenFunction &CGF, llvm::Value *State,
+                     llvm::Value *StackTop, llvm::Value *Entry) const override {
+    llvm::Value *Null = llvm::ConstantPointerNull::get(CGF.VoidPtrTy);
+    Address StateAddr(State, CGF.VoidPtrTy, CGF.getPointerAlign());
+    CGF.Builder.CreateStore(StackTop, StateAddr);
+    CGF.Builder.CreateStore(Null, CGF.Builder.CreateConstInBoundsGEP(StateAddr, 1));
+    CGF.Builder.CreateStore(Entry, CGF.Builder.CreateConstInBoundsGEP(StateAddr, 2));
+  }
+
+  void emitFiberSwitchPrologue(CodeGen::CodeGenFunction &CGF) const override;
+
   int getDwarfEHStackPointer(CodeGen::CodeGenModule &M) const override {
     return 31;
   }
@@ -1215,6 +1226,28 @@ static void diagnoseIfNeedsFPReg(DiagnosticsEngine &Diags,
 // If we are using a hard-float ABI, but do not have floating point registers,
 // then report an error for any function arguments or returns which would be
 // passed in floating-pint registers.
+void AArch64TargetCodeGenInfo::emitFiberSwitchPrologue(CodeGen::CodeGenFunction &CGF) const {
+  // A function that uses ZA can have a lazy save in progress. It is described
+  // by TPIDR2_EL0, which belongs to the thread, not to the fiber. Commit the
+  // save before switching stacks. libgcc has this function since GCC 14.
+  llvm::LLVMContext &Ctx = CGF.getLLVMContext();
+  llvm::Module &M        = CGF.CGM.getModule();
+  llvm::Function *F      = M.getFunction("__arm_za_disable");
+  if (!F) {
+    F = llvm::Function::Create(llvm::FunctionType::get(llvm::Type::getVoidTy(Ctx), false),
+                               llvm::GlobalValue::ExternalWeakLinkage, "__arm_za_disable", &M);
+    F->setCallingConv(llvm::CallingConv::C);
+    F->addFnAttr(llvm::Attribute::NoUnwind);
+  }
+  llvm::BasicBlock *CallBlock     = CGF.createBasicBlock("fiber_za_disable");
+  llvm::BasicBlock *ContinueBlock = CGF.createBasicBlock("fiber_switch_continue");
+  CGF.Builder.CreateCondBr(CGF.Builder.CreateIsNull(F), ContinueBlock, CallBlock);
+  CGF.EmitBlock(CallBlock);
+  CGF.Builder.CreateCall(F);
+  CGF.Builder.CreateBr(ContinueBlock);
+  CGF.EmitBlock(ContinueBlock);
+}
+
 void AArch64TargetCodeGenInfo::checkFunctionABI(
     CodeGenModule &CGM, const FunctionDecl *FuncDecl) const {
   const AArch64ABIInfo &ABIInfo = getABIInfo<AArch64ABIInfo>();

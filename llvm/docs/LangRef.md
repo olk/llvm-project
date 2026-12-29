@@ -15785,8 +15785,12 @@ after the call. Any thread can be the first one to resume a new fiber.
 The {ref}`floating-point environment <floatenv>` and the signal mask belong to
 the thread. The intrinsic neither saves nor changes them.
 
-This intrinsic is only implemented for x86 targets that use ELF, except for x32.
-There, the state consists of the following pointers:
+This intrinsic is implemented for x86 targets that use ELF, except for x32, and
+for AArch64 targets that use ELF with 64-bit pointers and the AAPCS64 ABI. The
+state consists of the following pointers; elements that a target does not use
+are free for it.
+
+On x86:
 
 | Element | Content |
 | --- | --- |
@@ -15803,6 +15807,25 @@ the first two arguments of a function (with the calling convention
 state whose third element is the address of a function that does not return. The
 stack pointer in this state has to be the one that the function expects at its
 entry. A return address of zero ends the unwinding of the stack.
+
+On AArch64:
+
+| Element | Content |
+| --- | --- |
+| 0 | The stack pointer. |
+| 1 | The frame pointer (`x29`). |
+| 2 | The address at which the fiber continues. |
+| 3 | The value of `x19`. A function can use `x19` as its base pointer, so that its value is live across a switch. The code at the point at which a fiber continues reads the value from element 3 of its own state. |
+| 4 | Unused. |
+| 5 | The address of a restore token on the guarded control stack of the fiber. It is used if the module has the flag `guarded-control-stack` and the program runs with a guarded control stack. |
+
+The fiber that is resumed finds the address of its state in `x0` and the third
+argument in `x1`. These are the registers for the first two arguments of a
+function. A new fiber can therefore be started with a state whose third element
+is the address of a function that does not return. The stack pointer in this
+state has to be the one that the function expects at its entry; element 1 is
+zero and the return address register `x30` is zero. A return address of zero
+ends the unwinding of the stack.
 
 (int_fiber_jump)=
 

@@ -1,15 +1,20 @@
 // The order in which fibers run and the values that they pass to each other.
 
-// RUN: %clang_x64 -O0 %s -o %t && %t
-// RUN: %clang_x64 -O2 %s -o %t && %t
-// RUN: %clang_x64 -O2 -fPIC %s -o %t && %t
-// RUN: %clang_x64 -O2 -fno-omit-frame-pointer %s -o %t && %t
-// RUN: %clang_x64 -O2 -mcmodel=large %s -o %t && %t
-// RUN: %clang_x64 -O2 -mlvi-cfi %s -o %t && %t
+// RUN: %if fiber-switch-x64 %{ %clang_x64 -O0 %s -o %t && %t %}
+// RUN: %if fiber-switch-x64 %{ %clang_x64 -O2 %s -o %t && %t %}
+// RUN: %if fiber-switch-x64 %{ %clang_x64 -O2 -fPIC %s -o %t && %t %}
+// RUN: %if fiber-switch-x64 %{ %clang_x64 -O2 -fno-omit-frame-pointer %s -o %t && %t %}
+// RUN: %if fiber-switch-x64 %{ %clang_x64 -O2 -mcmodel=large %s -o %t && %t %}
+// RUN: %if fiber-switch-x64 %{ %clang_x64 -O2 -mlvi-cfi %s -o %t && %t %}
 // RUN: %if fiber-switch-x86 %{ %clang_x86 -O0 %s -o %t && %t %}
 // RUN: %if fiber-switch-x86 %{ %clang_x86 -O2 %s -o %t && %t %}
 // RUN: %if fiber-switch-x86 %{ %clang_x86 -O2 -fPIC %s -o %t && %t %}
 // RUN: %if fiber-switch-x86 %{ %clang_x86 -O2 -fno-omit-frame-pointer %s -o %t && %t %}
+// RUN: %if fiber-switch-aarch64 %{ %clang_aarch64 -O0 %s -o %t && %t %}
+// RUN: %if fiber-switch-aarch64 %{ %clang_aarch64 -O2 %s -o %t && %t %}
+// RUN: %if fiber-switch-aarch64 %{ %clang_aarch64 -O2 -fPIC %s -o %t && %t %}
+// RUN: %if fiber-switch-aarch64 %{ %clang_aarch64 -O2 -fno-omit-frame-pointer %s -o %t && %t %}
+// RUN: %if fiber-switch-aarch64 %{ %clang_aarch64 -O2 -mbranch-protection=standard %s -o %t && %t %}
 
 #include "Inputs/fiber-switch.h"
 #include <string.h>

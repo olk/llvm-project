@@ -141,10 +141,22 @@ _LIBCPP_EXPORTED_FROM_ABI void __deallocate_fiber_stack(span<byte> stack) noexce
 }
 
 #  if _LIBCPP_FIBER_HAS_SHADOW_STACK
-[[gnu::target("shstk")]] _LIBCPP_EXPORTED_FROM_ABI void* __allocate_fiber_shadow_stack(size_t size, void*& token) {
+#    if defined(__x86_64__)
+[[gnu::target("shstk")]]
+#    endif
+_LIBCPP_EXPORTED_FROM_ABI void* __allocate_fiber_shadow_stack(size_t size, void*& token) {
+#    if defined(__x86_64__)
   // The instruction does nothing if there is no shadow stack.
   if (__builtin_ia32_rdsspq(0) == 0)
     return nullptr;
+#    else
+  // CHKFEAT clears the bit of a feature that is enabled. A hint instruction
+  // on a processor without guarded control stacks leaves the bit set.
+  register unsigned long __features __asm__("x16") = 1;
+  asm volatile("hint #40" : "+r"(__features));
+  if (__features != 0)
+    return nullptr;
+#    endif
   const size_t page_size = static_cast<size_t>(::sysconf(_SC_PAGESIZE));
   size                   = (size + page_size - 1) & ~(page_size - 1);
   // Shadow stacks are not writable. The kernel puts a restore token on the new one.
