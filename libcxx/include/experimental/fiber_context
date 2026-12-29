@@ -371,8 +371,8 @@ struct __fiber_stack_deleter {
 inline constexpr size_t __fiber_stack_gap = 16;
 
 // The stack that a fiber needs in addition to its __fiber_record. The unwinder uses up to 6 KiB on x86-64 and 3 KiB on
-// i386 for an exception. If the CPU has AVX-512, the dynamic linker can add 2 KiB on x86-64. On AArch64 and RISC-V
-// 64-bit, unwinding takes up to 9 KiB with LLVM's libunwind.
+// i386 for an exception. If the CPU has AVX-512, the dynamic linker can add 2 KiB on x86-64. Unwinding takes up to
+// 9 KiB on AArch64 and 10 KiB on RISC-V 64-bit with LLVM's libunwind.
 #    if defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 64)
 inline constexpr size_t __min_fiber_stack_size = 16 * 1024;
 #    else

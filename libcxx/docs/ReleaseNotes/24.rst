@@ -93,10 +93,12 @@ Improvements and New Features
 
 - Added ``<experimental/fiber_context>`` with ``std::experimental::fiber_context`` from P0876R24, which runs code on
   several stacks in one thread. It is guarded by ``-fexperimental-library`` and needs C++20 and a compiler with
-  ``__builtin_fiber_switch``. Clang provides it for x86-64 and i386 on systems that use ELF, and for AArch64 GNU/Linux.
-  On AArch64 the smallest accepted stack is 16 KiB, guarded control stacks are supported with
-  ``-mbranch-protection=gcs``, and the port was tested in QEMU only. As an extension, ``std::experimental::unwind``
-  ends a suspended fiber and destroys the objects on its stack. See :doc:`/DesignDocs/FiberContext`.
+  ``__builtin_fiber_switch``. Clang provides it for x86-64 and i386 on systems that use ELF, for AArch64 GNU/Linux
+  and for RISC-V 64-bit GNU/Linux. On AArch64 and RISC-V 64-bit the smallest accepted stack is 16 KiB; guarded
+  control stacks are supported on AArch64 with ``-mbranch-protection=gcs``, while RISC-V does not support
+  ``-fcf-protection=return`` or ``-fsplit-stack`` yet. The AArch64 and RISC-V ports were tested in QEMU only. As an
+  extension, ``std::experimental::unwind`` ends a suspended fiber and destroys the objects on its stack. See
+  :doc:`/DesignDocs/FiberContext`.
 
 Deprecations and Removals
 -------------------------

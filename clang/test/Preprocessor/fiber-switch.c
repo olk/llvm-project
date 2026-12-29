@@ -8,7 +8,13 @@
 // RUN: %clang_cc1 -E -triple x86_64-linux-gnux32 -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
 // RUN: %clang_cc1 -E -triple x86_64-pc-windows-msvc -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
 // RUN: %clang_cc1 -E -triple x86_64-apple-darwin -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
-// RUN: %clang_cc1 -E -triple riscv64-linux-gnu -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
+// RUN: %clang_cc1 -E -triple riscv64-linux-gnu %s | FileCheck %s --check-prefixes=YES,NOSIZE
+// RUN: %clang_cc1 -E -triple riscv64-linux-gnu -x c++ %s | FileCheck %s --check-prefixes=YES,SIZE64
+// RUN: %clang_cc1 -E -triple riscv64-linux-gnu -target-abi lp64 -x c++ %s | FileCheck %s --check-prefixes=YES,SIZE64
+// RUN: %clang_cc1 -E -triple riscv64-linux-gnu -target-abi lp64f -x c++ %s | FileCheck %s --check-prefixes=YES,SIZE64
+// RUN: %clang_cc1 -E -triple riscv32-linux-gnu -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
+// RUN: %clang_cc1 -E -triple riscv64-linux-gnu -target-abi lp64e -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
+// RUN: %clang_cc1 -E -triple riscv64-linux-gnu -target-feature +zimop -fcf-protection=return -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
 // RUN: %clang_cc1 -E -triple aarch64-linux-gnu %s | FileCheck %s --check-prefixes=YES,NOSIZE
 // RUN: %clang_cc1 -E -triple aarch64-linux-gnu -x c++ %s | FileCheck %s --check-prefixes=YES,SIZE64
 

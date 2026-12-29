@@ -485,8 +485,9 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
 
 - Added `__builtin_fiber_init`, `__builtin_fiber_switch` and
   `__builtin_fiber_jump`, which run code on several stacks in one thread. They
-  are available for x86-64 and i386 on systems that use ELF, and compatible with
-  the builtins of GCC. libc++ uses them for `std::experimental::fiber_context`.
+  are available for x86-64 and i386 on systems that use ELF, for AArch64
+  GNU/Linux and for RISC-V 64-bit GNU/Linux, and compatible with the builtins of
+  GCC. libc++ uses them for `std::experimental::fiber_context`.
 
 ### New Compiler Flags
 
@@ -1848,6 +1849,12 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
   longer searched.
 
 #### RISC-V Support
+
+- Added support for the `__builtin_fiber_init`, `__builtin_fiber_switch` and
+  `__builtin_fiber_jump` builtins on RISC-V 64-bit GNU/Linux with the lp64,
+  lp64f and lp64d ABIs. They use the same state layout as GCC's builtins and
+  save the base pointer `s1` in word 3; `-fcf-protection=return` is not
+  supported. The port was tested in QEMU.
 
 - Added CodeGen support for the ACLIC v0.20 `preemptible` and `push-pop`
   interrupt attribute kinds.

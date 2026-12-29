@@ -1,6 +1,7 @@
 // RUN: %clang_cc1 -triple x86_64-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,X64
 // RUN: %clang_cc1 -triple i386-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,X86
 // RUN: %clang_cc1 -triple aarch64-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,A64
+// RUN: %clang_cc1 -triple riscv64-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,RV
 
 // The state of a new fiber: the stack pointer behind a return address of zero,
 // a frame pointer of zero, and the address of the function that is called.
@@ -28,6 +29,11 @@
 // A64-NEXT:      store ptr null, ptr [[FP]], align 8
 // A64-NEXT:      [[PC:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i64 16
 // A64-NEXT:      store ptr [[ENTRY]], ptr [[PC]], align 8
+// RV-NEXT:       store ptr [[TOP]], ptr [[STATE]], align 8
+// RV-NEXT:       [[FP:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i64 8
+// RV-NEXT:       store ptr null, ptr [[FP]], align 8
+// RV-NEXT:       [[PC:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i64 16
+// RV-NEXT:       store ptr [[ENTRY]], ptr [[PC]], align 8
 // CHECK-NEXT:    ret void
 void init(void *state, void *top, void (*entry)(void *, void *)) {
   __builtin_fiber_init(state, top, entry);

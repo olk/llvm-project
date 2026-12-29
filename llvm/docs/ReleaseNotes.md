@@ -184,7 +184,9 @@ Makes programs 10x faster by doing Special New Thing.
 
 * Added the `llvm.fiber.switch` and `llvm.fiber.jump` intrinsics, which suspend
   the running function and continue another one on a different stack. They are
-  only implemented for x86 targets that use ELF.
+  implemented for x86 targets that use ELF, for AArch64 targets that use ELF
+  with 64-bit pointers and the AAPCS64 ABI, and for RISC-V targets that use ELF
+  with 64-bit pointers and the lp64, lp64f and lp64d ABIs.
 
 ### Changes to LLVM infrastructure
 
@@ -459,6 +461,11 @@ Makes programs 10x faster by doing Special New Thing.
 ### Changes to the PowerPC Backend
 
 ### Changes to the RISC-V Backend
+
+* Added support for the `llvm.fiber.switch` and `llvm.fiber.jump` intrinsics.
+  The switch preserves only `s0` and `s1`, saves `s1` in word 3 of the state,
+  uses a PC-relative address for the continuation, and a jump through `t2` needs
+  no landing pad.
 
 * Added support for processor aliases.
 * Added `-mcpu=xt-c9501fdvt` and `-mcpu=xt-c9501fdvkt` for the XuanTie C950 processor.

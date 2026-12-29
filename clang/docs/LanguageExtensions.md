@@ -4712,12 +4712,24 @@ stack; functions with the streaming-compatible interface are allowed. GCC allows
 a switch in functions with ZA state, so code must put the switch in a function
 without ZA state to be portable between the two compilers.
 
+On RISC-V 64-bit, `state[0]`, `state[1]`, `state[2]` and `state[3]` hold the
+stack pointer, the frame pointer `s0`, the address at which the fiber continues
+and the base pointer `s1`. `state[4]` and `state[5]` are unused. GCC ignores
+`state[3]`, so fibers created by Clang and GCC can resume each other. The back
+end rejects a switch with a shadow stack (the software shadow call stack or the
+hardware shadow stack of Zicfiss), in a function with matrix state, or when a
+register that the sequence uses is reserved. A jump uses `t2` (`x7`), which
+needs no landing pad with Zicfiss.
+
 The builtins are available for x86-64 and i386 on systems that use ELF, but not
-for x32, and for AArch64 on ELF systems with 64-bit pointers and FP registers,
-except the `pauthtest` ABI and LFI. Use `__has_builtin(__builtin_fiber_switch)`
-or the macro `__GCC_HAVE_FIBER_SWITCH` to test for them. They cannot be used with
-`-fsanitize=safe-stack` or `-fsanitize=shadow-call-stack`, or in functions with
-speculative load hardening.
+for x32, for AArch64 on ELF systems with 64-bit pointers and FP registers, except
+the `pauthtest` ABI and LFI, and for RISC-V on ELF systems with 64-bit pointers
+and the `lp64`, `lp64f` or `lp64d` ABI. On RISC-V, they cannot be used with
+`-fcf-protection=return`, and `-fsplit-stack` is not supported yet. Use
+`__has_builtin(__builtin_fiber_switch)` or the macro `__GCC_HAVE_FIBER_SWITCH`
+to test for them. They cannot be used with `-fsanitize=safe-stack` or
+`-fsanitize=shadow-call-stack`, or in functions with speculative load hardening.
+The RISC-V port was tested in QEMU.
 
 ### C++ standard library support
 

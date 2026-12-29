@@ -217,6 +217,12 @@ public:
     return false;
   }
 
+  bool hasFiberSwitch() const override {
+    const llvm::Triple &T = getTriple();
+    return T.isOSBinFormatELF() &&
+           (ABI == "lp64" || ABI == "lp64f" || ABI == "lp64d");
+  }
+
   void setMaxAtomicWidth() override {
     MaxAtomicPromoteWidth = 128;
 

@@ -5,7 +5,10 @@
 // RUN: %clang_cc1 -triple x86_64-linux-gnux32 -fsyntax-only -DNO_FIBERS -verify=target %s
 // RUN: %clang_cc1 -triple x86_64-pc-windows-msvc -fsyntax-only -DNO_FIBERS -verify=target %s
 // RUN: %clang_cc1 -triple x86_64-apple-darwin -fsyntax-only -DNO_FIBERS -verify=target %s
-// RUN: %clang_cc1 -triple riscv64-linux-gnu -fsyntax-only -DNO_FIBERS -verify=target %s
+// RUN: %clang_cc1 -triple riscv64-linux-gnu -fsyntax-only -verify %s
+// RUN: %clang_cc1 -triple riscv32-linux-gnu -fsyntax-only -DNO_FIBERS -verify=target %s
+// RUN: %clang_cc1 -triple riscv64-linux-gnu -target-abi lp64e -fsyntax-only -DNO_FIBERS -verify=target %s
+// RUN: %clang_cc1 -triple riscv64-linux-gnu -target-feature +zimop -fcf-protection=return -fsyntax-only -DNO_FIBERS -verify=cfp %s
 // RUN: %clang_cc1 -triple aarch64-linux-gnu -fsyntax-only -verify %s
 
 void entry(void *, void *);
@@ -15,6 +18,7 @@ void init(void *state, char *top) {
   // safestack-error@#init {{builtin cannot be used with '-fsanitize=safe-stack'}}
   // scs-error@#init {{builtin cannot be used with '-fsanitize=shadow-call-stack'}}
   // target-error@#init {{builtin is not supported on this target}}
+  // cfp-error@#init {{builtin cannot be used with '-fcf-protection=return'}}
 }
 
 void *resume(void *from, void *to, void *value) {
@@ -22,6 +26,7 @@ void *resume(void *from, void *to, void *value) {
   // safestack-error@#switch {{builtin cannot be used with '-fsanitize=safe-stack'}}
   // scs-error@#switch {{builtin cannot be used with '-fsanitize=shadow-call-stack'}}
   // target-error@#switch {{builtin is not supported on this target}}
+  // cfp-error@#switch {{builtin cannot be used with '-fcf-protection=return'}}
 }
 
 // The builtin does not return.
@@ -30,6 +35,7 @@ _Noreturn void finish(void *to, void *value) {
   // safestack-error@#jump {{builtin cannot be used with '-fsanitize=safe-stack'}}
   // scs-error@#jump {{builtin cannot be used with '-fsanitize=shadow-call-stack'}}
   // target-error@#jump {{builtin is not supported on this target}}
+  // cfp-error@#jump {{builtin cannot be used with '-fcf-protection=return'}}
 }
 
 #ifndef NO_FIBERS

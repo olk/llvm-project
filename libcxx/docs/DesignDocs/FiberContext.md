@@ -36,10 +36,10 @@ int main() {
 ## Availability
 
 The header needs C++20, `-fexperimental-library` and a compiler that provides `__builtin_fiber_switch`. Clang provides
-it for x86-64 and i386 on systems that use ELF, and for AArch64 GNU/Linux (tested in QEMU), see the [Clang
-documentation](https://clang.llvm.org/docs/LanguageExtensions.html#fiber-builtins). In all other cases the header can
-be included, but does not declare anything. The macro `__cpp_lib_experimental_fiber_context` is defined if the header
-provides the class.
+it for x86-64 and i386 on systems that use ELF, for AArch64 GNU/Linux and for RISC-V 64-bit GNU/Linux (both tested in
+QEMU), see the [Clang documentation](https://clang.llvm.org/docs/LanguageExtensions.html#fiber-builtins). In all other
+cases the header can be included, but does not declare anything. The macro `__cpp_lib_experimental_fiber_context` is
+defined if the header provides the class.
 
 As for all experimental features, there is no guarantee that the API or the ABI stays the same.
 
@@ -51,11 +51,11 @@ As for all experimental features, there is no guarantee that the API or the ABI 
   entry function object. The compiler option `-ffiber-stack-size=` changes it for the fibers that are created in a
   translation unit.
 - `fiber_context(F&& entry, span<byte> stack, D&& deleter)` accepts any alignment of `stack`. It throws
-  `std::length_error` if there are less than 16 KiB on AArch64, 12 KiB on other 64-bit targets or 8 KiB on 32-bit
-  targets, in addition to the entry function object, the deleter and about 150 bytes for the state of the fiber. An
-  exception needs up to 6 KiB (3 KiB on 32-bit targets) of this memory; on AArch64, unwinding a fiber takes up to
-  9.3 KiB with LLVM's libunwind. Nothing detects an overflow of such a stack. OpenBSD only allows memory that has
-  been mapped with `MAP_STACK`.
+  `std::length_error` if there are less than 16 KiB on AArch64 and RISC-V 64-bit, 12 KiB on other 64-bit targets or
+  8 KiB on 32-bit targets, in addition to the entry function object, the deleter and about 150 bytes for the state
+  of the fiber. An exception needs up to 6 KiB (3 KiB on 32-bit targets) of this memory; on AArch64, unwinding a fiber
+  takes up to 9.3 KiB with LLVM's libunwind, and on RISC-V 64-bit up to 10 KiB (8.5 KiB in Clang code, 9.8 KiB in GCC
+  code). Nothing detects an overflow of such a stack. OpenBSD only allows memory that has been mapped with `MAP_STACK`.
 - The deleter is called by the fiber that runs next, so that it can release the stack.
 - If a constructor throws an exception, the stack still belongs to the caller, and the deleter has neither been called
   nor moved from.
@@ -133,6 +133,12 @@ into the other fiber; GCC 14's libgcc and compiler-rt builtins with SME support 
 rejects a switch in a function with streaming interface or body or with ZA state, whereas GCC allows it in functions
 with ZA state. Functions with the streaming-compatible interface are allowed.
 
+On RISC-V 64-bit, the code saves `sp`, `s0`, the continuation address and `s1` in `state[0]`, `state[1]`, `state[2]`
+and `state[3]`; `state[4]` and `state[5]` are unused. GCC ignores `state[3]`, so fibers created by Clang and GCC can
+resume each other in both directions. The back end rejects a switch with a shadow stack (the software shadow call stack
+or the hardware shadow stack of Zicfiss), in a function with matrix state, or when a register that the sequence uses is
+reserved. A jump uses `t2` (`x7`), which needs no landing pad with Zicfiss.
+
 Each fiber has its own caught and uncaught exceptions, but the C++ ABI library only knows those of the running thread
 (`__cxa_eh_globals`). They are exchanged only if there are any when a fiber suspends itself. The address of this
 object also identifies the thread, and the header keeps it in a variable with thread storage duration.
@@ -147,8 +153,9 @@ when another stack is used. The header calls them if the translation unit is com
 state of a fiber then has more members, so that the class is in another inline namespace. A program that passes a
 `fiber_context` between functions with and without a sanitizer cannot be linked.
 
-On AArch64, the sanitizer tests and `library_stack.pass.cpp` were not run on hardware or in a system emulator; QEMU
-user-mode does not support them (it ignores `RLIMIT_AS`). They need AArch64 hardware or a full-system emulator.
+On AArch64 and RISC-V 64-bit, the sanitizer tests and `library_stack.pass.cpp` were not run on hardware or in a
+system emulator; QEMU user-mode does not support the stack limit check (it ignores `RLIMIT_AS`). They need hardware
+or a full-system emulator.
 
 ### Shadow stacks
 
@@ -165,14 +172,19 @@ On AArch64 GNU/Linux, guarded control stacks (GCS) are handled in the same way. 
 on compile options. QEMU user-mode emulates the instructions but does not write-protect shadow stacks; the test with an
 enabled GCS and a negative control without the token were run in QEMU.
 
+On RISC-V, hardware shadow stacks (Zicfiss) are not supported: Clang does not provide the builtins with
+`-fcf-protection=return`, and the back end rejects a switch in a function with the hardware or software shadow stack.
+QEMU user-mode does not enforce landing pads (Zicfilp); the jump uses `t2` (`x7`), which needs none, and the assembly
+was checked instead.
+
 ### Split stacks
 
 With `-fsplit-stack`, the stack of a fiber grows, also if the program provides it. The sizes above are those of the
 first segment. libgcc stores the segments for each thread, so that a switch also has to exchange this information.
 This takes about 20 ns. The class is in another inline namespace, like for the sanitizers. If the program runs with a
 shadow stack, that of a fiber has at least 8 MiB, because it cannot grow. AddressSanitizer does not know the segments of
-a stack, so that it can report errors that do not exist after a fiber has ended. On AArch64, `-fsplit-stack` is not
-supported yet, so fibers there always use fixed stacks.
+a stack, so that it can report errors that do not exist after a fiber has ended. On AArch64 and RISC-V, `-fsplit-stack`
+is not supported yet, so fibers there always use fixed stacks.
 
 ### Unwinder
 
@@ -181,3 +193,6 @@ linked with `-static-libgcc` and a shared libc++abi can contain two unwinders, a
 
 The AArch64 port was tested in QEMU with both unwinders, at `-O0` and `-O2`, and with and without
 `-mbranch-protection=standard`.
+
+The RISC-V 64-bit port was tested in QEMU with both unwinders, at `-O0` and `-O2`, and with `-fPIC`, `rv64gcv` and
+`-fcf-protection=branch`.
