@@ -934,6 +934,10 @@ RISCVTargetLowering::RISCVTargetLowering(const TargetMachine &TM,
     setOperationAction(ISD::CLEAR_CACHE, MVT::Other, Custom);
   }
 
+  // We want to custom lower some of our intrinsics.
+  setOperationAction({ISD::INTRINSIC_W_CHAIN, ISD::INTRINSIC_VOID}, MVT::Other,
+                     Custom);
+
   if (Subtarget.hasVInstructions()) {
     setBooleanVectorContents(ZeroOrNegativeOneBooleanContent);
 
@@ -950,9 +954,6 @@ RISCVTargetLowering::RISCVTargetLowering(const TargetMachine &TM,
     else
       setOperationAction({ISD::INTRINSIC_WO_CHAIN, ISD::INTRINSIC_W_CHAIN},
                          MVT::i64, Custom);
-
-    setOperationAction({ISD::INTRINSIC_W_CHAIN, ISD::INTRINSIC_VOID},
-                       MVT::Other, Custom);
 
     static const unsigned IntegerVPOps[] = {
         ISD::VP_SDIV,        ISD::VP_UDIV,        ISD::VP_SREM,
@@ -14656,12 +14657,73 @@ lowerFixedVectorSegLoadIntrinsics(unsigned IntNo, SDValue Op,
   return DAG.getMergeValues(Results, DL);
 }
 
+/// Lowers llvm.fiber.switch and llvm.fiber.jump. The fiber that is resumed
+/// finds the address of its state in a0 and the value in a1; the state of this
+/// fiber is in a2, so that the code at the point at which a fiber continues
+/// can use a0 for its own state, and a switch can also enter the first
+/// function of a fiber.
+static SDValue LowerFiberSwitch(SDValue Op, const RISCVSubtarget &Subtarget,
+                                SelectionDAG &DAG) {
+  SDLoc DL(Op);
+  MachineFunction &MF = DAG.getMachineFunction();
+  const RISCVRegisterInfo *TRI = Subtarget.getRegisterInfo();
+  const bool IsJump = Op.getConstantOperandVal(1) == Intrinsic::fiber_jump;
+  SDValue Chain = Op.getOperand(0);
+
+  if (!Subtarget.hasFiberSwitch()) {
+    DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
+        MF.getFunction(), "switch between fibers on this target",
+        DL.getDebugLoc()));
+    if (IsJump)
+      return Chain;
+    return DAG.getMergeValues({DAG.getUNDEF(Op.getValueType()), Chain}, DL);
+  }
+
+  const MVT PtrVT = Subtarget.getXLenVT();
+  const unsigned FirstArg = IsJump ? 2 : 3;
+  Chain = DAG.getCopyToReg(Chain, DL, RISCV::X10, Op.getOperand(FirstArg),
+                           SDValue());
+  Chain = DAG.getCopyToReg(Chain, DL, RISCV::X11, Op.getOperand(FirstArg + 1),
+                           Chain.getValue(1));
+  if (!IsJump)
+    Chain = DAG.getCopyToReg(Chain, DL, RISCV::X12, Op.getOperand(2),
+                             Chain.getValue(1));
+  SDValue Glue = Chain.getValue(1);
+
+  SmallVector<SDValue, 8> Ops;
+  // Operand 0 must not be a register, or debug info takes it for the callee
+  // of a call.
+  Ops.push_back(DAG.getTargetConstant(0, DL, MVT::i32));
+  if (IsJump) {
+    Ops.append(
+        {DAG.getRegister(RISCV::X10, PtrVT), DAG.getRegister(RISCV::X11, PtrVT),
+         DAG.getRegisterMask(TRI->getCallPreservedMask(MF, CallingConv::C)),
+         Chain, Glue});
+    return SDValue(DAG.getMachineNode(RISCV::PseudoFIBER_JUMP, DL,
+                                      DAG.getVTList(MVT::Other, MVT::Glue),
+                                      Ops),
+                   0);
+  }
+
+  Ops.append(
+      {DAG.getRegister(RISCV::X10, PtrVT), DAG.getRegister(RISCV::X11, PtrVT),
+       DAG.getRegister(RISCV::X12, PtrVT),
+       DAG.getRegisterMask(TRI->getFiberSwitchPreservedMask()), Chain, Glue});
+  SDNode *Switch = DAG.getMachineNode(
+      RISCV::PseudoFIBER_SWITCH, DL, DAG.getVTList(MVT::Other, MVT::Glue), Ops);
+  return DAG.getCopyFromReg(SDValue(Switch, 0), DL, RISCV::X11, PtrVT,
+                            SDValue(Switch, 1));
+}
+
 SDValue RISCVTargetLowering::LowerINTRINSIC_W_CHAIN(SDValue Op,
                                                     SelectionDAG &DAG) const {
   unsigned IntNo = Op.getConstantOperandVal(1);
   switch (IntNo) {
   default:
     break;
+  case Intrinsic::fiber_switch:
+  case Intrinsic::fiber_jump:
+    return LowerFiberSwitch(Op, Subtarget, DAG);
   case Intrinsic::riscv_seg2_load_mask:
   case Intrinsic::riscv_seg3_load_mask:
   case Intrinsic::riscv_seg4_load_mask:
@@ -14806,6 +14868,9 @@ SDValue RISCVTargetLowering::LowerINTRINSIC_VOID(SDValue Op,
   switch (IntNo) {
   default:
     break;
+  case Intrinsic::fiber_switch:
+  case Intrinsic::fiber_jump:
+    return LowerFiberSwitch(Op, Subtarget, DAG);
   case Intrinsic::riscv_seg2_store_mask:
   case Intrinsic::riscv_seg3_store_mask:
   case Intrinsic::riscv_seg4_store_mask:

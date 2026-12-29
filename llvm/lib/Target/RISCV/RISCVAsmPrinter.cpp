@@ -78,6 +78,8 @@ public:
         *OutStreamer->getTargetStreamer());
   }
 
+  void LowerFIBER(const MachineInstr &MI);
+
   void LowerSTACKMAP(MCStreamer &OutStreamer, StackMaps &SM,
                      const MachineInstr &MI);
 
@@ -355,6 +357,84 @@ void RISCVAsmPrinter::emitLpadAlignedCall(const MachineInstr &MI) {
   }
 }
 
+void RISCVAsmPrinter::LowerFIBER(const MachineInstr &MI) {
+  const bool IsJump = MI.getOpcode() == RISCV::PseudoFIBER_JUMP;
+
+  // The words of the state of a fiber that does not run. The layout and the
+  // registers in which the fiber finds the address of its state and the value
+  // for it are an ABI: a fiber can switch to code of another compiler. Clang
+  // stores the same words for __builtin_fiber_init.
+  enum : int {
+    StateSP = 0, // Stack pointer.
+    StateFP = 1, // Frame pointer (s0).
+    StatePC = 2, // Address at which the fiber continues.
+    StateBP = 3, // Base pointer (s1). LLVM can use s1 as a base pointer.
+  };
+  const int WordSize = 8;
+
+  MCSymbol *Resume = nullptr;
+  if (!IsJump) {
+    Resume = OutContext.createTempSymbol("fiber_resume");
+    MCSymbol *PCRELHi = OutContext.createNamedTempSymbol("pcrel_hi");
+    OutStreamer->emitLabel(PCRELHi);
+    const MCExpr *HiRef = MCSymbolRefExpr::create(Resume, OutContext);
+    const MCExpr *HiExpr =
+        MCSpecifierExpr::create(HiRef, RISCV::S_PCREL_HI, OutContext);
+    EmitToStreamer(
+        *OutStreamer,
+        MCInstBuilder(RISCV::AUIPC).addReg(RISCV::X5).addExpr(HiExpr));
+    const MCExpr *LoRef = MCSymbolRefExpr::create(PCRELHi, OutContext);
+    const MCExpr *LoExpr =
+        MCSpecifierExpr::create(LoRef, RISCV::S_PCREL_LO, OutContext);
+    EmitToStreamer(*OutStreamer, MCInstBuilder(RISCV::ADDI)
+                                     .addReg(RISCV::X5)
+                                     .addReg(RISCV::X5)
+                                     .addExpr(LoExpr));
+    EmitToStreamer(*OutStreamer, MCInstBuilder(RISCV::SD)
+                                     .addReg(RISCV::X5)
+                                     .addReg(RISCV::X12)
+                                     .addImm(StatePC * WordSize));
+    EmitToStreamer(*OutStreamer, MCInstBuilder(RISCV::SD)
+                                     .addReg(RISCV::X2)
+                                     .addReg(RISCV::X12)
+                                     .addImm(StateSP * WordSize));
+    EmitToStreamer(*OutStreamer, MCInstBuilder(RISCV::SD)
+                                     .addReg(RISCV::X8)
+                                     .addReg(RISCV::X12)
+                                     .addImm(StateFP * WordSize));
+    EmitToStreamer(*OutStreamer, MCInstBuilder(RISCV::SD)
+                                     .addReg(RISCV::X9)
+                                     .addReg(RISCV::X12)
+                                     .addImm(StateBP * WordSize));
+  }
+  EmitToStreamer(*OutStreamer, MCInstBuilder(RISCV::LD)
+                                   .addReg(RISCV::X7)
+                                   .addReg(RISCV::X10)
+                                   .addImm(StatePC * WordSize));
+  EmitToStreamer(*OutStreamer, MCInstBuilder(RISCV::LD)
+                                   .addReg(RISCV::X8)
+                                   .addReg(RISCV::X10)
+                                   .addImm(StateFP * WordSize));
+  EmitToStreamer(*OutStreamer, MCInstBuilder(RISCV::LD)
+                                   .addReg(RISCV::X2)
+                                   .addReg(RISCV::X10)
+                                   .addImm(StateSP * WordSize));
+  // A fiber that starts has no caller, which ends the unwinding.
+  EmitToStreamer(
+      *OutStreamer,
+      MCInstBuilder(RISCV::ADDI).addReg(RISCV::X1).addReg(RISCV::X0).addImm(0));
+  EmitToStreamer(
+      *OutStreamer,
+      MCInstBuilder(RISCV::JALR).addReg(RISCV::X0).addReg(RISCV::X7).addImm(0));
+  if (!IsJump) {
+    OutStreamer->emitLabel(Resume);
+    EmitToStreamer(*OutStreamer, MCInstBuilder(RISCV::LD)
+                                     .addReg(RISCV::X9)
+                                     .addReg(RISCV::X10)
+                                     .addImm(StateBP * WordSize));
+  }
+}
+
 // If the instruction has a nontemporal MachineMemOperand, emit an NTL hint
 // instruction before it. NTL hints are always safe to emit since they use
 // HINT encodings that are guaranteed not to trap
@@ -443,6 +523,10 @@ void RISCVAsmPrinter::emitInstruction(const MachineInstr *MI) {
   case RISCV::PseudoCALLLpadAlign:
   case RISCV::PseudoCALLIndirectLpadAlign:
     emitLpadAlignedCall(*MI);
+    return;
+  case RISCV::PseudoFIBER_SWITCH:
+  case RISCV::PseudoFIBER_JUMP:
+    LowerFIBER(*MI);
     return;
   }
 

@@ -44,6 +44,10 @@ def CSR_NoRegs : CalleeSavedRegs<(add)>;
 
 def CSR_IPRA : CalleeSavedRegs<(add X1)>;
 
+// When a fiber is resumed, only the frame pointer and the base pointer have
+// the values from before the switch.
+def CSR_RISCV_FiberSwitch : CalleeSavedRegs<(add X8, X9)>;
+
 // Interrupt handler needs to save/restore all registers that are used,
 // both Caller and Callee saved registers.
 def CSR_Interrupt : CalleeSavedRegs<(add X1, (sequence "X%u", 5, 31))>;

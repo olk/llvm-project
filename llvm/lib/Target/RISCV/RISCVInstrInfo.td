@@ -1938,6 +1938,21 @@ def PseudoCALLIndirectLpadAlign : Pseudo<(outs),
                                          []>,
                                   Sched<[WriteJalr, ReadJalr]>;
 
+// Switching between fibers. The state of the other fiber is in a0, the value
+// for it in a1, and the state of this fiber in a2. When a fiber continues,
+// only s0 and s1 have the values from before the switch. The sequence is
+// written by the AsmPrinter. Operand 0 is not a register so that debug info
+// does not take it for the callee of a call.
+let isCall = 1, hasSideEffects = 1, mayLoad = 1, mayStore = 1, Uses = [X2],
+    Defs = [X1, X5, X7] in {
+def PseudoFIBER_SWITCH : Pseudo<(outs), (ins i32imm:$flags), []>, Sched<[]> {
+  let Size = 48;
+}
+def PseudoFIBER_JUMP : Pseudo<(outs), (ins i32imm:$flags), []>, Sched<[]> {
+  let Size = 20;
+}
+}
+
 def : Pat<(riscv_sret_glue), (SRET)>;
 def : Pat<(riscv_mret_glue), (MRET)>;
 let Predicates = [HasStdExtSmrnmi] in

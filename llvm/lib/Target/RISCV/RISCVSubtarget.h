@@ -402,6 +402,17 @@ public:
   bool isTargetAndroid() const { return getTargetTriple().isAndroid(); }
   bool isTargetFuchsia() const { return getTargetTriple().isOSFuchsia(); }
 
+  /// Returns true if llvm.fiber.switch and llvm.fiber.jump can be lowered.
+  /// Other object formats keep the bounds of the stack of a thread, and other
+  /// ABIs do not preserve the registers that the switch has to restore.
+  bool hasFiberSwitch() const {
+    const Triple &TT = getTargetTriple();
+    return TT.isOSBinFormatELF() && is64Bit() &&
+           (TargetABI == RISCVABI::ABI::LP64 ||
+            TargetABI == RISCVABI::ABI::LP64F ||
+            TargetABI == RISCVABI::ABI::LP64D);
+  }
+
   bool useConstantPoolForLargeInts() const;
 
   // Maximum cost used for building integers, integers will be put into constant

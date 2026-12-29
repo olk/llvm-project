@@ -229,6 +229,10 @@ bool RISCVRegisterInfo::isAsmClobberable(const MachineFunction &MF,
   return !MF.getSubtarget().isRegisterReservedByUser(PhysReg);
 }
 
+const uint32_t *RISCVRegisterInfo::getFiberSwitchPreservedMask() const {
+  return CSR_RISCV_FiberSwitch_RegMask;
+}
+
 const uint32_t *RISCVRegisterInfo::getNoPreservedMask() const {
   return CSR_NoRegs_RegMask;
 }
