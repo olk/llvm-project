@@ -424,6 +424,8 @@ public:
 
   bool hasFiberSwitch() const override {
     const llvm::Triple &T = getTriple();
+    if (T.isOSBinFormatMachO())
+      return T.isArch64Bit() && T.isMacOSX();
     return T.isOSBinFormatELF() && !T.isX32() && !T.isLFI();
   }
 

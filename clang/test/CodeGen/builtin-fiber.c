@@ -1,4 +1,5 @@
 // RUN: %clang_cc1 -triple x86_64-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,X64
+// RUN: %clang_cc1 -triple x86_64-apple-macosx11.0.0 -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,X64
 // RUN: %clang_cc1 -triple i386-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,X86
 // RUN: %clang_cc1 -triple aarch64-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,A64
 // RUN: %clang_cc1 -triple riscv64-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,RV
