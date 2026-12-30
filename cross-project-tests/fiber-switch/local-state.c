@@ -13,6 +13,10 @@
 // RUN: %if fiber-switch-x86 %{ %clang_x86 -O2 -fno-omit-frame-pointer %s -o %t && %t %}
 // RUN: %if fiber-switch-x86 %{ %clang_x86 -O2 -fcf-protection=full %s -o %t && %t %}
 // RUN: %if fiber-switch-x86 %{ %clang_x86 -O2 -mretpoline %s -o %t && %t %}
+// RUN: %if fiber-switch-macos-x64 %{ %clang_macos-x64 -O0 %s -o %t && %t %}
+// RUN: %if fiber-switch-macos-x64 %{ %clang_macos-x64 -O2 %s -o %t && %t %}
+// RUN: %if fiber-switch-macos-x64 %{ %clang_macos-x64 -O2 -fomit-frame-pointer %s -o %t && %t %}
+// RUN: %if fiber-switch-macos-x64 %{ %clang_macos-x64 -O2 -fcf-protection=full %s -o %t && %t %}
 // RUN: %if fiber-switch-aarch64 %{ %clang_aarch64 -O0 %s -o %t && %t %}
 // RUN: %if fiber-switch-aarch64 %{ %clang_aarch64 -O2 %s -o %t && %t %}
 // RUN: %if fiber-switch-aarch64 %{ %clang_aarch64 -O2 -fPIC %s -o %t && %t %}
