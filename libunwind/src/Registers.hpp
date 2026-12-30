@@ -3163,6 +3163,10 @@ inline Registers_mips_o32::Registers_mips_o32(const void *registers) {
                 "mips_o32 float slot stride does not match the .S files");
   static_assert(sizeof(_floats) == 8 * 32,
                 "mips_o32 float area must cover f0-f31");
+  memcpy(_floats,
+         static_cast<const uint8_t *>(registers) +
+             offsetof(Registers_mips_o32, _floats),
+         sizeof(_floats));
 #endif
   memcpy(&_registers, static_cast<const uint8_t *>(registers),
          sizeof(_registers));
@@ -3170,6 +3174,9 @@ inline Registers_mips_o32::Registers_mips_o32(const void *registers) {
 
 inline Registers_mips_o32::Registers_mips_o32() {
   memset(&_registers, 0, sizeof(_registers));
+#ifdef __mips_hard_float
+  memset(&_floats, 0, sizeof(_floats));
+#endif
 }
 
 inline bool Registers_mips_o32::validRegister(int regNum) const {
@@ -3532,10 +3539,19 @@ inline Registers_mips_newabi::Registers_mips_newabi(const void *registers) {
                 "mips_newabi registers do not fit into unw_context_t");
   memcpy(&_registers, static_cast<const uint8_t *>(registers),
          sizeof(_registers));
+#ifdef __mips_hard_float
+  static_assert(sizeof(_registers) == 280,
+                "expected float registers to be at offset 280");
+  memcpy(_floats, static_cast<const uint8_t *>(registers) + sizeof(_registers),
+         sizeof(_floats));
+#endif
 }
 
 inline Registers_mips_newabi::Registers_mips_newabi() {
   memset(&_registers, 0, sizeof(_registers));
+#ifdef __mips_hard_float
+  memset(&_floats, 0, sizeof(_floats));
+#endif
 }
 
 inline bool Registers_mips_newabi::validRegister(int regNum) const {
