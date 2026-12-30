@@ -36,6 +36,16 @@
 // RUN: %if fiber-switch-s390x %{ %clang_s390x -O2 -march=z14 %s -o %t && %t %}
 // RUN: %if fiber-switch-s390x %{ %clang_s390x -O2 -mbackchain %s -o %t && %t %}
 // RUN: %if fiber-switch-s390x %{ %clang_s390x -O2 -fno-omit-frame-pointer %s -o %t && %t %}
+// RUN: %if fiber-switch-ppc64le %{ %clang_ppc64le -O0 %s -o %t && %t %}
+// RUN: %if fiber-switch-ppc64le %{ %clang_ppc64le -O2 %s -o %t && %t %}
+// RUN: %if fiber-switch-ppc64le %{ %clang_ppc64le -O2 -fPIC %s -o %t && %t %}
+// RUN: %if fiber-switch-ppc64le %{ %clang_ppc64le -O2 -fno-omit-frame-pointer %s -o %t && %t %}
+// RUN: %if fiber-switch-ppc64le-power10 %{ %clang_ppc64le -O2 -mcpu=power10 %s -o %t && %t %}
+// RUN: %if fiber-switch-ppc64be %{ %clang_ppc64be -O0 %s -o %t && %t %}
+// RUN: %if fiber-switch-ppc64be %{ %clang_ppc64be -O2 %s -o %t && %t %}
+// RUN: %if fiber-switch-ppc64be %{ %clang_ppc64be -O2 -fPIC %s -o %t && %t %}
+// RUN: %if fiber-switch-ppc64be %{ %clang_ppc64be -O2 -fno-omit-frame-pointer %s -o %t && %t %}
+// RUN: %if fiber-switch-ppc64be-power10 %{ %clang_ppc64be -O2 -mcpu=power10 %s -o %t && %t %}
 
 #include "Inputs/fiber-switch.h"
 
@@ -157,6 +167,24 @@ STACK(Stack);
   "lghi 6, -1; lghi 7, -1; lghi 8, -1; lghi 9, -1; lghi 10, -1; lghi 14, -1;"
 #define INTEGERS                                                               \
   "r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r14"
+#elif defined(__powerpc64__)
+#define VECTORS(X)                                                             \
+  X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7)                                      \
+  X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15)                                \
+  X(16) X(17) X(18) X(19) X(20) X(21) X(22) X(23)                              \
+  X(24) X(25) X(26) X(27) X(28) X(29) X(30) X(31)
+// r1, r2, r30 and r31 are preserved by a switch. r13 belongs to the thread.
+#define SET_INTEGERS                                                           \
+  "li 0, -1; li 3, -1; li 4, -1; li 5, -1; li 6, -1; li 7, -1; li 8, -1;"      \
+  "li 9, -1; li 10, -1; li 11, -1; li 12, -1; li 14, -1; li 15, -1;"           \
+  "li 16, -1; li 17, -1; li 18, -1; li 19, -1; li 20, -1; li 21, -1;"          \
+  "li 22, -1; li 23, -1; li 24, -1; li 25, -1; li 26, -1; li 27, -1;"          \
+  "li 28, -1; li 29, -1; mtlr 0; mtctr 0; mtcrf 255, 0;"
+#define INTEGERS                                                               \
+  "r0", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12", "r14",  \
+      "r15", "r16", "r17", "r18", "r19", "r20", "r21", "r22", "r23", "r24",    \
+      "r25", "r26", "r27", "r28", "r29", "lr", "ctr", "cr0", "cr1", "cr2",     \
+      "cr3", "cr4", "cr5", "cr6", "cr7"
 #else
 #define VECTORS(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7)
 #define SET_INTEGERS                                                           \
@@ -181,6 +209,20 @@ STACK(Stack);
 #else
 #define SET_XMM(N) "ldgr %%f" #N ", %%r0;"
 #define XMM(N) , "f" #N
+#endif
+#elif defined(__powerpc64__)
+// With VSX, the floating-point registers are parts of other vector registers.
+#ifdef __VSX__
+#define SET_FPR(N) "xxlxor " #N "," #N "," #N ";"
+#else
+#define SET_FPR(N) "fsub " #N "," #N "," #N ";"
+#endif
+#ifdef __ALTIVEC__
+#define SET_XMM(N) SET_FPR(N) "vspltisw " #N ", -1;"
+#define XMM(N) , "fr" #N, "v" #N
+#else
+#define SET_XMM(N) SET_FPR(N)
+#define XMM(N) , "fr" #N
 #endif
 #else
 #define SET_XMM(N) "pcmpeqd %%xmm" #N ", %%xmm" #N ";"
@@ -210,7 +252,8 @@ typedef double Vector __attribute__((vector_size(32)));
 #else
 typedef int Vector __attribute__((vector_size(16)));
 #endif
-#elif defined(__aarch64__) || defined(__riscv) || defined(__s390x__)
+#elif defined(__aarch64__) || defined(__riscv) || defined(__s390x__) ||         \
+    defined(__powerpc64__)
 typedef int Vector __attribute__((vector_size(16)));
 #else
 typedef double Vector __attribute__((vector_size(32)));
@@ -255,12 +298,12 @@ typedef double Vector __attribute__((vector_size(32)));
 
 #define AVX2 __attribute__((target("avx2")))
 DEFINE_FIBER(fiber, SET_XMM, XMM, )
-#if !defined(__aarch64__) && !defined(__riscv) && !defined(__loongarch__) && !defined(__s390x__)
+#if defined(__x86_64__) || defined(__i386__)
 DEFINE_FIBER(fiberAVX, SET_YMM, YMM, AVX2)
 #endif
 DEFINE_WORK(fewValues, 3, 1, )
 DEFINE_WORK(manyValues, 14, 6, )
-#if !defined(__aarch64__) && !defined(__riscv) && !defined(__loongarch__) && !defined(__s390x__)
+#if defined(__x86_64__) || defined(__i386__)
 DEFINE_WORK(fewValuesAVX, 3, 1, AVX2)
 DEFINE_WORK(manyValuesAVX, 14, 6, AVX2)
 #endif
@@ -269,7 +312,7 @@ int main(void) {
   __builtin_fiber_init(Fiber, Stack + sizeof(Stack), (Entry)fiber);
   fewValues(hide(100));
   manyValues(hide(200));
-#if !defined(__aarch64__) && !defined(__riscv) && !defined(__loongarch__) && !defined(__s390x__)
+#if defined(__x86_64__) || defined(__i386__)
   if (__builtin_cpu_supports("avx2")) {
     __builtin_fiber_init(Fiber, Stack + sizeof(Stack), (Entry)fiberAVX);
     fewValuesAVX(hide(300));
