@@ -10,8 +10,8 @@
 // REQUIRES: target={{mips.*}}
 
 // The call-saved floating-point registers of a function have to be unchanged
-// when unw_resume continues in it, also if the function that was unwound has not
-// saved them.
+// when unw_resume continues in it, no matter if the function that was unwound
+// has saved them or not.
 
 #undef NDEBUG
 #include <assert.h>
@@ -45,7 +45,7 @@ typedef uint64_t value_t;
 #define NAME(N) , "$f" #N
 #define CHECK(N) assert(actual[N] == expected[N]);
 
-static value_t expected[32], actual[32];
+static value_t expected[32], other[32], actual[32];
 
 // This is part of the function that is unwound, because the context has to
 // belong to its frame.
@@ -60,6 +60,12 @@ __attribute__((always_inline)) static inline void resume_caller() {
 
 __attribute__((noinline)) static void registers_not_saved() { resume_caller(); }
 
+__attribute__((noinline)) static void registers_saved() {
+  // The prologue saves the registers that this statement changes.
+  __asm__ volatile(REGISTERS(SET) : : "r"(other) : "memory" REGISTERS(NAME));
+  resume_caller();
+}
+
 __attribute__((noinline)) static void test(void (*function)()) {
   __asm__ volatile(REGISTERS(SET) : : "r"(expected) : "memory" REGISTERS(NAME));
   function();
@@ -72,7 +78,9 @@ int main(int, char **) {
     // The halves of a register are different.
     expected[i] = static_cast<value_t>(0x1000000020000000 +
                                        i * UINT64_C(0x0000000100000100));
+    other[i] = ~expected[i];
   }
   test(registers_not_saved);
+  test(registers_saved);
   return 0;
 }

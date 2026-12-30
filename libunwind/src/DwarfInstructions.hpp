@@ -321,6 +321,34 @@ int DwarfInstructions<A, R>::stepWithDwarf(
       for (int i = 0; i <= lastReg; ++i) {
         if (prolog.savedRegisters[i].location !=
             CFI_Parser<A>::kRegisterUnused) {
+#if defined(_LIBUNWIND_TARGET_MIPS_O32)
+          // In the O32 ABI, an entry of a floating-point register describes 4
+          // bytes. A register of 64 bits has two of them: the entry of the even
+          // register is for the low half, that of the next register for the
+          // high half.
+          if (R::getArch() == REGISTERS_MIPS_O32 &&
+              registers.validFloatRegister(i) &&
+              prolog.savedRegisters[i].location ==
+                  CFI_Parser<A>::kRegisterInCFA) {
+            uint32_t low = addressSpace.get32(
+                cfa + (pint_t)prolog.savedRegisters[i].value);
+            if (registers.validRegister(i)) {
+              newRegisters.setRegister(i, low);
+              continue;
+            }
+            if (i % 2 == 0 && prolog.savedRegisters[i + 1].location ==
+                                  CFI_Parser<A>::kRegisterInCFA) {
+              uint32_t high = addressSpace.get32(
+                  cfa + (pint_t)prolog.savedRegisters[i + 1].value);
+              uint64_t bits = (uint64_t)high << 32 | low;
+              double value;
+              memcpy(&value, &bits, sizeof(value));
+              newRegisters.setFloatRegister(i, value);
+              ++i;
+              continue;
+            }
+          }
+#endif
           if (registers.validFloatRegister(i))
             newRegisters.setFloatRegister(
                 i, getSavedFloatRegister(addressSpace, registers, cfa,
