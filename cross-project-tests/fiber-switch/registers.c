@@ -29,6 +29,13 @@
 // RUN: %if fiber-switch-loongarch64 %{ %clang_loongarch64 -O2 -mlsx %s -o %t && %t %}
 // RUN: %if fiber-switch-loongarch64 %{ %clang_loongarch64 -O2 -mlasx %s -o %t && %t %}
 // RUN: %if fiber-switch-loongarch64 %{ %clang_loongarch64 -O2 -fno-omit-frame-pointer %s -o %t && %t %}
+// RUN: %if fiber-switch-s390x %{ %clang_s390x -O0 %s -o %t && %t %}
+// RUN: %if fiber-switch-s390x %{ %clang_s390x -O2 %s -o %t && %t %}
+// RUN: %if fiber-switch-s390x %{ %clang_s390x -O2 -fPIC %s -o %t && %t %}
+// RUN: %if fiber-switch-s390x %{ %clang_s390x -O2 -march=z13 %s -o %t && %t %}
+// RUN: %if fiber-switch-s390x %{ %clang_s390x -O2 -march=z14 %s -o %t && %t %}
+// RUN: %if fiber-switch-s390x %{ %clang_s390x -O2 -mbackchain %s -o %t && %t %}
+// RUN: %if fiber-switch-s390x %{ %clang_s390x -O2 -fno-omit-frame-pointer %s -o %t && %t %}
 
 #include "Inputs/fiber-switch.h"
 
@@ -132,6 +139,24 @@ STACK(Stack);
     "r1", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12", "r13",    \
     "r14", "r15", "r16", "r17", "r18", "r19", "r20", "r23", "r24", "r25",    \
     "r26", "r27", "r28", "r29", "r30" CLOBBER_VECTORS
+#elif defined(__s390x__)
+// r11, r12, r13 and r15 are preserved by a switch.
+#ifdef __VX__
+#define VECTORS(X)                                                             \
+      X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7)                                 \
+      X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15)                           \
+      X(16) X(17) X(18) X(19) X(20) X(21) X(22) X(23)                         \
+      X(24) X(25) X(26) X(27) X(28) X(29) X(30) X(31)
+#else
+#define VECTORS(X)                                                             \
+  X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7)                                     \
+  X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15)
+#endif
+#define SET_INTEGERS                                                           \
+  "lghi 0, -1; lghi 1, -1; lghi 2, -1; lghi 3, -1; lghi 4, -1; lghi 5, -1;"   \
+  "lghi 6, -1; lghi 7, -1; lghi 8, -1; lghi 9, -1; lghi 10, -1; lghi 14, -1;"
+#define INTEGERS                                                               \
+  "r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r14"
 #else
 #define VECTORS(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7)
 #define SET_INTEGERS                                                           \
@@ -149,6 +174,14 @@ STACK(Stack);
 #elif defined(__aarch64__)
 #define SET_XMM(N) "movi v" #N ".16b, #1;"
 #define XMM(N) , "v" #N
+#elif defined(__s390x__)
+#ifdef __VX__
+#define SET_XMM(N) "vgbm %%v" #N ", 0xffff;"
+#define XMM(N) , "v" #N
+#else
+#define SET_XMM(N) "ldgr %%f" #N ", %%r0;"
+#define XMM(N) , "f" #N
+#endif
 #else
 #define SET_XMM(N) "pcmpeqd %%xmm" #N ", %%xmm" #N ";"
 #define SET_YMM(N) "vpcmpeqd %%ymm" #N ", %%ymm" #N ", %%ymm" #N ";"
@@ -177,7 +210,7 @@ typedef double Vector __attribute__((vector_size(32)));
 #else
 typedef int Vector __attribute__((vector_size(16)));
 #endif
-#elif defined(__aarch64__) || defined(__riscv)
+#elif defined(__aarch64__) || defined(__riscv) || defined(__s390x__)
 typedef int Vector __attribute__((vector_size(16)));
 #else
 typedef double Vector __attribute__((vector_size(32)));
@@ -222,12 +255,12 @@ typedef double Vector __attribute__((vector_size(32)));
 
 #define AVX2 __attribute__((target("avx2")))
 DEFINE_FIBER(fiber, SET_XMM, XMM, )
-#if !defined(__aarch64__) && !defined(__riscv) && !defined(__loongarch__)
+#if !defined(__aarch64__) && !defined(__riscv) && !defined(__loongarch__) && !defined(__s390x__)
 DEFINE_FIBER(fiberAVX, SET_YMM, YMM, AVX2)
 #endif
 DEFINE_WORK(fewValues, 3, 1, )
 DEFINE_WORK(manyValues, 14, 6, )
-#if !defined(__aarch64__) && !defined(__riscv) && !defined(__loongarch__)
+#if !defined(__aarch64__) && !defined(__riscv) && !defined(__loongarch__) && !defined(__s390x__)
 DEFINE_WORK(fewValuesAVX, 3, 1, AVX2)
 DEFINE_WORK(manyValuesAVX, 14, 6, AVX2)
 #endif
@@ -236,7 +269,7 @@ int main(void) {
   __builtin_fiber_init(Fiber, Stack + sizeof(Stack), (Entry)fiber);
   fewValues(hide(100));
   manyValues(hide(200));
-#if !defined(__aarch64__) && !defined(__riscv) && !defined(__loongarch__)
+#if !defined(__aarch64__) && !defined(__riscv) && !defined(__loongarch__) && !defined(__s390x__)
   if (__builtin_cpu_supports("avx2")) {
     __builtin_fiber_init(Fiber, Stack + sizeof(Stack), (Entry)fiberAVX);
     fewValuesAVX(hide(300));
