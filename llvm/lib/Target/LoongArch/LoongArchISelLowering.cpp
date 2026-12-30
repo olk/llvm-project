@@ -28,6 +28,7 @@
 #include "llvm/CodeGen/RuntimeLibcallUtil.h"
 #include "llvm/CodeGen/SDPatternMatch.h"
 #include "llvm/CodeGen/SelectionDAGNodes.h"
+#include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/IntrinsicsLoongArch.h"
@@ -5595,6 +5596,68 @@ static SDValue emitIntrinsicWithChainErrorMessage(SDValue Op,
                             SDLoc(Op));
 }
 
+/// Lowers llvm.fiber.switch and llvm.fiber.jump. The fiber that is resumed
+/// finds the address of its state in a0 and the value in a1; the state of this
+/// fiber is in a2, so that the code at the point at which a fiber continues can
+/// use a0 for its own state, and a switch can also enter the first function of
+/// a fiber. The state holds the stack pointer, the frame pointer, the address
+/// at which the fiber continues, and the base pointer (R31), which GCC ignores.
+static SDValue LowerFiberSwitch(SDValue Op, const LoongArchSubtarget &Subtarget,
+                                SelectionDAG &DAG) {
+  SDLoc DL(Op);
+  MachineFunction &MF = DAG.getMachineFunction();
+  const LoongArchRegisterInfo *TRI = Subtarget.getRegisterInfo();
+  const bool IsJump = Op.getConstantOperandVal(1) == Intrinsic::fiber_jump;
+  SDValue Chain = Op.getOperand(0);
+
+  if (!Subtarget.hasFiberSwitch()) {
+    DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
+        MF.getFunction(), "switch between fibers on this target",
+        DL.getDebugLoc()));
+    if (IsJump)
+      return Chain;
+    return DAG.getMergeValues({DAG.getUNDEF(Op.getValueType()), Chain}, DL);
+  }
+
+  const MVT PtrVT = Subtarget.getGRLenVT();
+  const unsigned FirstArg = IsJump ? 2 : 3;
+  Chain = DAG.getCopyToReg(Chain, DL, LoongArch::R4,
+                           Op.getOperand(FirstArg), SDValue());
+  Chain = DAG.getCopyToReg(Chain, DL, LoongArch::R5,
+                           Op.getOperand(FirstArg + 1), Chain.getValue(1));
+  if (!IsJump)
+    Chain = DAG.getCopyToReg(Chain, DL, LoongArch::R6, Op.getOperand(2),
+                             Chain.getValue(1));
+  SDValue Glue = Chain.getValue(1);
+
+  SmallVector<SDValue, 8> Ops;
+  // Operand 0 must not be a register, or debug info takes it for the callee
+  // of a call.
+  Ops.push_back(DAG.getTargetConstant(0, DL, MVT::i32));
+  if (IsJump) {
+    Ops.append({DAG.getRegister(LoongArch::R4, PtrVT),
+                DAG.getRegister(LoongArch::R5, PtrVT),
+                DAG.getRegisterMask(
+                    TRI->getCallPreservedMask(MF, CallingConv::C)),
+                Chain, Glue});
+    return SDValue(DAG.getMachineNode(LoongArch::PseudoFIBER_JUMP, DL,
+                                      DAG.getVTList(MVT::Other, MVT::Glue),
+                                      Ops),
+                   0);
+  }
+
+  Ops.append({DAG.getRegister(LoongArch::R4, PtrVT),
+              DAG.getRegister(LoongArch::R5, PtrVT),
+              DAG.getRegister(LoongArch::R6, PtrVT),
+              DAG.getRegisterMask(TRI->getFiberSwitchPreservedMask()), Chain,
+              Glue});
+  SDNode *Switch = DAG.getMachineNode(
+      LoongArch::PseudoFIBER_SWITCH, DL,
+      DAG.getVTList(MVT::Other, MVT::Glue), Ops);
+  return DAG.getCopyFromReg(SDValue(Switch, 0), DL, LoongArch::R5, PtrVT,
+                            SDValue(Switch, 1));
+}
+
 SDValue
 LoongArchTargetLowering::lowerINTRINSIC_W_CHAIN(SDValue Op,
                                                 SelectionDAG &DAG) const {
@@ -5609,6 +5672,9 @@ LoongArchTargetLowering::lowerINTRINSIC_W_CHAIN(SDValue Op,
   switch (Op.getConstantOperandVal(1)) {
   default:
     return Op;
+  case Intrinsic::fiber_switch:
+  case Intrinsic::fiber_jump:
+    return LowerFiberSwitch(Op, Subtarget, DAG);
   case Intrinsic::loongarch_crc_w_b_w:
   case Intrinsic::loongarch_crc_w_h_w:
   case Intrinsic::loongarch_crc_w_w_w:
@@ -5733,6 +5799,9 @@ SDValue LoongArchTargetLowering::lowerINTRINSIC_VOID(SDValue Op,
   default:
     // TODO: Add more Intrinsics.
     return SDValue();
+  case Intrinsic::fiber_switch:
+  case Intrinsic::fiber_jump:
+    return LowerFiberSwitch(Op, Subtarget, DAG);
   case Intrinsic::loongarch_cacop_d:
   case Intrinsic::loongarch_cacop_w: {
     if (IntrinsicEnum == Intrinsic::loongarch_cacop_d && !Subtarget.is64Bit())

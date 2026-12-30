@@ -18,6 +18,7 @@
 #include "MCTargetDesc/LoongArchMCAsmInfo.h"
 #include "MCTargetDesc/LoongArchMCTargetDesc.h"
 #include "TargetInfo/LoongArchTargetInfo.h"
+#include "llvm/BinaryFormat/ELF.h"
 #include "llvm/CodeGen/AsmPrinter.h"
 #include "llvm/CodeGen/AsmPrinterAnalysis.h"
 #include "llvm/CodeGen/MachineJumpTableInfo.h"
@@ -63,6 +64,10 @@ void LoongArchAsmPrinter::emitInstruction(const MachineInstr *MI) {
   }
 
   switch (MI->getOpcode()) {
+  case LoongArch::PseudoFIBER_SWITCH:
+  case LoongArch::PseudoFIBER_JUMP:
+    LowerFIBER(*MI);
+    return;
   case TargetOpcode::STATEPOINT:
     LowerSTATEPOINT(*MI);
     return;
@@ -183,6 +188,85 @@ bool LoongArchAsmPrinter::PrintAsmMemoryOperand(const MachineInstr *MI,
     return true;
 
   return false;
+}
+
+void LoongArchAsmPrinter::LowerFIBER(const MachineInstr &MI) {
+  const bool IsJump = MI.getOpcode() == LoongArch::PseudoFIBER_JUMP;
+
+  // The words of the state of a fiber that does not run. The layout and the
+  // registers in which the fiber finds the address of its state and the value
+  // for it are an ABI: a fiber can switch to code of another compiler. Clang
+  // stores the same words for __builtin_fiber_init.
+  enum : int {
+    StateSP = 0, // Stack pointer.
+    StateFP = 1, // Frame pointer (r22).
+    StatePC = 2, // Address at which the fiber continues.
+    StateBP = 3, // Base pointer (r31). GCC ignores this word.
+  };
+  const int WordSize = 8;
+  const bool Relax = getSubtargetInfo().hasFeature(LoongArch::FeatureRelax);
+
+  MCSymbol *Resume = nullptr;
+  if (!IsJump) {
+    Resume = OutContext.createTempSymbol("fiber_resume");
+    auto makeRel = [&](uint16_t Kind) {
+      return LoongArchMCExpr::create(
+          MCSymbolRefExpr::create(Resume, OutContext), Kind, OutContext, Relax);
+    };
+    const MCExpr *Hi = makeRel(ELF::R_LARCH_PCALA_HI20);
+    const MCExpr *Lo = makeRel(ELF::R_LARCH_PCALA_LO12);
+    EmitToStreamer(*OutStreamer, MCInstBuilder(LoongArch::PCALAU12I)
+                                     .addReg(LoongArch::R12)
+                                     .addExpr(Hi));
+    EmitToStreamer(*OutStreamer, MCInstBuilder(LoongArch::ADDI_D)
+                                     .addReg(LoongArch::R12)
+                                     .addReg(LoongArch::R12)
+                                     .addExpr(Lo));
+    EmitToStreamer(*OutStreamer, MCInstBuilder(LoongArch::ST_D)
+                                     .addReg(LoongArch::R3)
+                                     .addReg(LoongArch::R6)
+                                     .addImm(StateSP * WordSize));
+    EmitToStreamer(*OutStreamer, MCInstBuilder(LoongArch::ST_D)
+                                     .addReg(LoongArch::R22)
+                                     .addReg(LoongArch::R6)
+                                     .addImm(StateFP * WordSize));
+    EmitToStreamer(*OutStreamer, MCInstBuilder(LoongArch::ST_D)
+                                     .addReg(LoongArch::R12)
+                                     .addReg(LoongArch::R6)
+                                     .addImm(StatePC * WordSize));
+    EmitToStreamer(*OutStreamer, MCInstBuilder(LoongArch::ST_D)
+                                     .addReg(LoongArch::R31)
+                                     .addReg(LoongArch::R6)
+                                     .addImm(StateBP * WordSize));
+  }
+  EmitToStreamer(*OutStreamer, MCInstBuilder(LoongArch::LD_D)
+                                   .addReg(LoongArch::R13)
+                                   .addReg(LoongArch::R4)
+                                   .addImm(StatePC * WordSize));
+  EmitToStreamer(*OutStreamer, MCInstBuilder(LoongArch::LD_D)
+                                   .addReg(LoongArch::R22)
+                                   .addReg(LoongArch::R4)
+                                   .addImm(StateFP * WordSize));
+  EmitToStreamer(*OutStreamer, MCInstBuilder(LoongArch::LD_D)
+                                   .addReg(LoongArch::R3)
+                                   .addReg(LoongArch::R4)
+                                   .addImm(StateSP * WordSize));
+  // A fiber that starts has no caller, which ends the unwinding.
+  EmitToStreamer(*OutStreamer, MCInstBuilder(LoongArch::OR)
+                                   .addReg(LoongArch::R1)
+                                   .addReg(LoongArch::R0)
+                                   .addReg(LoongArch::R0));
+  EmitToStreamer(*OutStreamer, MCInstBuilder(LoongArch::JIRL)
+                                   .addReg(LoongArch::R0)
+                                   .addReg(LoongArch::R13)
+                                   .addImm(0));
+  if (!IsJump) {
+    OutStreamer->emitLabel(Resume);
+    EmitToStreamer(*OutStreamer, MCInstBuilder(LoongArch::LD_D)
+                                     .addReg(LoongArch::R31)
+                                     .addReg(LoongArch::R4)
+                                     .addImm(StateBP * WordSize));
+  }
 }
 
 void LoongArchAsmPrinter::LowerSTATEPOINT(const MachineInstr &MI) {

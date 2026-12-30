@@ -28,3 +28,7 @@ def CSR_NoneRegs : CalleeSavedRegs<(add R1, R22)>;
 def CSR_MostRegs : CalleeSavedRegs<(add CSR_ILP32S_LP64S,
                                         (sequence "R%u", 4, 11),
                                         (sequence "R%u", 16, 19))>;
+
+// When a fiber is resumed, only the frame pointer and the base pointer have
+// the values from before the switch.
+def CSR_LoongArch_FiberSwitch : CalleeSavedRegs<(add R22, R31)>;

@@ -48,6 +48,8 @@ public:
 
   void emitInstruction(const MachineInstr *MI) override;
 
+  void LowerFIBER(const MachineInstr &MI);
+
   bool PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
                        const char *ExtraCode, raw_ostream &OS) override;
   bool PrintAsmMemoryOperand(const MachineInstr *MI, unsigned OpNo,

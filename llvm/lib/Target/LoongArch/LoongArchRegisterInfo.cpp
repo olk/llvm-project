@@ -91,6 +91,10 @@ const uint32_t *LoongArchRegisterInfo::getNoPreservedMask() const {
   return CSR_NoRegs_RegMask;
 }
 
+const uint32_t *LoongArchRegisterInfo::getFiberSwitchPreservedMask() const {
+  return CSR_LoongArch_FiberSwitch_RegMask;
+}
+
 BitVector
 LoongArchRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   const LoongArchFrameLowering *TFI = getFrameLowering(MF);

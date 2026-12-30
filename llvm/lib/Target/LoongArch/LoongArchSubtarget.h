@@ -120,6 +120,13 @@ public:
            TargetABI == LoongArchABI::ABI_ILP32S;
   }
   bool isXRaySupported() const override { return is64Bit(); }
+
+  /// Returns true if llvm.fiber.switch and llvm.fiber.jump can be lowered.
+  /// The switch preserves the frame pointer and the base pointer, which the
+  /// ABI of a 32-bit target cannot supply in registers.
+  bool hasFiberSwitch() const {
+    return getTargetTriple().isOSBinFormatELF() && is64Bit();
+  }
   Align getPrefFunctionAlignment() const { return PrefFunctionAlignment; }
   Align getPrefLoopAlignment() const { return PrefLoopAlignment; }
   unsigned getMaxBytesForAlignment() const { return MaxBytesForAlignment; }

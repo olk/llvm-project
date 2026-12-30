@@ -1916,6 +1916,20 @@ def PseudoJIRL_TAIL : Pseudo<(outs), (ins GPR:$rj, simm16_lsl2:$imm16)>,
                       PseudoInstExpansion<(JIRL R0, GPR:$rj,
                                            simm16_lsl2:$imm16)>;
 
+// Switching between fibers. The state of the other fiber is in a0, the value
+// for it in a1, and the state of this fiber in a2. When a fiber continues,
+// only fp and the base pointer have the values from before the switch. The
+// sequence is written by the AsmPrinter.
+let Predicates = [IsLA64], isCall = 1, hasSideEffects = 1, mayLoad = 1,
+    mayStore = 1, Uses = [R3], Defs = [R1, R12, R13] in {
+def PseudoFIBER_SWITCH : Pseudo<(outs), (ins i32imm:$flags), []>, Sched<[]> {
+  let Size = 48;
+}
+def PseudoFIBER_JUMP : Pseudo<(outs), (ins i32imm:$flags), []>, Sched<[]> {
+  let Size = 20;
+}
+}
+
 /// call/tail macro instructions
 let isCall = 1, isBarrier = 1, isCodeGenOnly = 0, isAsmParserOnly = 1,
     Defs = [R1], hasSideEffects = 0, mayStore = 0, mayLoad = 0 in

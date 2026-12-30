@@ -30,6 +30,9 @@ struct LoongArchRegisterInfo : public LoongArchGenRegisterInfo {
                                        CallingConv::ID) const override;
   const uint32_t *getNoPreservedMask() const override;
 
+  // The registers that a switch to another fiber preserves.
+  const uint32_t *getFiberSwitchPreservedMask() const;
+
   BitVector getReservedRegs(const MachineFunction &MF) const override;
 
   bool eliminateFrameIndex(MachineBasicBlock::iterator MI, int SPAdj,
