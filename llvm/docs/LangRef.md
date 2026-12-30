@@ -15788,9 +15788,10 @@ the thread. The intrinsic neither saves nor changes them.
 This intrinsic is implemented for x86 targets that use ELF, except for x32,
 for AArch64 targets that use ELF with 64-bit pointers and the AAPCS64 ABI, for
 RISC-V targets that use ELF with 64-bit pointers and the `lp64`, `lp64f` or
-`lp64d` ABI, and for LoongArch targets that use ELF with 64-bit pointers and the
-`lp64s`, `lp64f` or `lp64d` ABI. The state consists of the following pointers;
-elements that a target does not use are free for it.
+`lp64d` ABI, for LoongArch targets that use ELF with 64-bit pointers and the
+`lp64s`, `lp64f` or `lp64d` ABI, and for s390x targets that use ELF. The state
+consists of the following pointers; elements that a target does not use are free
+for it.
 
 On x86:
 
@@ -15866,6 +15867,26 @@ a state whose third element is the address of a function that does not return. T
 has to be the one that the function expects at its entry; element 1 is zero and
 the return address register `ra` is zero. A return address of zero ends the
 unwinding of the stack.
+
+On s390x:
+
+| Element | Content |
+| --- | --- |
+| 0 | The stack pointer (`r15`). |
+| 1 | The frame pointer (`r11`). A function uses `r11` as its base pointer for a variable-size array. |
+| 2 | The address at which the fiber continues. |
+| 3 | The value of `r12`, the GOT pointer. A function can keep the GOT address in `r12` across a switch; the code at the point at which a fiber continues reads the value from element 3 of its own state. |
+| 4 | The value of `r13`, the literal pool pointer. A function can keep the address of its literal pool in `r13` across a switch; the code at the point at which a fiber continues reads the value from element 4 of its own state. |
+| 5 | Unused. |
+
+The fiber that is resumed finds the address of its state in `r2` and the value
+in `r3`. The state of the fiber that is suspended is passed in `r4`. The
+continuation address is loaded into `r5` and the code jumps through it after
+setting the return address register `r14` to zero. A new fiber has the stack
+pointer 160 bytes below the stack top, at the ABI register save area, and a null
+word there, which ends the back chain and the unwinding of the stack; elements 1,
+3 and 4 are zero. The switch preserves `r11`, `r12`, `r13` and `r15` and saves
+the other registers on the stack of the fiber.
 
 (int_fiber_jump)=
 

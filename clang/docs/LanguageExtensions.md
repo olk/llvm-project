@@ -4730,17 +4730,30 @@ fiber that is resumed finds the address of its state in `a0` and the value in
 fiber, the code loads the continuation address into `t1` (`r13`), sets the return
 address register `ra` to zero and jumps. LoongArch 32-bit is rejected.
 
+On s390x, `state[0]`, `state[1]`, `state[2]`, `state[3]` and `state[4]` hold the
+stack pointer `r15`, the frame pointer `r11`, the address at which the fiber
+continues, the GOT pointer `r12` and the literal pool pointer `r13`; `state[5]`
+is unused. GCC stores the same words, so fibers created by Clang and GCC can
+resume each other. The fiber that is resumed finds the address of its state in
+`r2` and the value in `r3`; the state of the fiber that is suspended is passed
+in `r4`. To resume a fiber, the code loads the continuation address into `r5`,
+sets the return address register `r14` to zero and jumps. A new fiber has the
+stack pointer 160 bytes below the stack top, the address of the ABI register
+save area, with a null word there that ends the back chain, and zero `r11`,
+`r12` and `r13`.
+
 The builtins are available for x86-64 and i386 on systems that use ELF, but not
 for x32, for AArch64 on ELF systems with 64-bit pointers and FP registers, except
 the `pauthtest` ABI and LFI, for RISC-V on ELF systems with 64-bit pointers and
-the `lp64`, `lp64f` or `lp64d` ABI, and for LoongArch on ELF systems with 64-bit
-pointers and the `lp64s`, `lp64f` or `lp64d` ABI. On RISC-V, they cannot be used
-with `-fcf-protection=return`, and `-fsplit-stack` is not supported yet. On
-LoongArch, `-fsplit-stack` is not supported yet. Use
-`__has_builtin(__builtin_fiber_switch)` or the macro `__GCC_HAVE_FIBER_SWITCH`
-to test for them. They cannot be used with `-fsanitize=safe-stack` or
-`-fsanitize=shadow-call-stack`, or in functions with speculative load hardening.
-The AArch64, RISC-V and LoongArch ports were tested in QEMU.
+the `lp64`, `lp64f` or `lp64d` ABI, for LoongArch on ELF systems with 64-bit
+pointers and the `lp64s`, `lp64f` or `lp64d` ABI, and for s390x on ELF systems.
+On RISC-V, they cannot be used with `-fcf-protection=return`, and `-fsplit-stack`
+is not supported yet. On LoongArch and s390x, `-fsplit-stack` is not supported
+yet. Use `__has_builtin(__builtin_fiber_switch)` or the macro
+`__GCC_HAVE_FIBER_SWITCH` to test for them. They cannot be used with
+`-fsanitize=safe-stack` or `-fsanitize=shadow-call-stack`, or in functions with
+speculative load hardening. The AArch64, RISC-V, LoongArch and s390x ports were
+tested in QEMU.
 
 ### C++ standard library support
 

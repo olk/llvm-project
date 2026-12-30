@@ -486,8 +486,8 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
 - Added `__builtin_fiber_init`, `__builtin_fiber_switch` and
   `__builtin_fiber_jump`, which run code on several stacks in one thread. They
   are available for x86-64 and i386 on systems that use ELF, for AArch64
-  GNU/Linux, for RISC-V 64-bit GNU/Linux and for LoongArch 64-bit GNU/Linux, and
-  compatible with the builtins of GCC. libc++ uses them for
+  GNU/Linux, for RISC-V 64-bit GNU/Linux, for LoongArch 64-bit GNU/Linux and for
+  s390x GNU/Linux, and compatible with the builtins of GCC. libc++ uses them for
   `std::experimental::fiber_context`.
 
 ### New Compiler Flags
@@ -1952,6 +1952,12 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
 #### AVR Support
 
 #### SystemZ Support
+
+- Added support for the `__builtin_fiber_init`, `__builtin_fiber_switch` and
+  `__builtin_fiber_jump` builtins on s390x GNU/Linux. They use the same state
+  words as GCC's builtins, with the stack pointer `r15`, frame pointer `r11`,
+  GOT pointer `r12` and literal pool pointer `r13`; z/OS and 31-bit targets are
+  rejected, and `-fsplit-stack` is not supported. The port was tested in QEMU.
 
 ### DWARF Support in Clang
 

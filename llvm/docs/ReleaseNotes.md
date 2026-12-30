@@ -186,9 +186,9 @@ Makes programs 10x faster by doing Special New Thing.
   the running function and continue another one on a different stack. They are
   implemented for x86 targets that use ELF, for AArch64 targets that use ELF
   with 64-bit pointers and the AAPCS64 ABI, for RISC-V targets that use ELF
-  with 64-bit pointers and the lp64, lp64f and lp64d ABIs, and for LoongArch
+  with 64-bit pointers and the lp64, lp64f and lp64d ABIs, for LoongArch
   targets that use ELF with 64-bit pointers and the lp64s, lp64f and lp64d
-  ABIs.
+  ABIs, and for s390x targets that use ELF.
 
 ### Changes to LLVM infrastructure
 
@@ -513,6 +513,12 @@ Makes programs 10x faster by doing Special New Thing.
 * Added `-mcpu=chipsalliance-veer-eh1` for the CHIPS Alliance VeeR EH1
   processor, with a scheduling model.
 * The behavior of i128 arguments with the LP64E ABI now matches gcc.
+
+### Changes to the SystemZ Backend
+
+* Added support for the `llvm.fiber.switch` and `llvm.fiber.jump` intrinsics.
+  The switch preserves only `r11`, `r12`, `r13` and `r15`, saves and restores
+  the stack, frame, GOT and literal pool pointers, and sets `r14` to zero.
 
 ### Changes to the WebAssembly Backend
 
