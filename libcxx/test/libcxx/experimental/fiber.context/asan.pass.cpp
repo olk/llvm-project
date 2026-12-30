@@ -10,6 +10,7 @@
 // UNSUPPORTED: no-fiber-context
 // UNSUPPORTED: no-exceptions
 // REQUIRES: asan
+// XFAIL: availability-fiber-unwind-missing
 
 // Keep the variables on the stack.
 // ADDITIONAL_COMPILE_FLAGS: -fsanitize-address-use-after-return=never

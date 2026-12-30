@@ -9,6 +9,7 @@
 // UNSUPPORTED: c++03, c++11, c++14, c++17
 // UNSUPPORTED: no-fiber-context
 // UNSUPPORTED: no-exceptions
+// XFAIL: availability-fiber-unwind-missing
 
 // <experimental/fiber_context>
 

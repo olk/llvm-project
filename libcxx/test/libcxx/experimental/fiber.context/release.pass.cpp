@@ -8,7 +8,8 @@
 
 // UNSUPPORTED: c++03, c++11, c++14, c++17
 // UNSUPPORTED: no-fiber-context
-// REQUIRES: linux
+// REQUIRES: linux || darwin
+// XFAIL: availability-fiber-unwind-missing && !no-exceptions
 
 // <experimental/fiber_context>
 
@@ -21,18 +22,30 @@
 #include <unistd.h>
 #include <utility>
 
+#ifdef __APPLE__
+#  include <mach/mach.h>
+#endif
+
 #include "test_macros.h"
 
 using std::experimental::fiber_context;
 
 // The size of the address space in MiB
 std::size_t address_space() {
+#ifdef __APPLE__
+  mach_task_basic_info info;
+  mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+  assert(task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info), &count) ==
+         KERN_SUCCESS);
+  return info.virtual_size / (1024 * 1024);
+#else
   std::FILE* const file = std::fopen("/proc/self/statm", "r");
   assert(file != nullptr);
   unsigned long pages = 0;
   assert(std::fscanf(file, "%lu", &pages) == 1);
   std::fclose(file);
   return pages / (1024 * 1024 / static_cast<std::size_t>(sysconf(_SC_PAGESIZE)));
+#endif
 }
 
 // With AddressSanitizer, the variables of this function are on another stack.

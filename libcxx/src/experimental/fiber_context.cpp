@@ -21,6 +21,9 @@
 #  if _LIBCPP_HAS_EXCEPTIONS
 #    include <exception>
 #    include <unwind.h>
+#    ifdef __APPLE__
+#      include <dlfcn.h>
+#    endif
 
 // Not every C++ ABI library declares these functions in <cxxabi.h>.
 extern "C" {
@@ -28,8 +31,10 @@ void* __cxa_get_globals() noexcept;
 void* __cxa_allocate_exception(size_t) noexcept;
 void __cxa_free_exception(void*) noexcept;
 
+#    ifndef __APPLE__
 // This function exists if the program uses AddressSanitizer.
 [[gnu::weak]] void __asan_handle_no_return();
+#    endif
 }
 #  endif
 
@@ -107,6 +112,11 @@ static _Unwind_Reason_Code stop_at_end(
 // Unwinds the stack of the running fiber. The C++ ABI library also calls this function at the end of a handler
 // catch (...), so that the unwinding goes on.
 [[noreturn]] static void continue_unwind(_Unwind_Reason_Code, _Unwind_Exception* exception) {
+#    ifdef __APPLE__
+  // The linker rejects a weak reference to a function that no library defines.
+  static const auto __asan_handle_no_return =
+      reinterpret_cast<void (*)()>(::dlsym(RTLD_DEFAULT, "__asan_handle_no_return"));
+#    endif
   // AddressSanitizer does not see that the current frames are left.
   if (__asan_handle_no_return != nullptr)
     __asan_handle_no_return();

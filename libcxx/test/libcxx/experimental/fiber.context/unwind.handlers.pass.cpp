@@ -10,6 +10,7 @@
 // UNSUPPORTED: no-fiber-context
 // UNSUPPORTED: no-exceptions
 // REQUIRES: has-libcxxabi
+// XFAIL: availability-fiber-unwind-missing
 
 // <experimental/fiber_context>
 

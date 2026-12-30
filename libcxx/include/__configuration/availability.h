@@ -276,6 +276,11 @@
 #define _LIBCPP_AVAILABILITY_HAS_DEBUGGING _LIBCPP_INTRODUCED_IN_LLVM_24
 #define _LIBCPP_AVAILABILITY_DEBUGGING _LIBCPP_INTRODUCED_IN_LLVM_24_ATTRIBUTE
 
+// This controls the availability of unwind() for std::experimental::fiber_context.
+// It needs a libc++abi that knows the exception with which the stack of a fiber is unwound.
+#define _LIBCPP_AVAILABILITY_HAS_FIBER_UNWIND _LIBCPP_INTRODUCED_IN_LLVM_24
+#define _LIBCPP_AVAILABILITY_FIBER_UNWIND _LIBCPP_INTRODUCED_IN_LLVM_24_ATTRIBUTE
+
 // This determines whether we assume that the internal std::__bad_variant_access_with_msg class
 // (which carries a message describing the cause of the failure in bad_variant_access::what())
 // provides a key function in the dylib. This allows centralizing its vtable and typeinfo instead

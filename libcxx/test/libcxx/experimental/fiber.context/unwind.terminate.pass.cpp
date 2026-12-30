@@ -10,6 +10,7 @@
 // UNSUPPORTED: no-fiber-context
 // UNSUPPORTED: no-exceptions
 // REQUIRES: has-libcxxabi
+// XFAIL: availability-fiber-unwind-missing
 
 // check_assertion.h requires Unix headers and regex support.
 // REQUIRES: has-unix-headers
