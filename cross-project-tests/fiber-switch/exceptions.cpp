@@ -23,6 +23,11 @@
 // RUN: %if fiber-switch-riscv64 %{ %clangxx_riscv64 -O2 -fPIC %s -o %t && %t %}
 // RUN: %if fiber-switch-riscv64 %{ %clangxx_riscv64 -O2 -march=rv64gcv %s -o %t && %t %}
 // RUN: %if fiber-switch-riscv64 %{ %clangxx_riscv64 -O2 -fcf-protection=branch -mcf-branch-label-scheme=unlabeled %s -o %t && %t %}
+// RUN: %if fiber-switch-loongarch64 %{ %clangxx_loongarch64 -O0 %s -o %t && %t %}
+// RUN: %if fiber-switch-loongarch64 %{ %clangxx_loongarch64 -O2 %s -o %t && %t %}
+// RUN: %if fiber-switch-loongarch64 %{ %clangxx_loongarch64 -O2 -fPIC %s -o %t && %t %}
+// RUN: %if fiber-switch-loongarch64 %{ %clangxx_loongarch64 -O2 -mlsx %s -o %t && %t %}
+// RUN: %if fiber-switch-loongarch64 %{ %clangxx_loongarch64 -O2 -fno-omit-frame-pointer %s -o %t && %t %}
 
 #include "Inputs/fiber-switch.h"
 #include <unwind.h>

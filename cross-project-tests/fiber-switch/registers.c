@@ -23,6 +23,12 @@
 // RUN: %if fiber-switch-riscv64 %{ %clang_riscv64 -O2 -fPIC %s -o %t && %t %}
 // RUN: %if fiber-switch-riscv64 %{ %clang_riscv64 -O2 -march=rv64gcv %s -o %t && %t %}
 // RUN: %if fiber-switch-riscv64 %{ %clang_riscv64 -O2 -fcf-protection=branch -mcf-branch-label-scheme=unlabeled %s -o %t && %t %}
+// RUN: %if fiber-switch-loongarch64 %{ %clang_loongarch64 -O0 %s -o %t && %t %}
+// RUN: %if fiber-switch-loongarch64 %{ %clang_loongarch64 -O2 %s -o %t && %t %}
+// RUN: %if fiber-switch-loongarch64 %{ %clang_loongarch64 -O2 -fPIC %s -o %t && %t %}
+// RUN: %if fiber-switch-loongarch64 %{ %clang_loongarch64 -O2 -mlsx %s -o %t && %t %}
+// RUN: %if fiber-switch-loongarch64 %{ %clang_loongarch64 -O2 -mlasx %s -o %t && %t %}
+// RUN: %if fiber-switch-loongarch64 %{ %clang_loongarch64 -O2 -fno-omit-frame-pointer %s -o %t && %t %}
 
 #include "Inputs/fiber-switch.h"
 
@@ -88,6 +94,44 @@ STACK(Stack);
     "ra", "t0", "t1", "t2", "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7",   \
     "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11", "t3", "t4", \
     "t5", "t6" CLOBBER_VECTORS
+#elif defined(__loongarch__)
+#define VECTORS(X)                                                             \
+      X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) \
+      X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15) \
+      X(16) X(17) X(18) X(19) X(20) X(21) X(22) X(23) \
+      X(24) X(25) X(26) X(27) X(28) X(29) X(30) X(31)
+// fp (r22) and s8 (r31) are preserved by a switch.
+#if defined(__loongarch_asx)
+#define SET_VR(N) "xvxor.v $xr" #N ", $xr" #N ", $xr" #N ";"
+#define VR(N) , "$xr" #N
+#elif defined(__loongarch_sx)
+#define SET_VR(N) "vxor.v $vr" #N ", $vr" #N ", $vr" #N ";"
+#define VR(N) , "$vr" #N
+#else
+#define SET_VR(N)
+#define VR(N)
+#endif
+#if defined(__loongarch_sx)
+#define SET_VECTORS VECTORS(SET_VR)
+#define CLOBBER_VECTORS VECTORS(VR)
+#else
+#define SET_VECTORS
+#define CLOBBER_VECTORS
+#endif
+#define SET_INTEGERS                                                           \
+    "addi.d $r1, $zero, -1; addi.d $r4, $zero, -1; addi.d $r5, $zero, -1;"   \
+    "addi.d $r6, $zero, -1; addi.d $r7, $zero, -1; addi.d $r8, $zero, -1;"   \
+    "addi.d $r9, $zero, -1; addi.d $r10, $zero, -1; addi.d $r11, $zero, -1;" \
+    "addi.d $r12, $zero, -1; addi.d $r13, $zero, -1; addi.d $r14, $zero, -1;"\
+    "addi.d $r15, $zero, -1; addi.d $r16, $zero, -1; addi.d $r17, $zero, -1;"\
+    "addi.d $r18, $zero, -1; addi.d $r19, $zero, -1; addi.d $r20, $zero, -1;"\
+    "addi.d $r23, $zero, -1; addi.d $r24, $zero, -1; addi.d $r25, $zero, -1;"\
+    "addi.d $r26, $zero, -1; addi.d $r27, $zero, -1; addi.d $r28, $zero, -1;"\
+    "addi.d $r29, $zero, -1; addi.d $r30, $zero, -1;" SET_VECTORS
+#define INTEGERS                                                               \
+    "r1", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12", "r13",    \
+    "r14", "r15", "r16", "r17", "r18", "r19", "r20", "r23", "r24", "r25",    \
+    "r26", "r27", "r28", "r29", "r30" CLOBBER_VECTORS
 #else
 #define VECTORS(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7)
 #define SET_INTEGERS                                                           \
@@ -98,6 +142,9 @@ STACK(Stack);
 
 #ifdef __riscv
 #define SET_XMM(N) "fmv.d.x f" #N ", zero;"
+#define XMM(N) , "f" #N
+#elif defined(__loongarch__)
+#define SET_XMM(N) "movgr2fr.d $f" #N ", $zero;"
 #define XMM(N) , "f" #N
 #elif defined(__aarch64__)
 #define SET_XMM(N) "movi v" #N ".16b, #1;"
@@ -124,7 +171,13 @@ STACK(Stack);
 #define EACH(I, N)                                                             \
   _Pragma("clang loop unroll(full)") for (int I = 0; I != N; ++I)
 
-#if defined(__aarch64__) || defined(__riscv)
+#if defined(__loongarch__)
+#if defined(__loongarch_asx)
+typedef double Vector __attribute__((vector_size(32)));
+#else
+typedef int Vector __attribute__((vector_size(16)));
+#endif
+#elif defined(__aarch64__) || defined(__riscv)
 typedef int Vector __attribute__((vector_size(16)));
 #else
 typedef double Vector __attribute__((vector_size(32)));
@@ -169,12 +222,12 @@ typedef double Vector __attribute__((vector_size(32)));
 
 #define AVX2 __attribute__((target("avx2")))
 DEFINE_FIBER(fiber, SET_XMM, XMM, )
-#if !defined(__aarch64__) && !defined(__riscv)
+#if !defined(__aarch64__) && !defined(__riscv) && !defined(__loongarch__)
 DEFINE_FIBER(fiberAVX, SET_YMM, YMM, AVX2)
 #endif
 DEFINE_WORK(fewValues, 3, 1, )
 DEFINE_WORK(manyValues, 14, 6, )
-#if !defined(__aarch64__) && !defined(__riscv)
+#if !defined(__aarch64__) && !defined(__riscv) && !defined(__loongarch__)
 DEFINE_WORK(fewValuesAVX, 3, 1, AVX2)
 DEFINE_WORK(manyValuesAVX, 14, 6, AVX2)
 #endif
@@ -183,7 +236,7 @@ int main(void) {
   __builtin_fiber_init(Fiber, Stack + sizeof(Stack), (Entry)fiber);
   fewValues(hide(100));
   manyValues(hide(200));
-#if !defined(__aarch64__) && !defined(__riscv)
+#if !defined(__aarch64__) && !defined(__riscv) && !defined(__loongarch__)
   if (__builtin_cpu_supports("avx2")) {
     __builtin_fiber_init(Fiber, Stack + sizeof(Stack), (Entry)fiberAVX);
     fewValuesAVX(hide(300));
