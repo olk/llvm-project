@@ -4,6 +4,10 @@
 // RUN: %clang_cc1 -triple riscv64-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,RV
 // RUN: %clang_cc1 -triple loongarch64-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,LA
 // RUN: %clang_cc1 -triple s390x-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,S390
+// RUN: %clang_cc1 -triple powerpc64le-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,ELFV2
+// RUN: %clang_cc1 -triple powerpc64-linux-gnu -target-abi elfv2 -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,ELFV2
+// RUN: %clang_cc1 -triple powerpc64-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,ELFV1
+// RUN: %clang_cc1 -triple powerpc64le-linux-gnu -target-abi elfv1 -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,ELFV1
 
 // The state of a new fiber: the stack pointer behind a return address of zero,
 // a frame pointer of zero, and the address of the function that is called.
@@ -52,6 +56,27 @@
 // S390-NEXT:    store ptr null, ptr [[W3]], align 8
 // S390-NEXT:    [[W4:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i64 32
 // S390-NEXT:    store ptr null, ptr [[W4]], align 8
+// ELFV2-NEXT:    [[SP:%.*]] = getelementptr inbounds i8, ptr [[TOP]], i64 -32
+// ELFV2-NEXT:    store ptr null, ptr [[SP]], align 16
+// ELFV2-NEXT:    store ptr [[SP]], ptr [[STATE]], align 8
+// ELFV2-NEXT:    [[FP:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i64 8
+// ELFV2-NEXT:    store ptr null, ptr [[FP]], align 8
+// ELFV2-NEXT:    [[PC:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i64 16
+// ELFV2-NEXT:    store ptr [[ENTRY]], ptr [[PC]], align 8
+// ELFV2-NEXT:    [[TOC:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i64 24
+// ELFV2-NEXT:    store ptr null, ptr [[TOC]], align 8
+// ELFV1-NEXT:    [[SP:%.*]] = getelementptr inbounds i8, ptr [[TOP]], i64 -112
+// ELFV1-NEXT:    store ptr null, ptr [[SP]], align 16
+// ELFV1-NEXT:    [[CODE:%.*]] = load ptr, ptr [[ENTRY]], align 8
+// ELFV1-NEXT:    [[ENTRY1:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[ENTRY]], i64 8
+// ELFV1-NEXT:    [[ENTRYTOC:%.*]] = load ptr, ptr [[ENTRY1]], align 8
+// ELFV1-NEXT:    store ptr [[SP]], ptr [[STATE]], align 8
+// ELFV1-NEXT:    [[FP:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i64 8
+// ELFV1-NEXT:    store ptr null, ptr [[FP]], align 8
+// ELFV1-NEXT:    [[PC:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i64 16
+// ELFV1-NEXT:    store ptr [[CODE]], ptr [[PC]], align 8
+// ELFV1-NEXT:    [[TOC:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i64 24
+// ELFV1-NEXT:    store ptr [[ENTRYTOC]], ptr [[TOC]], align 8
 // CHECK-NEXT:    ret void
 void init(void *state, void *top, void (*entry)(void *, void *)) {
   __builtin_fiber_init(state, top, entry);

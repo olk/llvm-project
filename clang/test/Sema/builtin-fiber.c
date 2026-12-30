@@ -14,6 +14,12 @@
 // RUN: %clang_cc1 -triple loongarch32-linux-gnu -fsyntax-only -DNO_FIBERS -verify=target %s
 // RUN: %clang_cc1 -triple s390x-linux-gnu -fsyntax-only -verify %s
 // RUN: %clang_cc1 -triple s390x-ibm-zos -fsyntax-only -DNO_FIBERS -verify=target %s
+// RUN: %clang_cc1 -triple powerpc64le-linux-gnu -fsyntax-only -verify %s
+// RUN: %clang_cc1 -triple powerpc64-linux-gnu -fsyntax-only -verify %s
+// RUN: %clang_cc1 -triple powerpc-linux-gnu -fsyntax-only -DNO_FIBERS -verify=target %s
+// RUN: %clang_cc1 -triple powerpc64-ibm-aix -fsyntax-only -DNO_FIBERS -verify=target %s
+// RUN: %clang_cc1 -triple powerpc-ibm-aix -fsyntax-only -DNO_FIBERS -verify=target %s
+// RUN: %clang_cc1 -triple powerpc64-unknown-lv2 -fsyntax-only -DNO_FIBERS -verify=target %s
 // RUN: %clang_cc1 -triple aarch64-linux-gnu -fsyntax-only -verify %s
 
 void entry(void *, void *);

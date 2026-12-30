@@ -1860,6 +1860,12 @@ public:
   /// also implement TargetCodeGenInfo::emitFiberInit.
   virtual bool hasFiberSwitch() const { return false; }
 
+  /// Returns the size of the stack that the C++ library allocates for a fiber
+  /// if there is no option -ffiber-stack-size=.
+  virtual unsigned getFiberDefaultStackSize() const {
+    return getPointerWidth(LangAS::Default) == 64 ? 128 * 1024 : 64 * 1024;
+  }
+
   /// Returns the option that prevents the fiber builtins from being used with
   /// these language options, or nullptr if there is no such option.
   const char *getFiberSwitchDisabledOption(const LangOptions &LangOpts) const;

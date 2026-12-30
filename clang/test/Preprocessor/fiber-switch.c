@@ -23,6 +23,14 @@
 // RUN: %clang_cc1 -E -triple s390x-linux-gnu %s | FileCheck %s --check-prefixes=YES,NOSIZE
 // RUN: %clang_cc1 -E -triple s390x-linux-gnu -x c++ %s | FileCheck %s --check-prefixes=YES,SIZE64
 // RUN: %clang_cc1 -E -triple s390x-ibm-zos -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
+// RUN: %clang_cc1 -E -triple powerpc64le-linux-gnu %s | FileCheck %s --check-prefixes=YES,NOSIZE
+// RUN: %clang_cc1 -E -triple powerpc64le-linux-gnu -x c++ %s | FileCheck %s --check-prefixes=YES,SIZEPPC64
+// RUN: %clang_cc1 -E -triple powerpc64-linux-gnu -x c++ %s | FileCheck %s --check-prefixes=YES,SIZEPPC64
+// RUN: %clang_cc1 -E -triple powerpc64-linux-gnu -x c++ -ffiber-stack-size=20000 %s | FileCheck %s --check-prefixes=YES,SIZE
+// RUN: %clang_cc1 -E -triple powerpc-linux-gnu -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
+// RUN: %clang_cc1 -E -triple powerpc64-ibm-aix -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
+// RUN: %clang_cc1 -E -triple powerpc-ibm-aix -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
+// RUN: %clang_cc1 -E -triple powerpc64-unknown-lv2 -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
 // RUN: %clang_cc1 -E -triple aarch64-linux-gnu %s | FileCheck %s --check-prefixes=YES,NOSIZE
 // RUN: %clang_cc1 -E -triple aarch64-linux-gnu -x c++ %s | FileCheck %s --check-prefixes=YES,SIZE64
 
@@ -38,4 +46,5 @@ switch: __GCC_HAVE_FIBER_SWITCH
 // SIZE: size: 20000
 // SIZE32: size: 65536
 // SIZE64: size: 131072
+// SIZEPPC64: size: 262144
 size: __GCC_FIBER_STACK_SIZE

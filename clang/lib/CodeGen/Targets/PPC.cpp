@@ -792,6 +792,8 @@ public:
                      bool SoftFloatABI)
       : ABIInfo(CGT), Kind(Kind), IsSoftFloatABI(SoftFloatABI) {}
 
+  PPC64_SVR4_ABIKind getABIKind() const { return Kind; }
+
   bool isPromotableTypeForABI(QualType Ty) const;
   CharUnits getParamTypeAlignment(QualType Ty) const;
   const Type *getSingleElementFPOrVectorType(QualType Ty) const;
@@ -846,6 +848,43 @@ public:
 
   bool initDwarfEHRegSizeTable(CodeGen::CodeGenFunction &CGF,
                                llvm::Value *Address) const override;
+
+  void emitFiberInit(CodeGen::CodeGenFunction &CGF, llvm::Value *State,
+                     llvm::Value *StackTop, llvm::Value *Entry) const override {
+    const bool IsELFv2 = getABIInfo<PPC64_SVR4_ABIInfo>().getABIKind() ==
+                         PPC64_SVR4_ABIKind::ELFv2;
+    llvm::Value *Null = llvm::ConstantPointerNull::get(CGF.VoidPtrTy);
+
+    // A function saves registers in the frame of its caller. Reserve the
+    // smallest frame that the ABI allows: 32 bytes in ELFv2, and 112 bytes in
+    // ELFv1, which includes the area for arguments. The null back chain ends
+    // the unwinding.
+    Address StackPtr = CGF.Builder.CreateConstInBoundsByteGEP(
+        Address(StackTop, CGF.Int8Ty, CharUnits::fromQuantity(16)),
+        CharUnits::fromQuantity(IsELFv2 ? -32 : -112));
+    CGF.Builder.CreateStore(Null, StackPtr.withElementType(CGF.VoidPtrTy));
+
+    // An ELFv2 function computes its TOC pointer from its address. In ELFv1,
+    // Entry points to a function descriptor, which begins with the address of
+    // the code and the TOC pointer.
+    llvm::Value *PC = Entry;
+    llvm::Value *TOC = Null;
+    if (!IsELFv2) {
+      Address Descriptor(Entry, CGF.VoidPtrTy, CGF.getPointerAlign());
+      PC = CGF.Builder.CreateLoad(Descriptor);
+      TOC = CGF.Builder.CreateLoad(
+          CGF.Builder.CreateConstInBoundsGEP(Descriptor, 1));
+    }
+
+    Address StateAddr(State, CGF.VoidPtrTy, CGF.getPointerAlign());
+    CGF.Builder.CreateStore(StackPtr.emitRawPointer(CGF), StateAddr);
+    CGF.Builder.CreateStore(Null,
+                            CGF.Builder.CreateConstInBoundsGEP(StateAddr, 1));
+    CGF.Builder.CreateStore(PC,
+                            CGF.Builder.CreateConstInBoundsGEP(StateAddr, 2));
+    CGF.Builder.CreateStore(TOC,
+                            CGF.Builder.CreateConstInBoundsGEP(StateAddr, 3));
+  }
 };
 
 class PPC64TargetCodeGenInfo : public TargetCodeGenInfo {

@@ -1577,8 +1577,7 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
     if (LangOpts.CPlusPlus) {
       unsigned Size = LangOpts.FiberStackSize;
       if (!Size)
-        Size =
-            TI.getPointerWidth(LangAS::Default) == 64 ? 128 * 1024 : 64 * 1024;
+        Size = TI.getFiberDefaultStackSize();
       Builder.defineMacro("__GCC_FIBER_STACK_SIZE", Twine(Size));
     }
   }

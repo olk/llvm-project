@@ -507,6 +507,15 @@ public:
   std::pair<unsigned, unsigned> hardwareInterferenceSizes() const override {
     return std::make_pair(128, 128);
   }
+
+  // The state of a fiber consists of pointers. They have 32 bits on Lv2.
+  bool hasFiberSwitch() const override {
+    return getTriple().isOSBinFormatELF() && PointerWidth == 64;
+  }
+
+  // The size that GCC uses. The library rounds it up to a multiple of the page
+  // size, which can be 64 KiB.
+  unsigned getFiberDefaultStackSize() const override { return 256 * 1024; }
 };
 
 class LLVM_LIBRARY_VISIBILITY AIXPPC32TargetInfo :
