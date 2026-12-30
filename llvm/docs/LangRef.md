@@ -15789,9 +15789,9 @@ This intrinsic is implemented for x86 targets that use ELF, except for x32,
 for AArch64 targets that use ELF with 64-bit pointers and the AAPCS64 ABI, for
 RISC-V targets that use ELF with 64-bit pointers and the `lp64`, `lp64f` or
 `lp64d` ABI, for LoongArch targets that use ELF with 64-bit pointers and the
-`lp64s`, `lp64f` or `lp64d` ABI, and for s390x targets that use ELF. The state
-consists of the following pointers; elements that a target does not use are free
-for it.
+`lp64s`, `lp64f` or `lp64d` ABI, for s390x targets that use ELF, and for PowerPC
+targets that use ELF with 64-bit pointers. The state consists of the following
+pointers; elements that a target does not use are free for it.
 
 On x86:
 
@@ -15887,6 +15887,31 @@ pointer 160 bytes below the stack top, at the ABI register save area, and a null
 word there, which ends the back chain and the unwinding of the stack; elements 1,
 3 and 4 are zero. The switch preserves `r11`, `r12`, `r13` and `r15` and saves
 the other registers on the stack of the fiber.
+
+On 64-bit PowerPC:
+
+| Element | Content |
+| --- | --- |
+| 0 | The stack pointer (`r1`). |
+| 1 | The frame pointer (`r31`). |
+| 2 | The address at which the fiber continues. |
+| 3 | The TOC pointer (`r2`). |
+| 4 | The value of `r30`. A function can use `r30` as its base pointer, so that its value is live across a switch. The code at the point at which a fiber continues reads the value from element 4 of its own state. |
+| 5 | Unused. |
+
+The fiber that is resumed finds the address of its state in `r3` and the value
+in `r4`. These are the registers for the first two arguments of a function. The
+state of the fiber that is suspended is passed in `r5`. The code loads the
+continuation address into `r12` and the count register, sets the link register
+to zero and jumps. A function that does not return can therefore start a new
+fiber. The stack pointer of this fiber has to point to the smallest frame that
+the ABI allows, which has 32 bytes in the ELFv2 ABI and 112 bytes in the ELFv1
+ABI, because a function saves registers in the frame of its caller. A null word
+at this address ends the back chain; element 1 is zero. In the ELFv2 ABI,
+element 2 is the address of the function, and element 3 is zero, because the
+function computes its TOC pointer from `r12`. In the ELFv1 ABI, elements 2 and 3
+are the first two words of the descriptor of the function. The registers that
+the switch does not store in the state are saved on the stack of the fiber.
 
 (int_fiber_jump)=
 

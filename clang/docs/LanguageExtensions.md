@@ -4742,18 +4742,39 @@ stack pointer 160 bytes below the stack top, the address of the ABI register
 save area, with a null word there that ends the back chain, and zero `r11`,
 `r12` and `r13`.
 
+On 64-bit PowerPC, `state[0]`, `state[1]`, `state[2]`, `state[3]` and `state[4]`
+hold the stack pointer `r1`, the frame pointer `r31`, the address at which the
+fiber continues, the TOC pointer `r2` and the base pointer `r30`; `state[5]` is
+unused. GCC stores the same words, but `r30` only with `-mminimal-toc`, so fibers
+created by Clang and GCC can resume each other. The fiber that is resumed finds
+the address of its state in `r3` and the value in `r4`; the state of the fiber
+that is suspended is passed in `r5`. To resume a fiber, the code loads the
+continuation address into `r12` and the count register, sets the link register to
+zero and jumps. A new fiber has the stack pointer 32 bytes below the stack top in
+the ELFv2 ABI and 112 bytes in the ELFv1 ABI, because a function saves registers
+in the frame of its caller. A null word there ends the back chain. In the ELFv1
+ABI, `entry` points to a function descriptor, and `__builtin_fiber_init` stores
+the address of the code and the TOC pointer that it contains.
+
+If a function with a switch is compiled for PowerPC without AltiVec, which is the
+default on big-endian systems, it does not save the vector registers `v20` to
+`v31`. Its callers can then lose values in these registers if they are compiled
+with AltiVec. Compile either all parts of such a program with `-maltivec` or none
+of them. GCC has the same limit.
+
 The builtins are available for x86-64 and i386 on systems that use ELF, but not
 for x32, for AArch64 on ELF systems with 64-bit pointers and FP registers, except
 the `pauthtest` ABI and LFI, for RISC-V on ELF systems with 64-bit pointers and
 the `lp64`, `lp64f` or `lp64d` ABI, for LoongArch on ELF systems with 64-bit
-pointers and the `lp64s`, `lp64f` or `lp64d` ABI, and for s390x on ELF systems.
-On RISC-V, they cannot be used with `-fcf-protection=return`, and `-fsplit-stack`
-is not supported yet. On LoongArch and s390x, `-fsplit-stack` is not supported
-yet. Use `__has_builtin(__builtin_fiber_switch)` or the macro
+pointers and the `lp64s`, `lp64f` or `lp64d` ABI, for s390x on ELF systems, and
+for PowerPC on ELF systems with 64-bit pointers and the ELFv1 or ELFv2 ABI. On
+RISC-V, they cannot be used with `-fcf-protection=return`, and `-fsplit-stack` is
+not supported yet. On LoongArch, s390x and PowerPC, `-fsplit-stack` is not
+supported yet. Use `__has_builtin(__builtin_fiber_switch)` or the macro
 `__GCC_HAVE_FIBER_SWITCH` to test for them. They cannot be used with
 `-fsanitize=safe-stack` or `-fsanitize=shadow-call-stack`, or in functions with
-speculative load hardening. The AArch64, RISC-V, LoongArch and s390x ports were
-tested in QEMU.
+speculative load hardening. The AArch64, RISC-V, LoongArch, s390x and PowerPC
+ports were tested in QEMU.
 
 ### C++ standard library support
 

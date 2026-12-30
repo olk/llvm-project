@@ -188,7 +188,8 @@ Makes programs 10x faster by doing Special New Thing.
   with 64-bit pointers and the AAPCS64 ABI, for RISC-V targets that use ELF
   with 64-bit pointers and the lp64, lp64f and lp64d ABIs, for LoongArch
   targets that use ELF with 64-bit pointers and the lp64s, lp64f and lp64d
-  ABIs, and for s390x targets that use ELF.
+  ABIs, for s390x targets that use ELF, and for PowerPC targets that use ELF with
+  64-bit pointers.
 
 ### Changes to LLVM infrastructure
 
@@ -466,6 +467,11 @@ Makes programs 10x faster by doing Special New Thing.
 ### Changes to the MIPS Backend
 
 ### Changes to the PowerPC Backend
+
+* Added support for the `llvm.fiber.switch` and `llvm.fiber.jump` intrinsics for
+  the ELFv1 and the ELFv2 ABI. The switch saves and restores the stack, frame,
+  TOC and base pointers, preserves no other registers, and sets the link register
+  to zero.
 
 ### Changes to the RISC-V Backend
 

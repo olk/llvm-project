@@ -37,7 +37,7 @@ int main() {
 
 The header needs C++20, `-fexperimental-library` and a compiler that provides `__builtin_fiber_switch`. Clang provides
 it for x86-64 and i386 on systems that use ELF, for AArch64 GNU/Linux, for RISC-V 64-bit GNU/Linux, for LoongArch
-64-bit GNU/Linux and for s390x GNU/Linux (all tested in QEMU), see the
+64-bit GNU/Linux, for s390x GNU/Linux and for 64-bit PowerPC GNU/Linux (all tested in QEMU), see the
 [Clang documentation](https://clang.llvm.org/docs/LanguageExtensions.html#fiber-builtins). In all other cases the
 header can be included, but does not declare anything. The macro `__cpp_lib_experimental_fiber_context` is defined if
 the header provides the class.
@@ -48,16 +48,17 @@ As for all experimental features, there is no guarantee that the API or the ABI 
 
 - `fiber_context(F&& entry)` allocates a stack with `mmap`. The operating system provides the memory when the fiber
   uses it. The page below the stack cannot be accessed, so that an overflow ends the program.
-- The size of these stacks is 128 KiB on 64-bit targets and 64 KiB on 32-bit targets, in addition to the size of the
-  entry function object. The compiler option `-ffiber-stack-size=` changes it for the fibers that are created in a
-  translation unit.
+- The size of these stacks is 256 KiB on 64-bit PowerPC, where a page can have 64 KiB, 128 KiB on other 64-bit targets
+  and 64 KiB on 32-bit targets, in addition to the size of the entry function object. The compiler option
+  `-ffiber-stack-size=` changes it for the fibers that are created in a translation unit.
 - `fiber_context(F&& entry, span<byte> stack, D&& deleter)` accepts any alignment of `stack`. It throws
-  `std::length_error` if there are less than 16 KiB on AArch64, RISC-V 64-bit, LoongArch 64-bit and s390x, 12 KiB on
-  other 64-bit targets or 8 KiB on 32-bit targets, in addition to the entry function object, the deleter and about
-  150 bytes for the state of the fiber. An exception needs up to 6 KiB (3 KiB on 32-bit targets) of this memory; on
-  AArch64, unwinding a fiber takes up to 9.3 KiB with LLVM's libunwind, on RISC-V 64-bit up to 10 KiB (8.5 KiB in
-  Clang code, 9.8 KiB in GCC code), on LoongArch 64-bit up to 8 KiB with LLVM's libunwind, and on s390x up to 9 KiB
-  with LLVM's libunwind. Nothing detects an overflow of such a stack. OpenBSD only allows memory that has been mapped
+  `std::length_error` if there are less than 24 KiB on 64-bit PowerPC, 16 KiB on AArch64, RISC-V 64-bit, LoongArch
+  64-bit and s390x, 12 KiB on other 64-bit targets or 8 KiB on 32-bit targets, in addition to the entry function object,
+  the deleter and about 150 bytes for the state of the fiber. An exception needs up to 6 KiB (3 KiB on 32-bit targets)
+  of this memory; on AArch64, unwinding a fiber takes up to 9.3 KiB with LLVM's libunwind, on RISC-V 64-bit up to 10 KiB
+  (8.5 KiB in Clang code, 9.8 KiB in GCC code), on LoongArch 64-bit up to 8 KiB with LLVM's libunwind, on s390x up to 9
+  KiB with LLVM's libunwind, and on 64-bit PowerPC up to 15.6 KiB with LLVM's libunwind (13.6 KiB in Clang code) and up
+  to 10 KiB with libgcc. Nothing detects an overflow of such a stack. OpenBSD only allows memory that has been mapped
   with `MAP_STACK`.
 - The deleter is called by the fiber that runs next, so that it can release the stack.
 - If a constructor throws an exception, the stack still belongs to the caller, and the deleter has neither been called
@@ -153,6 +154,14 @@ the fiber. A new fiber starts with `r15` 160 bytes below the stack top (the ABI 
 there; GCC stores the same words, so fibers created by Clang and GCC can resume each other in both directions.
 `-fsplit-stack` is not supported yet.
 
+On 64-bit PowerPC, the code saves `r1`, `r31`, the continuation address, the TOC pointer `r2` and the base pointer
+`r30` in `state[0]` to `state[4]`; `state[5]` is unused. The switch preserves only these registers, so other registers
+are saved on the stack of the fiber; code that is compiled without AltiVec does not save `v20` to `v31`. GCC stores the
+same words, but `r30` only with `-mminimal-toc`, so fibers created by Clang and GCC can resume each other in both
+directions. A new fiber starts with `r1` 32 bytes (ELFv2) or 112 bytes (ELFv1) below the stack top, because a function
+saves registers in the frame of its caller. The unwinder reports the address of this frame as the end of the stack, and
+`unwind` adds its size. AIX, 32-bit PowerPC and `-fsplit-stack` are not supported.
+
 Each fiber has its own caught and uncaught exceptions, but the C++ ABI library only knows those of the running thread
 (`__cxa_eh_globals`). They are exchanged only if there are any when a fiber suspends itself. The address of this
 object also identifies the thread, and the header keeps it in a variable with thread storage duration.
@@ -167,9 +176,9 @@ when another stack is used. The header calls them if the translation unit is com
 state of a fiber then has more members, so that the class is in another inline namespace. A program that passes a
 `fiber_context` between functions with and without a sanitizer cannot be linked.
 
-On AArch64, RISC-V 64-bit, LoongArch 64-bit and s390x, the sanitizer tests and `library_stack.pass.cpp` were not run
-on hardware or in a system emulator; QEMU user-mode does not support the stack limit check (it ignores `RLIMIT_AS`).
-They need hardware or a full-system emulator.
+On AArch64, RISC-V 64-bit, LoongArch 64-bit, s390x and 64-bit PowerPC, the sanitizer tests and `library_stack.pass.cpp`
+were not run on hardware or in a system emulator; QEMU user-mode does not support the stack limit check (it ignores
+`RLIMIT_AS`). They need hardware or a full-system emulator.
 
 ### Shadow stacks
 
@@ -197,8 +206,8 @@ With `-fsplit-stack`, the stack of a fiber grows, also if the program provides i
 first segment. libgcc stores the segments for each thread, so that a switch also has to exchange this information.
 This takes about 20 ns. The class is in another inline namespace, like for the sanitizers. If the program runs with a
 shadow stack, that of a fiber has at least 8 MiB, because it cannot grow. AddressSanitizer does not know the segments of
-a stack, so that it can report errors that do not exist after a fiber has ended. On AArch64, RISC-V, LoongArch and
-s390x, `-fsplit-stack` is not supported yet, so fibers there always use fixed stacks.
+a stack, so that it can report errors that do not exist after a fiber has ended. On AArch64, RISC-V, LoongArch, s390x
+and PowerPC, `-fsplit-stack` is not supported yet, so fibers there always use fixed stacks.
 
 ### Unwinder
 
@@ -216,3 +225,9 @@ run with `-fPIC`, `-mlsx`, `-mlasx` and `-fno-omit-frame-pointer`.
 
 The s390x port was tested in QEMU with both unwinders, at `-O0` and `-O2`; the cross-project tests were also run with
 `-fPIC`, `-march=z13`, `-march=z14`, `-mbackchain` and `-fno-omit-frame-pointer`.
+
+The 64-bit PowerPC port was tested in QEMU for little-endian (ELFv2) and big-endian (ELFv1) systems with both unwinders,
+at `-O0` and `-O2`; the cross-project tests were also run with `-fPIC`, `-mcpu=power9`, `-mcpu=power10`,
+`-mrop-protect`, `-mcmodel=large` and `-fno-omit-frame-pointer`. A function with a switch saves all call-saved
+registers. Released versions of LLVM's libunwind do not restore the fields `cr2` to `cr4` of the condition register with
+ELFv1 and the floating-point registers with ELFv2, so use the libunwind of the same release.

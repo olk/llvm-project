@@ -3003,8 +3003,9 @@ externally defined memory layouts rather than ordinary C or C++ objects.
 Set the size of the stack that the C++ library allocates for each
 `std::experimental::fiber_context` that is constructed without a stack. The size
 has to be between 16384 bytes (16 KiB) and 1073741824 bytes (1 GiB), and the
-library rounds it up to a multiple of the page size. The default is 128 KiB for
-64-bit targets and 64 KiB for 32-bit targets.
+library rounds it up to a multiple of the page size. The default is 256 KiB for
+64-bit PowerPC, where a page can have 64 KiB, 128 KiB for other 64-bit targets
+and 64 KiB for 32-bit targets.
 
 The size applies to the fibers that are created in the translation unit, so that
 translation units with different sizes can be linked. If the header comes from a

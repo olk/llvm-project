@@ -18,21 +18,23 @@ clang++ -std=c++20 -stdlib=libc++ -fexperimental-library prog.cpp
 
 It is available for x86-64 and i386 on systems that use ELF, such as Linux,
 Android, FreeBSD, OpenBSD and NetBSD, for AArch64 GNU/Linux, for RISC-V 64-bit
-GNU/Linux, for LoongArch 64-bit GNU/Linux, and for s390x GNU/Linux. The AArch64,
-RISC-V, LoongArch and s390x ports were tested in QEMU only. The
+GNU/Linux, for LoongArch 64-bit GNU/Linux, for s390x GNU/Linux, and for 64-bit
+PowerPC GNU/Linux (little and big endian). The AArch64, RISC-V, LoongArch, s390x
+and PowerPC ports were tested in QEMU only. The
 [fork of GCC](https://github.com/olk/gcc) supports more processors.
 
 ## Stacks of fibers
 
-- By default, the library allocates a stack for each fiber: 128 KiB on 64-bit
-  targets, 64 KiB on 32-bit targets. The option `-ffiber-stack-size=` sets
-  another size. The stack only takes memory that the fiber uses, and an
-  inaccessible page below it ends the program if the stack overflows.
+- By default, the library allocates a stack for each fiber: 256 KiB on 64-bit
+  PowerPC, 128 KiB on other 64-bit targets, 64 KiB on 32-bit targets. The option
+  `-ffiber-stack-size=` sets another size. The stack only takes memory that the
+  fiber uses, and an inaccessible page below it ends the program if the stack
+  overflows.
 
 - The program can provide the stack as a `std::span<std::byte>`, with a function
   that releases it after the fiber has ended. The smallest accepted stack is
-  12 KiB on x86-64, 8 KiB on i386, and 16 KiB on AArch64, RISC-V 64-bit,
-  LoongArch 64-bit and s390x.
+  12 KiB on x86-64, 8 KiB on i386, 24 KiB on 64-bit PowerPC, and 16 KiB on
+  AArch64, RISC-V 64-bit, LoongArch 64-bit and s390x.
 
 - With `-fsplit-stack`, the stacks grow when they are too small, also those from
   the program. This is available on GNU/Linux for x86-64 and i386.
@@ -73,9 +75,9 @@ include the allocation of a stack.
 The program ran on one core of an Intel Xeon E5-2620 v4 (x86-64, up to 3.0 GHz)
 under Linux 7.3.9, compiled with `-O2` by the `clang++` from this repository
 (Clang 24.0.0) with libc++. Each time is the shortest of 40 runs with about 4
-million values each. The program prints all n from 2 to 30. The AArch64,
-RISC-V, LoongArch and s390x ports were tested in QEMU; no benchmark figures from
-emulation are given.
+million values each. The program prints all n from 2 to 30. The AArch64, RISC-V,
+LoongArch, s390x and PowerPC ports were tested in QEMU; no benchmark figures
+from emulation are given.
 
 ## Bugs of LLVM that this fork fixes
 
