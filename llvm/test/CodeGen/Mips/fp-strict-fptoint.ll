@@ -82,8 +82,7 @@ define i32 @fptosi_order(double %a) #0 {
 ; MIPS64-NEXT:    sdc1 $f24, 24($sp) # 8-byte Folded Spill
 ; MIPS64-NEXT:    sd $ra, 16($sp) # 8-byte Folded Spill
 ; MIPS64-NEXT:    sd $16, 8($sp) # 8-byte Folded Spill
-; MIPS64-NEXT:    .cfi_offset 57, -8
-; MIPS64-NEXT:    .cfi_offset 56, -4
+; MIPS64-NEXT:    .cfi_offset 56, -8
 ; MIPS64-NEXT:    .cfi_offset 31, -16
 ; MIPS64-NEXT:    .cfi_offset 16, -24
 ; MIPS64-NEXT:    jal before

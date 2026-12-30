@@ -1431,9 +1431,7 @@ define i32 @fcmps_order(float %a, float %b) #0 {
 ; R6-64-NEXT:    sd $ra, 8($sp) # 8-byte Folded Spill
 ; R6-64-NEXT:    sd $16, 0($sp) # 8-byte Folded Spill
 ; R6-64-NEXT:    .cfi_offset 57, -8
-; R6-64-NEXT:    .cfi_offset 58, -4
 ; R6-64-NEXT:    .cfi_offset 56, -16
-; R6-64-NEXT:    .cfi_offset 57, -12
 ; R6-64-NEXT:    .cfi_offset 31, -24
 ; R6-64-NEXT:    .cfi_offset 16, -32
 ; R6-64-NEXT:    mov.s $f24, $f13

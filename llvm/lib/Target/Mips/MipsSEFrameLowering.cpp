@@ -468,7 +468,9 @@ void MipsSEFrameLowering::emitPrologue(MachineFunction &MF,
 
         CFIBuilder.buildOffset(Reg0, Offset);
         CFIBuilder.buildOffset(Reg1, Offset + 4);
-      } else if (Mips::FGR64RegClass.contains(Reg)) {
+      } else if (ABI.IsO32() && Mips::FGR64RegClass.contains(Reg)) {
+        // O32 describes a 64-bit register like a pair of 32-bit registers. In
+        // the other ABIs, the next register is a 64-bit register of its own.
         MCRegister Reg0 = Reg;
         MCRegister Reg1 = Reg + 1;
 
@@ -478,7 +480,7 @@ void MipsSEFrameLowering::emitPrologue(MachineFunction &MF,
         CFIBuilder.buildOffset(Reg0, Offset);
         CFIBuilder.buildOffset(Reg1, Offset + 4);
       } else {
-        // Reg is either in GPR32 or FGR32.
+        // One entry describes the whole register.
         CFIBuilder.buildOffset(Reg, Offset);
       }
     }
