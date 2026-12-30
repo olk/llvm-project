@@ -62,6 +62,11 @@ private:
                                   pint_t cfa, const RegisterLocation &savedReg);
   static v128 getSavedVectorRegister(A &addressSpace, const R &registers,
                                   pint_t cfa, const RegisterLocation &savedReg);
+#if defined(_LIBUNWIND_TARGET_PPC64)
+  static uint32_t getSavedConditionRegister(A &addressSpace, const R &registers,
+                                            pint_t cfa,
+                                            const RegisterLocation &savedReg);
+#endif
 
   static pint_t getCFA(A &addressSpace, const PrologInfo &prolog,
                        const R &registers) {
@@ -138,6 +143,25 @@ typename A::pint_t DwarfInstructions<A, R>::getSavedRegister(
   }
   _LIBUNWIND_ABORT("unsupported restore location for register");
 }
+
+#if defined(_LIBUNWIND_TARGET_PPC64)
+/// Returns the condition register. In contrast to other registers, functions
+/// save it in 4 bytes.
+template <typename A, typename R>
+uint32_t DwarfInstructions<A, R>::getSavedConditionRegister(
+    A &addressSpace, const R &registers, pint_t cfa,
+    const RegisterLocation &savedReg) {
+  switch (savedReg.location) {
+  case CFI_Parser<A>::kRegisterInCFA:
+    return addressSpace.get32(cfa + (pint_t)savedReg.value);
+  case CFI_Parser<A>::kRegisterAtExpression:
+    return addressSpace.get32(evaluateExpression((pint_t)savedReg.value,
+                                                 addressSpace, registers, cfa));
+  default:
+    return (uint32_t)getSavedRegister(addressSpace, registers, cfa, savedReg);
+  }
+}
+#endif
 
 template <typename A, typename R>
 double DwarfInstructions<A, R>::getSavedFloatRegister(
@@ -308,6 +332,22 @@ int DwarfInstructions<A, R>::stepWithDwarf(
           else if (i == (int)cieInfo.returnAddressRegister)
             returnAddress = getSavedRegister(addressSpace, registers, cfa,
                                              prolog.savedRegisters[i]);
+#if defined(_LIBUNWIND_TARGET_PPC64)
+          else if (R::getArch() == REGISTERS_PPC64 && i >= UNW_PPC64_CR0 &&
+                   i <= UNW_PPC64_CR7) {
+            uint32_t cr = getSavedConditionRegister(
+                addressSpace, registers, cfa, prolog.savedRegisters[i]);
+            newRegisters.setRegister(i, cr);
+#if !defined(_CALL_ELF) || _CALL_ELF != 2
+            // In the ELFv1 ABI, an entry for CR2 stands for all fields that a
+            // function has to preserve.
+            if (i == UNW_PPC64_CR2) {
+              newRegisters.setRegister(UNW_PPC64_CR3, cr);
+              newRegisters.setRegister(UNW_PPC64_CR4, cr);
+            }
+#endif
+          }
+#endif
           else if (registers.validRegister(i))
             newRegisters.setRegister(
                 i, getSavedRegister(addressSpace, registers, cfa,
