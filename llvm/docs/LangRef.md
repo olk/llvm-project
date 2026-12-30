@@ -15786,10 +15786,11 @@ The {ref}`floating-point environment <floatenv>` and the signal mask belong to
 the thread. The intrinsic neither saves nor changes them.
 
 This intrinsic is implemented for x86 targets that use ELF, except for x32,
-for AArch64 targets that use ELF with 64-bit pointers and the AAPCS64 ABI, and
-for RISC-V targets that use ELF with 64-bit pointers and the `lp64`, `lp64f` or
-`lp64d` ABI. The state consists of the following pointers; elements that a
-target does not use are free for it.
+for AArch64 targets that use ELF with 64-bit pointers and the AAPCS64 ABI, for
+RISC-V targets that use ELF with 64-bit pointers and the `lp64`, `lp64f` or
+`lp64d` ABI, and for LoongArch targets that use ELF with 64-bit pointers and the
+`lp64s`, `lp64f` or `lp64d` ABI. The state consists of the following pointers;
+elements that a target does not use are free for it.
 
 On x86:
 
@@ -15845,6 +15846,25 @@ is the address of a function that does not return. The stack pointer in this
 state has to be the one that the function expects at its entry; element 1 is
 zero and the return address register `ra` is zero. The jump uses `t2` (`x7`),
 which needs no landing pad with Zicfiss. A return address of zero ends the
+unwinding of the stack.
+
+On LoongArch:
+
+| Element | Content |
+| --- | --- |
+| 0 | The stack pointer. |
+| 1 | The frame pointer (`fp`, `r22`). |
+| 2 | The address at which the fiber continues. |
+| 3 | The value of `s8` (`r31`). A function can use `s8` as its base pointer, so that its value is live across a switch. The code at the point at which a fiber continues reads the value from element 3 of its own state. GCC ignores this word. |
+| 4, 5 | Unused. |
+
+The fiber that is resumed finds the address of its state in `a0` (`r4`) and the
+value in `a1` (`r5`). The state of the fiber that is suspended is passed in `a2`
+(`r6`). The continuation address is loaded into `t1` (`r13`) and the code jumps
+through it after setting `ra` to zero. A new fiber can therefore be started with
+a state whose third element is the address of a function that does not return. The stack pointer in this state
+has to be the one that the function expects at its entry; element 1 is zero and
+the return address register `ra` is zero. A return address of zero ends the
 unwinding of the stack.
 
 (int_fiber_jump)=

@@ -185,8 +185,10 @@ Makes programs 10x faster by doing Special New Thing.
 * Added the `llvm.fiber.switch` and `llvm.fiber.jump` intrinsics, which suspend
   the running function and continue another one on a different stack. They are
   implemented for x86 targets that use ELF, for AArch64 targets that use ELF
-  with 64-bit pointers and the AAPCS64 ABI, and for RISC-V targets that use ELF
-  with 64-bit pointers and the lp64, lp64f and lp64d ABIs.
+  with 64-bit pointers and the AAPCS64 ABI, for RISC-V targets that use ELF
+  with 64-bit pointers and the lp64, lp64f and lp64d ABIs, and for LoongArch
+  targets that use ELF with 64-bit pointers and the lp64s, lp64f and lp64d
+  ABIs.
 
 ### Changes to LLVM infrastructure
 
@@ -451,6 +453,11 @@ Makes programs 10x faster by doing Special New Thing.
   HMX is enabled with the `-mhmx` command line option or the `+hmx` feature.
 
 ### Changes to the LoongArch Backend
+
+* Added support for the `llvm.fiber.switch` and `llvm.fiber.jump` intrinsics.
+  The switch preserves only `fp` (`r22`) and the base pointer `s8` (`r31`),
+  saves `s8` in word 3 of the state, uses a PC-relative address for the
+  continuation, and sets `ra` to zero.
 
 * A `preserve_most` function no longer preserves the registers it uses to
   return a value. Restoring R4 and R5 in the epilogue could clobber the return

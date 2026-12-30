@@ -486,8 +486,9 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
 - Added `__builtin_fiber_init`, `__builtin_fiber_switch` and
   `__builtin_fiber_jump`, which run code on several stacks in one thread. They
   are available for x86-64 and i386 on systems that use ELF, for AArch64
-  GNU/Linux and for RISC-V 64-bit GNU/Linux, and compatible with the builtins of
-  GCC. libc++ uses them for `std::experimental::fiber_context`.
+  GNU/Linux, for RISC-V 64-bit GNU/Linux and for LoongArch 64-bit GNU/Linux, and
+  compatible with the builtins of GCC. libc++ uses them for
+  `std::experimental::fiber_context`.
 
 ### New Compiler Flags
 
@@ -1842,6 +1843,12 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
   to the declaration, which matches the documented behavior of the keyword. #GH232046
 
 #### LoongArch Support
+
+- Added support for the `__builtin_fiber_init`, `__builtin_fiber_switch` and
+  `__builtin_fiber_jump` builtins on LoongArch 64-bit GNU/Linux with the lp64s,
+  lp64f and lp64d ABIs. They use the same state layout as GCC's builtins and
+  save the base pointer `s8` in word 3; LoongArch 32-bit is rejected and
+  `-fsplit-stack` is not supported. The port was tested in QEMU.
 
 - `loongarch32-*-none-elf` and `loongarch64-*-none-elf` targets now use the
   bare-metal toolchain, like other bare-metal targets. The linker is run

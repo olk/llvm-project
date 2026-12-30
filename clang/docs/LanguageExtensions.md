@@ -4721,15 +4721,26 @@ hardware shadow stack of Zicfiss), in a function with matrix state, or when a
 register that the sequence uses is reserved. A jump uses `t2` (`x7`), which
 needs no landing pad with Zicfiss.
 
+On LoongArch 64-bit, `state[0]`, `state[1]`, `state[2]` and `state[3]` hold the
+stack pointer, the frame pointer `fp`, the address at which the fiber continues
+and the base pointer `s8` (`r31`). `state[4]` and `state[5]` are unused. GCC
+ignores `state[3]`, so fibers created by Clang and GCC can resume each other. The
+fiber that is resumed finds the address of its state in `a0` and the value in
+`a1`; the state of the fiber that is suspended is passed in `a2`. To resume a
+fiber, the code loads the continuation address into `t1` (`r13`), sets the return
+address register `ra` to zero and jumps. LoongArch 32-bit is rejected.
+
 The builtins are available for x86-64 and i386 on systems that use ELF, but not
 for x32, for AArch64 on ELF systems with 64-bit pointers and FP registers, except
-the `pauthtest` ABI and LFI, and for RISC-V on ELF systems with 64-bit pointers
-and the `lp64`, `lp64f` or `lp64d` ABI. On RISC-V, they cannot be used with
-`-fcf-protection=return`, and `-fsplit-stack` is not supported yet. Use
+the `pauthtest` ABI and LFI, for RISC-V on ELF systems with 64-bit pointers and
+the `lp64`, `lp64f` or `lp64d` ABI, and for LoongArch on ELF systems with 64-bit
+pointers and the `lp64s`, `lp64f` or `lp64d` ABI. On RISC-V, they cannot be used
+with `-fcf-protection=return`, and `-fsplit-stack` is not supported yet. On
+LoongArch, `-fsplit-stack` is not supported yet. Use
 `__has_builtin(__builtin_fiber_switch)` or the macro `__GCC_HAVE_FIBER_SWITCH`
 to test for them. They cannot be used with `-fsanitize=safe-stack` or
 `-fsanitize=shadow-call-stack`, or in functions with speculative load hardening.
-The RISC-V port was tested in QEMU.
+The AArch64, RISC-V and LoongArch ports were tested in QEMU.
 
 ### C++ standard library support
 

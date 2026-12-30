@@ -17,8 +17,9 @@ clang++ -std=c++20 -stdlib=libc++ -fexperimental-library prog.cpp
 ```
 
 It is available for x86-64 and i386 on systems that use ELF, such as Linux,
-Android, FreeBSD, OpenBSD and NetBSD, for AArch64 GNU/Linux, and for RISC-V
-64-bit GNU/Linux. The AArch64 and RISC-V ports were tested in QEMU only. The
+Android, FreeBSD, OpenBSD and NetBSD, for AArch64 GNU/Linux, for RISC-V 64-bit
+GNU/Linux, and for LoongArch 64-bit GNU/Linux. The AArch64, RISC-V and LoongArch
+ports were tested in QEMU only. The
 [fork of GCC](https://github.com/olk/gcc) supports more processors.
 
 ## Stacks of fibers
@@ -30,7 +31,8 @@ Android, FreeBSD, OpenBSD and NetBSD, for AArch64 GNU/Linux, and for RISC-V
 
 - The program can provide the stack as a `std::span<std::byte>`, with a function
   that releases it after the fiber has ended. The smallest accepted stack is
-  12 KiB on x86-64, 8 KiB on i386, and 16 KiB on AArch64 and RISC-V 64-bit.
+  12 KiB on x86-64, 8 KiB on i386, and 16 KiB on AArch64, RISC-V 64-bit and
+  LoongArch 64-bit.
 
 - With `-fsplit-stack`, the stacks grow when they are too small, also those from
   the program. This is available on GNU/Linux for x86-64 and i386.
@@ -72,7 +74,8 @@ The program ran on one core of an Intel Xeon E5-2620 v4 (x86-64, up to 3.0 GHz)
 under Linux 7.3.9, compiled with `-O2` by the `clang++` from this repository
 (Clang 24.0.0) with libc++. Each time is the shortest of 40 runs with about 4
 million values each. The program prints all n from 2 to 30. The AArch64 and
-RISC-V ports were tested in QEMU; no benchmark figures from emulation are given.
+RISC-V and LoongArch ports were tested in QEMU; no benchmark figures from
+emulation are given.
 
 ## Bugs of LLVM that this fork fixes
 
