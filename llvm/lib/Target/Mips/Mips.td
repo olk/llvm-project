@@ -162,7 +162,7 @@ def FeatureSym32       : SubtargetFeature<"sym32", "HasSym32", "true",
                                           "Symbols are 32 bit on Mips64">;
 
 def FeatureMips16  : SubtargetFeature<"mips16", "InMips16Mode", "true",
-                                      "Mips16 mode">;
+                                      "Mips16 mode", [], InlineMustMatch>;
 
 def FeatureDSP : SubtargetFeature<"dsp", "HasDSP", "true", "Mips DSP ASE">;
 def FeatureDSPR2 : SubtargetFeature<"dspr2", "HasDSPR2", "true",
@@ -186,7 +186,7 @@ def FeatureGINV : SubtargetFeature<"ginv", "HasGINV", "true",
                                    "Mips Global Invalidate ASE">;
 
 def FeatureMicroMips  : SubtargetFeature<"micromips", "InMicroMipsMode", "true",
-                                         "microMips mode">;
+                                         "microMips mode", [], InlineMustMatch>;
 
 def FeatureCnMips : SubtargetFeature<"cnmips", "HasCnMips",
                                      "true", "Octeon cnMIPS Support",
