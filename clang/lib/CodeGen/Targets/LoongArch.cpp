@@ -458,6 +458,17 @@ public:
                              unsigned FRLen)
       : TargetCodeGenInfo(
             std::make_unique<LoongArchABIInfo>(CGT, GRLen, FRLen)) {}
+
+  void emitFiberInit(CodeGen::CodeGenFunction &CGF, llvm::Value *State,
+                     llvm::Value *StackTop, llvm::Value *Entry) const override {
+    llvm::Value *Null = llvm::ConstantPointerNull::get(CGF.VoidPtrTy);
+    Address StateAddr(State, CGF.VoidPtrTy, CGF.getPointerAlign());
+    CGF.Builder.CreateStore(StackTop, StateAddr);
+    CGF.Builder.CreateStore(Null,
+                            CGF.Builder.CreateConstInBoundsGEP(StateAddr, 1));
+    CGF.Builder.CreateStore(Entry,
+                            CGF.Builder.CreateConstInBoundsGEP(StateAddr, 2));
+  }
 };
 } // namespace
 

@@ -175,6 +175,11 @@ public:
     }
     return false;
   }
+
+  bool hasFiberSwitch() const override {
+    return getTriple().isOSBinFormatELF();
+  }
+
   void setMaxAtomicWidth() override {
     MaxAtomicPromoteWidth = MaxAtomicInlineWidth = 64;
     // 128-bit atomics are lock-free with SC.Q and LSX (single-copy atomic

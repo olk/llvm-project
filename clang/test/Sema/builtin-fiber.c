@@ -9,6 +9,9 @@
 // RUN: %clang_cc1 -triple riscv32-linux-gnu -fsyntax-only -DNO_FIBERS -verify=target %s
 // RUN: %clang_cc1 -triple riscv64-linux-gnu -target-abi lp64e -fsyntax-only -DNO_FIBERS -verify=target %s
 // RUN: %clang_cc1 -triple riscv64-linux-gnu -target-feature +zimop -fcf-protection=return -fsyntax-only -DNO_FIBERS -verify=cfp %s
+// RUN: %clang_cc1 -triple loongarch64-linux-gnu -fsyntax-only -verify %s
+// RUN: %clang_cc1 -triple loongarch64-linux-gnu -target-abi lp64s -fsyntax-only -verify %s
+// RUN: %clang_cc1 -triple loongarch32-linux-gnu -fsyntax-only -DNO_FIBERS -verify=target %s
 // RUN: %clang_cc1 -triple aarch64-linux-gnu -fsyntax-only -verify %s
 
 void entry(void *, void *);
