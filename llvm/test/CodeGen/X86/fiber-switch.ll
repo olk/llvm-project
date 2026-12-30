@@ -2,6 +2,9 @@
 ; RUN: llc < %s -mtriple=x86_64-linux-gnu -verify-machineinstrs | FileCheck %s --check-prefix=X64
 ; RUN: llc < %s -mtriple=x86_64-linux-gnu -relocation-model=pic -verify-machineinstrs | FileCheck %s --check-prefix=X64-PIC
 ; RUN: llc < %s -mtriple=x86_64-linux-gnu -code-model=large -verify-machineinstrs | FileCheck %s --check-prefix=X64-LARGE
+; RUN: llc < %s -mtriple=x86_64-apple-macosx11.0.0 -verify-machineinstrs | FileCheck %s --check-prefix=MACOS
+; RUN: llc < %s -mtriple=x86_64-apple-macosx11.0.0 -relocation-model=static -verify-machineinstrs | FileCheck %s --check-prefix=MACOS
+; RUN: llc < %s -mtriple=x86_64-apple-macosx11.0.0 -code-model=large -verify-machineinstrs | FileCheck %s --check-prefix=MACOS
 ; RUN: llc < %s -mtriple=i386-linux-gnu -verify-machineinstrs | FileCheck %s --check-prefix=X86
 ; RUN: llc < %s -mtriple=i386-linux-gnu -relocation-model=pic -verify-machineinstrs | FileCheck %s --check-prefix=X86-PIC
 
@@ -90,6 +93,32 @@ define ptr @switch(ptr %from, ptr %to, ptr %value) nounwind {
 ; X64-LARGE-NEXT:    popq %r15
 ; X64-LARGE-NEXT:    retq
 ;
+; MACOS-LABEL: switch:
+; MACOS:       ## %bb.0:
+; MACOS-NEXT:    pushq %r15
+; MACOS-NEXT:    pushq %r14
+; MACOS-NEXT:    pushq %r13
+; MACOS-NEXT:    pushq %r12
+; MACOS-NEXT:    pushq %rbx
+; MACOS-NEXT:    movq %rdi, %rax
+; MACOS-NEXT:    movq %rsi, %rdi
+; MACOS-NEXT:    movq %rdx, %rsi
+; MACOS-NEXT:    movq %rsp, (%rax)
+; MACOS-NEXT:    movq %rbp, 8(%rax)
+; MACOS-NEXT:    leaq Lfiber_resume0(%rip), %rdx
+; MACOS-NEXT:    movq %rdx, 16(%rax)
+; MACOS-NEXT:    movq 8(%rdi), %rbp
+; MACOS-NEXT:    movq (%rdi), %rsp
+; MACOS-NEXT:    jmpq *16(%rdi)
+; MACOS-NEXT:  Lfiber_resume0:
+; MACOS-NEXT:    movq %rsi, %rax
+; MACOS-NEXT:    popq %rbx
+; MACOS-NEXT:    popq %r12
+; MACOS-NEXT:    popq %r13
+; MACOS-NEXT:    popq %r14
+; MACOS-NEXT:    popq %r15
+; MACOS-NEXT:    retq
+;
 ; X86-LABEL: switch:
 ; X86:       # %bb.0:
 ; X86-NEXT:    pushl %ebx
@@ -160,6 +189,12 @@ define void @jump(ptr %to, ptr %value) nounwind {
 ; X64-LARGE-NEXT:    movq 8(%rdi), %rbp
 ; X64-LARGE-NEXT:    movq (%rdi), %rsp
 ; X64-LARGE-NEXT:    jmpq *16(%rdi)
+;
+; MACOS-LABEL: jump:
+; MACOS:       ## %bb.0:
+; MACOS-NEXT:    movq 8(%rdi), %rbp
+; MACOS-NEXT:    movq (%rdi), %rsp
+; MACOS-NEXT:    jmpq *16(%rdi)
 ;
 ; X86-LABEL: jump:
 ; X86:       # %bb.0:
@@ -261,6 +296,33 @@ define i32 @local_state(ptr %to) nounwind {
 ; X64-LARGE-NEXT:    popq %r14
 ; X64-LARGE-NEXT:    popq %r15
 ; X64-LARGE-NEXT:    retq
+;
+; MACOS-LABEL: local_state:
+; MACOS:       ## %bb.0:
+; MACOS-NEXT:    pushq %r15
+; MACOS-NEXT:    pushq %r14
+; MACOS-NEXT:    pushq %r13
+; MACOS-NEXT:    pushq %r12
+; MACOS-NEXT:    pushq %rbx
+; MACOS-NEXT:    subq $64, %rsp
+; MACOS-NEXT:    movl $42, {{[0-9]+}}(%rsp)
+; MACOS-NEXT:    leaq {{[0-9]+}}(%rsp), %rsi
+; MACOS-NEXT:    movq %rsp, {{[0-9]+}}(%rsp)
+; MACOS-NEXT:    movq %rbp, {{[0-9]+}}(%rsp)
+; MACOS-NEXT:    leaq Lfiber_resume1(%rip), %rax
+; MACOS-NEXT:    movq %rax, {{[0-9]+}}(%rsp)
+; MACOS-NEXT:    movq 8(%rdi), %rbp
+; MACOS-NEXT:    movq (%rdi), %rsp
+; MACOS-NEXT:    jmpq *16(%rdi)
+; MACOS-NEXT:  Lfiber_resume1:
+; MACOS-NEXT:    movl {{[0-9]+}}(%rsp), %eax
+; MACOS-NEXT:    addq $64, %rsp
+; MACOS-NEXT:    popq %rbx
+; MACOS-NEXT:    popq %r12
+; MACOS-NEXT:    popq %r13
+; MACOS-NEXT:    popq %r14
+; MACOS-NEXT:    popq %r15
+; MACOS-NEXT:    retq
 ;
 ; X86-LABEL: local_state:
 ; X86:       # %bb.0:
@@ -421,6 +483,39 @@ define i32 @shrink_wrap(i32 %n, ptr %from, ptr %to) nounwind {
 ; X64-LARGE-NEXT:    popq %r14
 ; X64-LARGE-NEXT:    popq %r15
 ; X64-LARGE-NEXT:    retq
+;
+; MACOS-LABEL: shrink_wrap:
+; MACOS:       ## %bb.0:
+; MACOS-NEXT:    movl %edi, %eax
+; MACOS-NEXT:    testl %edi, %edi
+; MACOS-NEXT:    je LBB3_1
+; MACOS-NEXT:  ## %bb.2: ## %done
+; MACOS-NEXT:    retq
+; MACOS-NEXT:  LBB3_1: ## %switch
+; MACOS-NEXT:    pushq %r15
+; MACOS-NEXT:    pushq %r14
+; MACOS-NEXT:    pushq %r13
+; MACOS-NEXT:    pushq %r12
+; MACOS-NEXT:    pushq %rbx
+; MACOS-NEXT:    subq $16, %rsp
+; MACOS-NEXT:    movq %rdx, %rdi
+; MACOS-NEXT:    movl %eax, {{[-0-9]+}}(%r{{[sb]}}p) ## 4-byte Spill
+; MACOS-NEXT:    movq %rsp, (%rsi)
+; MACOS-NEXT:    movq %rbp, 8(%rsi)
+; MACOS-NEXT:    leaq Lfiber_resume2(%rip), %rax
+; MACOS-NEXT:    movq %rax, 16(%rsi)
+; MACOS-NEXT:    movq 8(%rdi), %rbp
+; MACOS-NEXT:    movq (%rdi), %rsp
+; MACOS-NEXT:    jmpq *16(%rdi)
+; MACOS-NEXT:  Lfiber_resume2:
+; MACOS-NEXT:    movl {{[-0-9]+}}(%r{{[sb]}}p), %eax ## 4-byte Reload
+; MACOS-NEXT:    addq $16, %rsp
+; MACOS-NEXT:    popq %rbx
+; MACOS-NEXT:    popq %r12
+; MACOS-NEXT:    popq %r13
+; MACOS-NEXT:    popq %r14
+; MACOS-NEXT:    popq %r15
+; MACOS-NEXT:    retq
 ;
 ; X86-LABEL: shrink_wrap:
 ; X86:       # %bb.0:

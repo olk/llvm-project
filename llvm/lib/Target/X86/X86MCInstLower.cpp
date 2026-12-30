@@ -1088,7 +1088,9 @@ void X86AsmPrinter::LowerFIBER_SWITCH(const MachineInstr &MI) {
     Resume = OutContext.createTempSymbol("fiber_resume");
     EmitStore(StateSP, SPReg);
     EmitStore(StateFP, FPReg);
-    if (!isPositionIndependent() &&
+    // Mach-O has no 32-bit absolute addresses in 64-bit mode. A JIT compiler
+    // can ask for them.
+    if (!isPositionIndependent() && !Subtarget->isTargetMachO() &&
         (!Is64Bit || TM.getCodeModel() == CodeModel::Small)) {
       MCInstBuilder Inst(Is64Bit ? X86::MOV64mi32 : X86::MOV32mi);
       AddMem(Inst, FromReg, FromDisp + StatePC * WordSize);

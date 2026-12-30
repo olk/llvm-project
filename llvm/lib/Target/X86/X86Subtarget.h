@@ -322,9 +322,12 @@ public:
   bool isLFI() const { return TargetTriple.isLFI(); }
 
   /// Returns true if llvm.fiber.switch and llvm.fiber.jump can be lowered.
-  /// Systems with other object formats keep the bounds of the stack of a
-  /// thread, which a switch would have to change.
+  /// Windows keeps the bounds of the stack of a thread, which a switch would
+  /// have to change. macOS keeps them, too, but does not rely on them if a
+  /// thread runs on another stack.
   bool hasFiberSwitch() const {
+    if (isTargetMachO())
+      return is64Bit() && TargetTriple.isMacOSX();
     return isTargetELF() && !isTarget64BitILP32() && !isLFI();
   }
 

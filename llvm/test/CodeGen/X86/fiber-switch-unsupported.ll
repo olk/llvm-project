@@ -1,7 +1,9 @@
 ; RUN: not llc < %s -mtriple=x86_64-linux-gnux32 -o /dev/null 2>&1 | FileCheck %s
 ; RUN: not llc < %s -mtriple=x86_64-pc-windows-msvc -o /dev/null 2>&1 | FileCheck %s
 ; RUN: not llc < %s -mtriple=i686-pc-windows-msvc -o /dev/null 2>&1 | FileCheck %s
-; RUN: not llc < %s -mtriple=x86_64-apple-darwin -o /dev/null 2>&1 | FileCheck %s
+; RUN: not llc < %s -mtriple=i386-apple-macosx -o /dev/null 2>&1 | FileCheck %s
+; RUN: not llc < %s -mtriple=x86_64-apple-ios-simulator -o /dev/null 2>&1 | FileCheck %s
+; RUN: not llc < %s -mtriple=x86_64-apple-ios-macabi -o /dev/null 2>&1 | FileCheck %s
 ; RUN: not llc < %s -mtriple=x86_64_lfi-linux-gnu -o /dev/null 2>&1 | FileCheck %s
 
 ; CHECK: error: {{.*}}in function switch {{.*}}: switch between fibers on this target
