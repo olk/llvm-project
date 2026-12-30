@@ -52,8 +52,10 @@
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/DebugLoc.h"
 #include "llvm/IR/DerivedTypes.h"
+#include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/GlobalValue.h"
+#include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Value.h"
@@ -1365,6 +1367,14 @@ LowerOperation(SDValue Op, SelectionDAG &DAG) const
     return lowerREADCYCLECOUNTER(Op, DAG);
   case ISD::ConstantFP:
     return lowerConstantFP(Op, DAG);
+  case ISD::INTRINSIC_W_CHAIN:
+  case ISD::INTRINSIC_VOID:
+    switch (Op.getConstantOperandVal(1)) {
+    case Intrinsic::fiber_switch:
+    case Intrinsic::fiber_jump:
+      return lowerFiberSwitch(Op, DAG);
+    }
+    break;
   }
   return SDValue();
 }
@@ -3418,6 +3428,67 @@ SDValue MipsTargetLowering::lowerSET_ROUNDING(SDValue Op,
 ArrayRef<MCPhysReg> MipsTargetLowering::getRoundingControlRegisters() const {
   static const MCPhysReg RCRegs[] = {Mips::FCR31};
   return RCRegs;
+}
+
+/// Lowers llvm.fiber.switch and llvm.fiber.jump. The fiber that is resumed
+/// finds the address of its state in $4 and the value in $5, like the arguments
+/// of a function, so that a switch can also enter the first function of a
+/// fiber. The state of this fiber is in $6.
+SDValue MipsTargetLowering::lowerFiberSwitch(SDValue Op,
+                                             SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  MachineFunction &MF = DAG.getMachineFunction();
+  const bool IsJump = Op.getConstantOperandVal(1) == Intrinsic::fiber_jump;
+  SDValue Chain = Op.getOperand(0);
+
+  // The registers that the code of a switch uses.
+  static constexpr unsigned UsedGPRs[] = {4, 5, 6, 12, 23, 25, 28, 29, 30, 31};
+  const char *Unsupported = nullptr;
+  if (!Subtarget.hasFiberSwitch())
+    Unsupported = "switch between fibers on this target";
+  else if (llvm::any_of(UsedGPRs, [&](unsigned GPR) {
+             return Subtarget.isGPRReservedByUser(GPR);
+           }))
+    Unsupported = "switch between fibers with a reserved register";
+  if (Unsupported) {
+    DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
+        MF.getFunction(), Unsupported, DL.getDebugLoc()));
+    if (IsJump)
+      return Chain;
+    return DAG.getMergeValues({DAG.getUNDEF(Op.getValueType()), Chain}, DL);
+  }
+
+  const MVT PtrVT = getPointerTy(DAG.getDataLayout());
+  const unsigned FirstArg = IsJump ? 2 : 3;
+  SmallVector<std::pair<MCRegister, SDValue>, 3> Args = {
+      {ABI.getArgRegPtr(0), Op.getOperand(FirstArg)},
+      {ABI.getArgRegPtr(1), Op.getOperand(FirstArg + 1)}};
+  if (!IsJump)
+    Args.push_back({ABI.getArgRegPtr(2), Op.getOperand(2)});
+
+  // Operand 0 must not be a register, or debug info takes it for the callee of
+  // a call.
+  SmallVector<SDValue, 8> Ops = {DAG.getTargetConstant(0, DL, MVT::i32)};
+  SDValue Glue;
+  for (const auto &[Reg, Arg] : Args) {
+    Chain = DAG.getCopyToReg(Chain, DL, Reg, Arg, Glue);
+    Glue = Chain.getValue(1);
+    Ops.push_back(DAG.getRegister(Reg, PtrVT));
+  }
+  // Nothing runs behind a jump, so that it does not matter which registers it
+  // preserves.
+  if (!IsJump)
+    Ops.push_back(DAG.getRegisterMask(
+        Subtarget.getRegisterInfo()->getFiberSwitchPreservedMask(MF)));
+  Ops.append({Chain, Glue});
+  SDNode *Switch =
+      DAG.getMachineNode(IsJump ? Mips::FIBER_JUMP : Mips::FIBER_SWITCH, DL,
+                         DAG.getVTList(MVT::Other, MVT::Glue), Ops);
+  Chain = SDValue(Switch, 0);
+  if (IsJump)
+    return Chain;
+  return DAG.getCopyFromReg(Chain, DL, ABI.getArgRegPtr(1), PtrVT,
+                            SDValue(Switch, 1));
 }
 
 //===----------------------------------------------------------------------===//

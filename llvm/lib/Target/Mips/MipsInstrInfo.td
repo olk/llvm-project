@@ -1702,6 +1702,21 @@ let isCall = 1, isTerminator = 1, isReturn = 1, isBarrier = 1, hasDelaySlot = 1,
   }
 }
 
+// Switching between fibers. The state of the other fiber is in $4, the value
+// for it in $5, and the state of this fiber in $6. When a fiber continues, only
+// $23, $28, $29 and $30 have the values from before the switch.
+//
+// The instructions are written by the AsmPrinter. The sizes are those for MIPS
+// I, where the sequences are longest. Operand 0 is not a register so that debug
+// info does not take it for the callee of a call.
+let isCall = 1, hasSideEffects = 1, mayLoad = 1, mayStore = 1,
+    hasNoSchedulingInfo = 1, Uses = [R29] in {
+  let Size = 64 in
+  def FIBER_SWITCH : PseudoSE<(outs), (ins i32imm:$flags), []>;
+  let Size = 28 in
+  def FIBER_JUMP : PseudoSE<(outs), (ins i32imm:$flags), []>;
+}
+
 class BAL_BR_Pseudo<Instruction RealInst, DAGOperand opnd> :
   PseudoSE<(outs), (ins opnd:$offset), []>,
   PseudoInstExpansion<(RealInst R0, opnd:$offset)> {

@@ -2550,7 +2550,7 @@ SDValue MipsSETargetLowering::lowerINTRINSIC_W_CHAIN(SDValue Op,
   unsigned Intr = Op->getConstantOperandVal(1);
   switch (Intr) {
   default:
-    return SDValue();
+    return MipsTargetLowering::LowerOperation(Op, DAG);
   case Intrinsic::mips_extp:
     return lowerDSPIntr(Op, DAG, MipsISD::EXTP);
   case Intrinsic::mips_extpdp:
@@ -2625,7 +2625,7 @@ SDValue MipsSETargetLowering::lowerINTRINSIC_VOID(SDValue Op,
   unsigned Intr = Op->getConstantOperandVal(1);
   switch (Intr) {
   default:
-    return SDValue();
+    return MipsTargetLowering::LowerOperation(Op, DAG);
   case Intrinsic::mips_st_b:
   case Intrinsic::mips_st_h:
   case Intrinsic::mips_st_w:

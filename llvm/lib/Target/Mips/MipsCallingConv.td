@@ -420,6 +420,17 @@ def CSR_N64_SingleFloat : CalleeSavedRegs<(add(sequence "F%u", 31, 24), R31_64,
 def CSR_N64_SingleFloat_NoGP : CalleeSavedRegs<(add(sequence "F%u", 31, 24), R31_64,
                               R30_64, (sequence "R%u_64", 23, 16))>;
 
+// When a fiber is resumed, only the stack pointer, the frame pointer, the
+// global pointer and $23, which can be the base pointer, have the values from
+// its own switch. The stack pointer is never considered a CSR.
+def CSR_Mips_FiberSwitch : CalleeSavedRegs<(add R30_64, R28_64, R23_64)>;
+
+// Soft-float code does not use the floating-point registers, but they are in
+// the save lists above. A function must not save them because of a switch.
+def CSR_Mips_FiberSwitch_SoftFloat
+    : CalleeSavedRegs<(add CSR_Mips_FiberSwitch,
+                           (sequence "D%u_64", 31, 20))>;
+
 def CSR_Mips16RetHelper :
   CalleeSavedRegs<(add R2, R3, R30,
                    (sequence "R%u", 7, 4), (sequence "R%u", 23, 16),

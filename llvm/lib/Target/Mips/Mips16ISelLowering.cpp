@@ -82,6 +82,10 @@ Mips16TargetLowering::Mips16TargetLowering(const MipsTargetMachine &TM,
   setOperationAction(ISD::BSWAP, MVT::i32, Expand);
   setOperationAction(ISD::BSWAP, MVT::i64, Expand);
 
+  // Report a switch between fibers as unsupported.
+  setOperationAction({ISD::INTRINSIC_W_CHAIN, ISD::INTRINSIC_VOID}, MVT::Other,
+                     Custom);
+
   computeRegisterProperties(STI.getRegisterInfo());
 }
 

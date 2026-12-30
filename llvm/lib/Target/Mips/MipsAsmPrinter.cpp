@@ -175,6 +175,113 @@ void MipsAsmPrinter::emitDirectiveRelocJalr(const MachineInstr &MI,
   }
 }
 
+// Writes FIBER_SWITCH and FIBER_JUMP.
+void MipsAsmPrinter::emitFiberSwitch(const MachineInstr &MI) {
+  const bool IsJump = MI.getOpcode() == Mips::FIBER_JUMP;
+  const bool HasR6 = Subtarget->hasMips32r6();
+  // The size of a word depends on the ABI, not on the processor.
+  const MipsABIInfo &ABI = Subtarget->getABI();
+  const bool Is64Bit = ABI.ArePtrs64bit();
+  const MCRegister TempReg = Is64Bit ? Mips::R12_64 : Mips::R12;
+  const MCRegister TargetReg = Is64Bit ? Mips::R25_64 : Mips::R25;
+  const MCRegister ReturnReg = Is64Bit ? Mips::RA_64 : Mips::RA;
+
+  // The words of the state of a fiber that does not run. The layout and the
+  // registers in which the fiber finds the address of its state and the value
+  // for it are an ABI: a fiber can switch to code of another compiler. Clang
+  // stores the same words for __builtin_fiber_init.
+  enum : int {
+    StateSP = 0, // Stack pointer ($29).
+    StateFP = 1, // Frame pointer ($30).
+    StatePC = 2, // Address at which the fiber continues.
+    StateGP = 3, // Global pointer ($28).
+    StateBP = 4, // Base pointer ($23).
+  };
+  auto Store = [&](MCRegister Reg, int Word) {
+    EmitToStreamer(*OutStreamer, MCInstBuilder(Is64Bit ? Mips::SD : Mips::SW)
+                                     .addReg(Reg)
+                                     .addReg(ABI.getArgRegPtr(2))
+                                     .addImm(Word * (Is64Bit ? 8 : 4)));
+  };
+  auto Load = [&](MCRegister Reg, int Word) {
+    EmitToStreamer(*OutStreamer, MCInstBuilder(Is64Bit ? Mips::LD : Mips::LW)
+                                     .addReg(Reg)
+                                     .addReg(ABI.getArgRegPtr(0))
+                                     .addImm(Word * (Is64Bit ? 8 : 4)));
+  };
+  // On MIPS I, the next instruction cannot use the register of a load. The pass
+  // that inserts a nop for that does not see the registers of these pseudo
+  // instructions.
+  const bool HasLoadDelaySlot = !Subtarget->hasMips2();
+
+  MCSymbol *Resume = nullptr;
+  if (IsJump) {
+    if (HasLoadDelaySlot)
+      emitNops(1);
+  } else {
+    // The instruction can have been duplicated, so that the labels cannot
+    // belong to it.
+    Resume = OutContext.createTempSymbol("fiber_resume");
+    const MCExpr *ResumeExpr = MCSymbolRefExpr::create(Resume, OutContext);
+    if (HasR6) {
+      EmitToStreamer(
+          *OutStreamer,
+          MCInstBuilder(Mips::ADDIUPC).addReg(Mips::R12).addExpr(ResumeExpr));
+    } else {
+      MCSymbol *PC = OutContext.createTempSymbol("fiber_pc");
+      const MCExpr *PCExpr = MCSymbolRefExpr::create(PC, OutContext);
+      EmitToStreamer(
+          *OutStreamer,
+          MCInstBuilder(Mips::BGEZAL).addReg(Mips::R0).addExpr(PCExpr));
+      emitNops(1);
+      OutStreamer->emitLabel(PC);
+      EmitToStreamer(
+          *OutStreamer,
+          MCInstBuilder(ABI.GetPtrAddiuOp())
+              .addReg(TempReg)
+              .addReg(ReturnReg)
+              .addExpr(MCSpecifierExpr::create(
+                  MCBinaryExpr::createSub(ResumeExpr, PCExpr, OutContext),
+                  Mips::S_LO, OutContext)));
+    }
+    Store(ABI.GetStackPtr(), StateSP);
+    Store(ABI.GetFramePtr(), StateFP);
+    Store(TempReg, StatePC);
+    Store(ABI.GetGlobalPtr(), StateGP);
+    Store(ABI.GetBasePtr(), StateBP);
+  }
+  // A function expects its address in $25.
+  Load(TargetReg, StatePC);
+  Load(ABI.GetFramePtr(), StateFP);
+  Load(ABI.GetGlobalPtr(), StateGP);
+  Load(ABI.GetStackPtr(), StateSP);
+  MCInst Jump;
+  if (Subtarget->useIndirectJumpsHazard())
+    Jump.setOpcode(Is64Bit ? (HasR6 ? Mips::JR_HB64_R6 : Mips::JR_HB64)
+                           : (HasR6 ? Mips::JR_HB_R6 : Mips::JR_HB));
+  else if (HasR6) {
+    Jump.setOpcode(Is64Bit ? Mips::JALR64 : Mips::JALR);
+    Jump.addOperand(MCOperand::createReg(ABI.GetNullPtr()));
+  } else
+    Jump.setOpcode(Is64Bit ? Mips::JR64 : Mips::JR);
+  Jump.addOperand(MCOperand::createReg(TargetReg));
+  EmitToStreamer(*OutStreamer, Jump);
+  // A fiber that starts has no caller, which ends the unwinding. This is the
+  // delay slot.
+  EmitToStreamer(*OutStreamer, MCInstBuilder(ABI.GetGPRMoveOp())
+                                   .addReg(ReturnReg)
+                                   .addReg(ABI.GetNullPtr())
+                                   .addReg(ABI.GetNullPtr()));
+  if (!IsJump) {
+    OutStreamer->emitLabel(Resume);
+    // Other compilers do not load $23 for the fiber that they resume. The
+    // address of the state of this fiber is in $4 now.
+    Load(ABI.GetBasePtr(), StateBP);
+    if (HasLoadDelaySlot)
+      emitNops(1);
+  }
+}
+
 void MipsAsmPrinter::emitInstruction(const MachineInstr *MI) {
   // FIXME: Enable feature predicate checks once all the test pass.
   // Mips_MC::verifyInstructionPredicates(MI->getOpcode(),
@@ -235,6 +342,10 @@ void MipsAsmPrinter::emitInstruction(const MachineInstr *MI) {
     return;
   case Mips::PATCHABLE_TAIL_CALL:
     LowerPATCHABLE_TAIL_CALL(*MI);
+    return;
+  case Mips::FIBER_SWITCH:
+  case Mips::FIBER_JUMP:
+    emitFiberSwitch(*MI);
     return;
   }
 

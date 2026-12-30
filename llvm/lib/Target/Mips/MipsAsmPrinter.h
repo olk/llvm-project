@@ -66,6 +66,8 @@ private:
 
   void EmitSled(const MachineInstr &MI, SledKind Kind);
 
+  void emitFiberSwitch(const MachineInstr &MI);
+
   // tblgen'erated function.
   bool lowerPseudoInstExpansion(const MachineInstr *MI, MCInst &Inst);
 

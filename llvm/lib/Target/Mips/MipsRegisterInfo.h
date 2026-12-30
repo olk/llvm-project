@@ -40,6 +40,8 @@ public:
   const uint32_t *getCallPreservedMask(const MachineFunction &MF,
                                        CallingConv::ID) const override;
   static const uint32_t *getMips16RetHelperMask();
+  // The registers that a switch to another fiber preserves.
+  const uint32_t *getFiberSwitchPreservedMask(const MachineFunction &MF) const;
 
   BitVector getReservedRegs(const MachineFunction &MF) const override;
 

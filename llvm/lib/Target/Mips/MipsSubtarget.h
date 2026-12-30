@@ -401,6 +401,12 @@ public:
     return !InMips16Mode && !InMicroMipsMode && !hasNanoMips();
   }
 
+  /// Returns true if llvm.fiber.switch and llvm.fiber.jump can be lowered.
+  bool hasFiberSwitch() const {
+    return isTargetELF() && (isABI_O32() || isABI_N64()) &&
+           hasStandardEncoding();
+  }
+
   bool useSoftFloat() const { return IsSoftFloat; }
 
   bool useLongCalls() const { return UseLongCalls; }

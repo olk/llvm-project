@@ -168,6 +168,13 @@ const uint32_t *MipsRegisterInfo::getMips16RetHelperMask() {
   return CSR_Mips16RetHelper_RegMask;
 }
 
+const uint32_t *
+MipsRegisterInfo::getFiberSwitchPreservedMask(const MachineFunction &MF) const {
+  if (MF.getSubtarget<MipsSubtarget>().useSoftFloat())
+    return CSR_Mips_FiberSwitch_SoftFloat_RegMask;
+  return CSR_Mips_FiberSwitch_RegMask;
+}
+
 BitVector MipsRegisterInfo::
 getReservedRegs(const MachineFunction &MF) const {
   static const MCPhysReg ReservedGPR32[] = {Mips::R0, Mips::R26, Mips::R27,
