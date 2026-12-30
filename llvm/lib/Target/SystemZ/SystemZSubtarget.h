@@ -123,6 +123,11 @@ public:
 
   bool isTargetELF() const { return TargetTriple.isOSBinFormatELF(); }
 
+  /// Returns true if llvm.fiber.switch and llvm.fiber.jump can be lowered.
+  bool hasFiberSwitch() const {
+    return isTargetELF() && TargetTriple.isArch64Bit();
+  }
+
   // Returns TRUE if we are generating GOFF object code
   bool isTargetGOFF() const { return TargetTriple.isOSBinFormatGOFF(); }
 

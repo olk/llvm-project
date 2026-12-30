@@ -329,6 +329,18 @@ let Predicates = [IsTargetELF] in {
                           [(z_call ADDR64:$R2)]>;
   }
 
+  // Switching between fibers. The state of the fiber to resume is in r2, the
+  // value for it in r3, and the state of this fiber in r4. When a fiber
+  // continues, only r11, r12, r13 and r15 have the values from before the
+  // switch. The sequence is written by the AsmPrinter. Operand 0 is not a
+  // register so that debug info does not take it for the callee of a call.
+  let isCall = 1, hasSideEffects = 1, mayLoad = 1, mayStore = 1,
+      hasNoSchedulingInfo = 1, Uses = [R15D, FPC], Defs = [R5D, R14D, CC] in {
+    def FIBER_JUMP : Alias<36, (outs), (ins i32imm:$flags), []>;
+    let Defs = [R1D, R5D, R14D, CC] in
+    def FIBER_SWITCH : Alias<72, (outs), (ins i32imm:$flags), []>;
+  }
+
   // TLS calls.  These will be lowered into a call to __tls_get_offset,
   // with an extra relocation specifying the TLS symbol.
   let isCall = 1, Defs = [R14D, CC] in {

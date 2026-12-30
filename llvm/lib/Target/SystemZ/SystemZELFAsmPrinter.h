@@ -42,6 +42,7 @@ private:
   void LowerPATCHABLE_FUNCTION_ENTER(const MachineInstr &MI,
                                      SystemZMCInstLower &Lower);
   void LowerPATCHABLE_RET(const MachineInstr &MI, SystemZMCInstLower &Lower);
+  void LowerFIBER(const MachineInstr &MI);
   void lowerLOAD_TLS_BLOCK_ADDR(const MachineInstr &MI,
                                 SystemZMCInstLower &Lower);
   void lowerLOAD_GLOBAL_STACKGUARD_ADDR(const MachineInstr &MI,

@@ -817,6 +817,7 @@ SystemZTargetLowering::SystemZTargetLowering(const TargetMachine &TM,
 
   // Handle intrinsics.
   setOperationAction(ISD::INTRINSIC_W_CHAIN, MVT::Other, Custom);
+  setOperationAction(ISD::INTRINSIC_VOID, MVT::Other, Custom);
   setOperationAction(ISD::INTRINSIC_WO_CHAIN, MVT::Other, Custom);
 
   // We're not using SJLJ for exception handling, but they're implemented
@@ -5742,6 +5743,64 @@ SDValue SystemZTargetLowering::lowerPREFETCH(SDValue Op,
                                  Node->getMemoryVT(), Node->getMemOperand());
 }
 
+/// Lowers llvm.fiber.switch and llvm.fiber.jump. The fiber that is resumed
+/// finds the address of its state in r2 and the value in r3; the state of this
+/// fiber is in r4, so that the code at the point at which a fiber continues
+/// can use r2 for its own state, and a switch can also enter the first
+/// function of a fiber.
+static SDValue LowerFiberSwitch(SDValue Op, const SystemZSubtarget &Subtarget,
+                                SelectionDAG &DAG) {
+  SDLoc DL(Op);
+  MachineFunction &MF = DAG.getMachineFunction();
+  const SystemZRegisterInfo *TRI = Subtarget.getRegisterInfo();
+  const bool IsJump = Op.getConstantOperandVal(1) == Intrinsic::fiber_jump;
+  SDValue Chain = Op.getOperand(0);
+
+  if (!Subtarget.hasFiberSwitch()) {
+    DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
+        MF.getFunction(), "switch between fibers on this target",
+        DL.getDebugLoc()));
+    if (IsJump)
+      return Chain;
+    return DAG.getMergeValues({DAG.getUNDEF(Op.getValueType()), Chain}, DL);
+  }
+
+  const unsigned FirstArg = IsJump ? 2 : 3;
+  Chain = DAG.getCopyToReg(Chain, DL, SystemZ::R2D, Op.getOperand(FirstArg),
+                           SDValue());
+  Chain = DAG.getCopyToReg(Chain, DL, SystemZ::R3D,
+                           Op.getOperand(FirstArg + 1), Chain.getValue(1));
+  if (!IsJump)
+    Chain = DAG.getCopyToReg(Chain, DL, SystemZ::R4D, Op.getOperand(2),
+                             Chain.getValue(1));
+  SDValue Glue = Chain.getValue(1);
+
+  SmallVector<SDValue, 8> Ops;
+  // Operand 0 must not be a register, or debug info takes it for the callee
+  // of a call.
+  Ops.push_back(DAG.getTargetConstant(0, DL, MVT::i32));
+  if (IsJump) {
+    Ops.append({DAG.getRegister(SystemZ::R2D, MVT::i64),
+                DAG.getRegister(SystemZ::R3D, MVT::i64),
+                DAG.getRegisterMask(
+                    TRI->getCallPreservedMask(MF, CallingConv::C)),
+                Chain, Glue});
+    return SDValue(DAG.getMachineNode(SystemZ::FIBER_JUMP, DL,
+                                      DAG.getVTList(MVT::Other, MVT::Glue),
+                                      Ops),
+                   0);
+  }
+  Ops.append({DAG.getRegister(SystemZ::R2D, MVT::i64),
+              DAG.getRegister(SystemZ::R3D, MVT::i64),
+              DAG.getRegister(SystemZ::R4D, MVT::i64),
+              DAG.getRegisterMask(TRI->getFiberSwitchPreservedMask()), Chain,
+              Glue});
+  SDNode *Switch = DAG.getMachineNode(
+      SystemZ::FIBER_SWITCH, DL, DAG.getVTList(MVT::Other, MVT::Glue), Ops);
+  return DAG.getCopyFromReg(SDValue(Switch, 0), DL, SystemZ::R3D, MVT::i64,
+                            SDValue(Switch, 1));
+}
+
 SDValue
 SystemZTargetLowering::lowerINTRINSIC_W_CHAIN(SDValue Op,
                                               SelectionDAG &DAG) const {
@@ -5754,7 +5813,27 @@ SystemZTargetLowering::lowerINTRINSIC_W_CHAIN(SDValue Op,
     return SDValue();
   }
 
-  return SDValue();
+  unsigned Id = Op.getConstantOperandVal(1);
+  switch (Id) {
+  default:
+    return SDValue();
+  case Intrinsic::fiber_switch:
+  case Intrinsic::fiber_jump:
+    return LowerFiberSwitch(Op, Subtarget, DAG);
+  }
+}
+
+SDValue
+SystemZTargetLowering::lowerINTRINSIC_VOID(SDValue Op,
+                                           SelectionDAG &DAG) const {
+  unsigned Id = Op.getConstantOperandVal(1);
+  switch (Id) {
+  default:
+    return SDValue(); // Don't custom lower most intrinsics.
+  case Intrinsic::fiber_switch:
+  case Intrinsic::fiber_jump:
+    return LowerFiberSwitch(Op, Subtarget, DAG);
+  }
 }
 
 SDValue
@@ -7607,6 +7686,8 @@ SDValue SystemZTargetLowering::LowerOperation(SDValue Op,
     return lowerPREFETCH(Op, DAG);
   case ISD::INTRINSIC_W_CHAIN:
     return lowerINTRINSIC_W_CHAIN(Op, DAG);
+  case ISD::INTRINSIC_VOID:
+    return lowerINTRINSIC_VOID(Op, DAG);
   case ISD::INTRINSIC_WO_CHAIN:
     return lowerINTRINSIC_WO_CHAIN(Op, DAG);
   case ISD::BUILD_VECTOR:

@@ -141,6 +141,10 @@ def CC_SystemZ_ELF : CallingConv<[
 def CSR_SystemZ_ELF : CalleeSavedRegs<(add (sequence "R%dD", 6, 15),
                                        (sequence "F%dD", 8, 15))>;
 
+// When a fiber is resumed, only the stack pointer, the frame pointer, the GOT
+// pointer and the literal pool pointer have the values from its own switch.
+def CSR_SystemZ_FiberSwitch : CalleeSavedRegs<(add R11D, R12D, R13D, R15D)>;
+
 // R9 is used to return SwiftError; remove it from CSR.
 def CSR_SystemZ_SwiftError : CalleeSavedRegs<(sub CSR_SystemZ_ELF, R9D)>;
 

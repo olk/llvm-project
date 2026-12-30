@@ -86,6 +86,10 @@ void SystemZELFAsmPrinter::emitInstruction(const MachineInstr *MI) {
   case TargetOpcode::PATCHABLE_RET:
     LowerPATCHABLE_RET(*MI, Lower);
     return;
+  case SystemZ::FIBER_SWITCH:
+  case SystemZ::FIBER_JUMP:
+    LowerFIBER(*MI);
+    return;
   case SystemZ::CallBASR:
     EmitToStreamer(*OutStreamer, MCInstBuilder(SystemZ::BASR)
                                      .addReg(SystemZ::R14D)
@@ -199,6 +203,89 @@ void SystemZELFAsmPrinter::LowerSTACKMAP(const MachineInstr &MI) {
   while (ShadowBytes < NumNOPBytes)
     ShadowBytes += EmitNop(OutContext, *OutStreamer, NumNOPBytes - ShadowBytes,
                            getSubtargetInfo());
+}
+
+void SystemZELFAsmPrinter::LowerFIBER(const MachineInstr &MI) {
+  const bool IsJump = MI.getOpcode() == SystemZ::FIBER_JUMP;
+
+  // The words of the state of a fiber that does not run. The layout and the
+  // registers in which the fiber finds the address of its state and the value
+  // for it are an ABI: a fiber can switch to code of another compiler. Clang
+  // stores the same words for __builtin_fiber_init.
+  enum : int {
+    StateSP = 0,  // Stack pointer.
+    StateFP = 1,  // Frame pointer (r11).
+    StatePC = 2,  // Address at which the fiber continues.
+    StateGOT = 3, // GOT pointer (r12).
+    StateRL = 4,  // Literal pool pointer (r13).
+  };
+  const int WordSize = 8;
+
+  MCSymbol *Resume = nullptr;
+  if (!IsJump) {
+    Resume = OutContext.createTempSymbol("fiber_resume");
+    EmitToStreamer(*OutStreamer,
+                   MCInstBuilder(SystemZ::LARL)
+                       .addReg(SystemZ::R1D)
+                       .addExpr(MCSymbolRefExpr::create(Resume, OutContext)));
+    EmitToStreamer(*OutStreamer, MCInstBuilder(SystemZ::STG)
+                                     .addReg(SystemZ::R15D)
+                                     .addReg(SystemZ::R4D)
+                                     .addImm(StateSP * WordSize)
+                                     .addReg(0));
+    EmitToStreamer(*OutStreamer, MCInstBuilder(SystemZ::STG)
+                                     .addReg(SystemZ::R11D)
+                                     .addReg(SystemZ::R4D)
+                                     .addImm(StateFP * WordSize)
+                                     .addReg(0));
+    EmitToStreamer(*OutStreamer, MCInstBuilder(SystemZ::STG)
+                                     .addReg(SystemZ::R1D)
+                                     .addReg(SystemZ::R4D)
+                                     .addImm(StatePC * WordSize)
+                                     .addReg(0));
+    EmitToStreamer(*OutStreamer, MCInstBuilder(SystemZ::STG)
+                                     .addReg(SystemZ::R12D)
+                                     .addReg(SystemZ::R4D)
+                                     .addImm(StateGOT * WordSize)
+                                     .addReg(0));
+    EmitToStreamer(*OutStreamer, MCInstBuilder(SystemZ::STG)
+                                     .addReg(SystemZ::R13D)
+                                     .addReg(SystemZ::R4D)
+                                     .addImm(StateRL * WordSize)
+                                     .addReg(0));
+  }
+  EmitToStreamer(*OutStreamer, MCInstBuilder(SystemZ::LG)
+                                   .addReg(SystemZ::R5D)
+                                   .addReg(SystemZ::R2D)
+                                   .addImm(StatePC * WordSize)
+                                   .addReg(0));
+  EmitToStreamer(*OutStreamer, MCInstBuilder(SystemZ::LG)
+                                   .addReg(SystemZ::R11D)
+                                   .addReg(SystemZ::R2D)
+                                   .addImm(StateFP * WordSize)
+                                   .addReg(0));
+  EmitToStreamer(*OutStreamer, MCInstBuilder(SystemZ::LG)
+                                   .addReg(SystemZ::R12D)
+                                   .addReg(SystemZ::R2D)
+                                   .addImm(StateGOT * WordSize)
+                                   .addReg(0));
+  EmitToStreamer(*OutStreamer, MCInstBuilder(SystemZ::LG)
+                                   .addReg(SystemZ::R13D)
+                                   .addReg(SystemZ::R2D)
+                                   .addImm(StateRL * WordSize)
+                                   .addReg(0));
+  // A fiber that starts has no caller, which ends the unwinding.
+  EmitToStreamer(*OutStreamer,
+                 MCInstBuilder(SystemZ::LGHI).addReg(SystemZ::R14D).addImm(0));
+  EmitToStreamer(*OutStreamer, MCInstBuilder(SystemZ::LG)
+                                   .addReg(SystemZ::R15D)
+                                   .addReg(SystemZ::R2D)
+                                   .addImm(StateSP * WordSize)
+                                   .addReg(0));
+  EmitToStreamer(*OutStreamer,
+                 MCInstBuilder(SystemZ::BR).addReg(SystemZ::R5D));
+  if (!IsJump)
+    OutStreamer->emitLabel(Resume);
 }
 
 // Lower a patchpoint of the form:

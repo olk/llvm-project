@@ -254,6 +254,10 @@ SystemZRegisterInfo::getCallPreservedMask(const MachineFunction &MF,
   return Regs->getCallPreservedMask(MF, CC);
 }
 
+const uint32_t *SystemZRegisterInfo::getFiberSwitchPreservedMask() const {
+  return CSR_SystemZ_FiberSwitch_RegMask;
+}
+
 const uint32_t *SystemZRegisterInfo::getNoPreservedMask() const {
   return CSR_SystemZ_NoRegs_RegMask;
 }
