@@ -46,6 +46,24 @@
 // RUN: %if fiber-switch-ppc64be %{ %clang_ppc64be -O2 -fPIC %s -o %t && %t %}
 // RUN: %if fiber-switch-ppc64be %{ %clang_ppc64be -O2 -fno-omit-frame-pointer %s -o %t && %t %}
 // RUN: %if fiber-switch-ppc64be-power10 %{ %clang_ppc64be -O2 -mcpu=power10 %s -o %t && %t %}
+// RUN: %if fiber-switch-mips32le %{ %clang_mips32le -O0 %s -o %t && %t %}
+// RUN: %if fiber-switch-mips32le %{ %clang_mips32le -O2 %s -o %t && %t %}
+// RUN: %if fiber-switch-mips32le %{ %clang_mips32le -O2 -fPIC %s -o %t && %t %}
+// RUN: %if fiber-switch-mips32le %{ %clang_mips32le -O2 -fno-omit-frame-pointer %s -o %t && %t %}
+// RUN: %if fiber-switch-mips32le %{ %clang_mips32le -O2 -fno-pic -no-pie %s -o %t && %t %}
+// RUN: %if fiber-switch-mips32be %{ %clang_mips32be -O0 %s -o %t && %t %}
+// RUN: %if fiber-switch-mips32be %{ %clang_mips32be -O2 %s -o %t && %t %}
+// RUN: %if fiber-switch-mips32be %{ %clang_mips32be -O2 -fPIC %s -o %t && %t %}
+// RUN: %if fiber-switch-mips32be %{ %clang_mips32be -O2 -fno-omit-frame-pointer %s -o %t && %t %}
+// RUN: %if fiber-switch-mips32be %{ %clang_mips32be -O2 -fno-pic -no-pie %s -o %t && %t %}
+// RUN: %if fiber-switch-mips64le %{ %clang_mips64le -O0 %s -o %t && %t %}
+// RUN: %if fiber-switch-mips64le %{ %clang_mips64le -O2 %s -o %t && %t %}
+// RUN: %if fiber-switch-mips64le %{ %clang_mips64le -O2 -fPIC %s -o %t && %t %}
+// RUN: %if fiber-switch-mips64le %{ %clang_mips64le -O2 -fno-omit-frame-pointer %s -o %t && %t %}
+// RUN: %if fiber-switch-mips64be %{ %clang_mips64be -O0 %s -o %t && %t %}
+// RUN: %if fiber-switch-mips64be %{ %clang_mips64be -O2 %s -o %t && %t %}
+// RUN: %if fiber-switch-mips64be %{ %clang_mips64be -O2 -fPIC %s -o %t && %t %}
+// RUN: %if fiber-switch-mips64be %{ %clang_mips64be -O2 -fno-omit-frame-pointer %s -o %t && %t %}
 
 #include "Inputs/fiber-switch.h"
 
@@ -185,6 +203,39 @@ STACK(Stack);
       "r15", "r16", "r17", "r18", "r19", "r20", "r21", "r22", "r23", "r24",    \
       "r25", "r26", "r27", "r28", "r29", "lr", "ctr", "cr0", "cr1", "cr2",     \
       "cr3", "cr4", "cr5", "cr6", "cr7"
+#elif defined(__mips__)
+#if _MIPS_SIM == _ABI64
+#define VECTORS(X)                                                             \
+  X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7)                                      \
+  X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15)                                \
+  X(16) X(17) X(18) X(19) X(20) X(21) X(22) X(23)                              \
+  X(24) X(25) X(26) X(27) X(28) X(29) X(30) X(31)
+#else
+// A double needs an even register.
+#define VECTORS(X)                                                             \
+  X(0) X(2) X(4) X(6) X(8) X(10) X(12) X(14)                                   \
+  X(16) X(18) X(20) X(22) X(24) X(26) X(28) X(30)
+#endif
+#if __mips_isa_rev < 6
+#define SET_HILO "mthi $2; mtlo $2;"
+#define HILO , "hi", "lo"
+#else
+#define SET_HILO
+#define HILO
+#endif
+// $23, $28, $29 and $30 are preserved by a switch. $26 and $27 belong to the
+// kernel.
+#define SET_INTEGERS                                                           \
+  ".set push; .set noat; li $1, -1; .set pop;"                                 \
+  "li $2, -1; li $3, -1; li $4, -1; li $5, -1; li $6, -1; li $7, -1;"          \
+  "li $8, -1; li $9, -1; li $10, -1; li $11, -1; li $12, -1; li $13, -1;"      \
+  "li $14, -1; li $15, -1; li $16, -1; li $17, -1; li $18, -1; li $19, -1;"    \
+  "li $20, -1; li $21, -1; li $22, -1; li $24, -1; li $25, -1; li $31, -1;"    \
+  SET_HILO
+#define INTEGERS                                                               \
+  "$1", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$9", "$10", "$11", "$12",   \
+      "$13", "$14", "$15", "$16", "$17", "$18", "$19", "$20", "$21", "$22",    \
+      "$24", "$25", "$31" HILO
 #else
 #define VECTORS(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7)
 #define SET_INTEGERS                                                           \
@@ -224,6 +275,14 @@ STACK(Stack);
 #define SET_XMM(N) SET_FPR(N)
 #define XMM(N) , "fr" #N
 #endif
+#elif defined(__mips__)
+#ifdef __mips_msa
+#define SET_XMM(N) "ldi.b $w" #N ", -1;"
+#define XMM(N) , "$w" #N
+#else
+#define SET_XMM(N) "mtc1 $0, $f" #N "; cvt.d.w $f" #N ", $f" #N ";"
+#define XMM(N) , "$f" #N
+#endif
 #else
 #define SET_XMM(N) "pcmpeqd %%xmm" #N ", %%xmm" #N ";"
 #define SET_YMM(N) "vpcmpeqd %%ymm" #N ", %%ymm" #N ", %%ymm" #N ";"
@@ -253,7 +312,7 @@ typedef double Vector __attribute__((vector_size(32)));
 typedef int Vector __attribute__((vector_size(16)));
 #endif
 #elif defined(__aarch64__) || defined(__riscv) || defined(__s390x__) ||         \
-    defined(__powerpc64__)
+    defined(__powerpc64__) || defined(__mips__)
 typedef int Vector __attribute__((vector_size(16)));
 #else
 typedef double Vector __attribute__((vector_size(32)));
