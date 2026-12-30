@@ -234,6 +234,11 @@ _LIBUNWIND_EXPORT uintptr_t _Unwind_GetCFA(struct _Unwind_Context *context) {
   unw_cursor_t *cursor = (unw_cursor_t *)context;
   unw_word_t result;
   __unw_get_reg(cursor, UNW_REG_SP, &result);
+#if defined(_LIBUNWIND_TARGET_S390X)
+  // The CFA is 160 bytes above the stack pointer: the ABI register save area
+  // is between them.
+  result += 160;
+#endif
   _LIBUNWIND_TRACE_API("_Unwind_GetCFA(context=%p) => 0x%" PRIxPTR,
                        (void *)context, result);
   return (uintptr_t)result;
