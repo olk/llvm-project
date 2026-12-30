@@ -231,6 +231,7 @@ public:
 
   void emitFunctionBodyStart() override;
   void emitFunctionBodyEnd() override;
+  void emitFiberSwitch(const MachineInstr &MI);
   void emitInstruction(const MachineInstr *MI) override;
 };
 
@@ -1784,6 +1785,76 @@ void PPCLinuxAsmPrinter::emitGNUAttributes(Module &M) {
   }
 }
 
+void PPCLinuxAsmPrinter::emitFiberSwitch(const MachineInstr &MI) {
+  const bool IsJump = MI.getOpcode() == PPC::FIBER_JUMP;
+
+  // The words of the state of a fiber that does not run. The layout and the
+  // registers in which the fiber finds the address of its state and the value
+  // for it are an ABI: a fiber can switch to code of another compiler. Clang
+  // stores the same words for __builtin_fiber_init.
+  enum : int {
+    StateSP = 0,  // Stack pointer.
+    StateFP = 1,  // Frame pointer (r31).
+    StatePC = 2,  // Address at which the fiber continues.
+    StateTOC = 3, // TOC pointer (r2).
+    StateBP = 4,  // Base pointer (r30).
+  };
+  auto Store = [&](MCRegister Reg, int Word) {
+    EmitToStreamer(
+        *OutStreamer,
+        MCInstBuilder(PPC::STD).addReg(Reg).addImm(Word * 8).addReg(PPC::X5));
+  };
+  auto Load = [&](MCRegister Reg, int Word) {
+    EmitToStreamer(
+        *OutStreamer,
+        MCInstBuilder(PPC::LD).addReg(Reg).addImm(Word * 8).addReg(PPC::X3));
+  };
+
+  MCSymbol *Resume = nullptr;
+  if (!IsJump) {
+    // The instruction can have been duplicated, so that the labels cannot
+    // belong to it. This form of bcl does not disturb the prediction of
+    // returns.
+    MCSymbol *PC = OutContext.createTempSymbol("fiber_pc");
+    Resume = OutContext.createTempSymbol("fiber_resume");
+    EmitToStreamer(*OutStreamer,
+                   MCInstBuilder(PPC::BCLalways)
+                       .addExpr(MCSymbolRefExpr::create(PC, OutContext)));
+    OutStreamer->emitLabel(PC);
+    EmitToStreamer(*OutStreamer, MCInstBuilder(PPC::MFLR8).addReg(PPC::X6));
+    EmitToStreamer(
+        *OutStreamer,
+        MCInstBuilder(PPC::ADDI8)
+            .addReg(PPC::X6)
+            .addReg(PPC::X6)
+            .addExpr(MCBinaryExpr::createSub(
+                MCSymbolRefExpr::create(Resume, OutContext),
+                MCSymbolRefExpr::create(PC, OutContext), OutContext)));
+    Store(PPC::X1, StateSP);
+    Store(PPC::X31, StateFP);
+    Store(PPC::X6, StatePC);
+    Store(PPC::X2, StateTOC);
+    Store(PPC::X30, StateBP);
+  }
+  // A function expects its address in r12.
+  Load(PPC::X12, StatePC);
+  Load(PPC::X31, StateFP);
+  Load(PPC::X2, StateTOC);
+  // A fiber that starts has no caller, which ends the unwinding.
+  EmitToStreamer(*OutStreamer,
+                 MCInstBuilder(PPC::LI8).addReg(PPC::X0).addImm(0));
+  EmitToStreamer(*OutStreamer, MCInstBuilder(PPC::MTLR8).addReg(PPC::X0));
+  EmitToStreamer(*OutStreamer, MCInstBuilder(PPC::MTCTR8).addReg(PPC::X12));
+  Load(PPC::X1, StateSP);
+  EmitToStreamer(*OutStreamer, MCInstBuilder(PPC::BCTR8));
+  if (!IsJump) {
+    OutStreamer->emitLabel(Resume);
+    // Other compilers do not load r30 for the fiber that they resume. The
+    // address of the state of this fiber is in r3 now.
+    Load(PPC::X30, StateBP);
+  }
+}
+
 void PPCLinuxAsmPrinter::emitInstruction(const MachineInstr *MI) {
   if (!Subtarget->isPPC64())
     return PPCAsmPrinter::emitInstruction(MI);
@@ -1791,6 +1862,9 @@ void PPCLinuxAsmPrinter::emitInstruction(const MachineInstr *MI) {
   switch (MI->getOpcode()) {
   default:
     break;
+  case PPC::FIBER_SWITCH:
+  case PPC::FIBER_JUMP:
+    return emitFiberSwitch(*MI);
   case TargetOpcode::PATCHABLE_FUNCTION_ENTER: {
     // .begin:
     //   b .end # lis 0, FuncId[16..32]

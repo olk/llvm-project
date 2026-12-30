@@ -288,6 +288,10 @@ PPCRegisterInfo::getCallPreservedMask(const MachineFunction &MF,
                              : CSR_SVR432_RegMask));
 }
 
+const uint32_t *PPCRegisterInfo::getFiberSwitchPreservedMask() const {
+  return CSR_PPC64_FiberSwitch_RegMask;
+}
+
 const uint32_t*
 PPCRegisterInfo::getNoPreservedMask() const {
   return CSR_NoRegs_RegMask;

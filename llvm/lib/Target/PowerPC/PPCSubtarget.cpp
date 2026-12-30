@@ -254,6 +254,11 @@ bool PPCSubtarget::isUsingPCRelativeCalls() const {
          CodeModel::Medium == getTargetMachine().getCodeModel();
 }
 
+bool PPCSubtarget::hasFiberSwitch() const {
+  // The state of a fiber consists of pointers. They have 32 bits on Lv2.
+  return isPPC64() && isTargetELF() && TM.getPointerSizeInBits(0) == 64;
+}
+
 // GlobalISEL
 const CallLowering *PPCSubtarget::getCallLowering() const {
   return CallLoweringInfo.get();

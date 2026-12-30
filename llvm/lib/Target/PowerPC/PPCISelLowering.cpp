@@ -61,6 +61,7 @@
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/DebugLoc.h"
 #include "llvm/IR/DerivedTypes.h"
+#include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/GlobalValue.h"
 #include "llvm/IR/IRBuilder.h"
@@ -11601,6 +11602,58 @@ SDValue PPCTargetLowering::LowerINTRINSIC_WO_CHAIN(SDValue Op,
   return Flags;
 }
 
+/// Lowers llvm.fiber.switch and llvm.fiber.jump. The fiber that is resumed
+/// finds the address of its state in r3 and the value in r4, like the arguments
+/// of a function, so that a switch can also enter the first function of a
+/// fiber. The state of this fiber is in r5.
+static SDValue LowerFiberSwitch(SDValue Op, const PPCSubtarget &Subtarget,
+                                SelectionDAG &DAG) {
+  SDLoc DL(Op);
+  MachineFunction &MF = DAG.getMachineFunction();
+  const bool IsJump = Op.getConstantOperandVal(1) == Intrinsic::fiber_jump;
+  SDValue Chain = Op.getOperand(0);
+
+  if (!Subtarget.hasFiberSwitch()) {
+    DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
+        MF.getFunction(), "switch between fibers on this target",
+        DL.getDebugLoc()));
+    if (IsJump)
+      return Chain;
+    return DAG.getMergeValues({DAG.getUNDEF(Op.getValueType()), Chain}, DL);
+  }
+
+  const unsigned FirstArg = IsJump ? 2 : 3;
+  SmallVector<std::pair<MCRegister, SDValue>, 3> Args = {
+      {PPC::X3, Op.getOperand(FirstArg)},
+      {PPC::X4, Op.getOperand(FirstArg + 1)}};
+  if (!IsJump)
+    Args.push_back({PPC::X5, Op.getOperand(2)});
+
+  // Operand 0 must not be a register, or debug info takes it for the callee of
+  // a call.
+  SmallVector<SDValue, 8> Ops = {DAG.getTargetConstant(0, DL, MVT::i32)};
+  SDValue Glue;
+  for (const auto &[Reg, Arg] : Args) {
+    Chain = DAG.getCopyToReg(Chain, DL, Reg, Arg, Glue);
+    Glue = Chain.getValue(1);
+    Ops.push_back(DAG.getRegister(Reg, MVT::i64));
+  }
+  // Nothing runs behind a jump, so that it does not matter which registers it
+  // preserves. With the mask of a call, the function would save r2, and this
+  // use would add code for the TOC pointer.
+  if (!IsJump)
+    Ops.push_back(DAG.getRegisterMask(
+        Subtarget.getRegisterInfo()->getFiberSwitchPreservedMask()));
+  Ops.append({Chain, Glue});
+  SDNode *Switch =
+      DAG.getMachineNode(IsJump ? PPC::FIBER_JUMP : PPC::FIBER_SWITCH, DL,
+                         DAG.getVTList(MVT::Other, MVT::Glue), Ops);
+  Chain = SDValue(Switch, 0);
+  if (IsJump)
+    return Chain;
+  return DAG.getCopyFromReg(Chain, DL, PPC::X4, MVT::i64, SDValue(Switch, 1));
+}
+
 SDValue PPCTargetLowering::LowerINTRINSIC_VOID(SDValue Op,
                                                SelectionDAG &DAG) const {
   // SelectionDAGBuilder::visitTargetIntrinsic may insert one extra chain to
@@ -11631,6 +11684,8 @@ SDValue PPCTargetLowering::LowerINTRINSIC_VOID(SDValue Op,
     return DAG.getStore(Op.getOperand(0), DL, Op.getOperand(ArgStart + 2),
                         Op.getOperand(ArgStart + 1), MachinePointerInfo());
   }
+  case Intrinsic::fiber_jump:
+    return LowerFiberSwitch(Op, Subtarget, DAG);
   default:
     break;
   }
@@ -13008,8 +13063,10 @@ SDValue PPCTargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
     return LowerFP_ROUND(Op, DAG);
   case ISD::ROTL:               return LowerROTL(Op, DAG);
 
-  // For counter-based loop handling.
   case ISD::INTRINSIC_W_CHAIN:
+    if (Op.getConstantOperandVal(1) == Intrinsic::fiber_switch)
+      return LowerFiberSwitch(Op, Subtarget, DAG);
+    // For counter-based loop handling.
     return SDValue();
 
   case ISD::BITCAST:            return LowerBITCAST(Op, DAG);

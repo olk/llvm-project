@@ -250,6 +250,9 @@ public:
   bool is32BitELFABI() const { return isSVR4ABI() && !isPPC64(); }
   bool isUsingPCRelativeCalls() const;
 
+  /// Returns true if llvm.fiber.switch and llvm.fiber.jump can be lowered.
+  bool hasFiberSwitch() const;
+
   /// Originally, this function return hasISEL(). Now we always enable it,
   /// but may expand the ISEL instruction later.
   bool enableEarlyIfConversion() const override { return true; }

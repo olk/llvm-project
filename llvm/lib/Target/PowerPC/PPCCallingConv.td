@@ -341,6 +341,11 @@ def CSR_PPC64_R2 : CalleeSavedRegs<(add CSR_PPC64, X2)>;
 
 def CSR_PPC64_R2_Altivec : CalleeSavedRegs<(add CSR_PPC64_Altivec, X2)>;
 
+// When a fiber is resumed, only the stack pointer, the TOC pointer, the base
+// pointer and the frame pointer have the values from its own switch. The stack
+// pointer is never considered a CSR.
+def CSR_PPC64_FiberSwitch : CalleeSavedRegs<(add X2, X30, X31)>;
+
 def CSR_NoRegs : CalleeSavedRegs<(add)>;
 
 // coldcc calling convection marks most registers as non-volatile.

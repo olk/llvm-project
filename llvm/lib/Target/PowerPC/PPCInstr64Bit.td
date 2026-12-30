@@ -237,6 +237,29 @@ let isCall = 1, PPC970_Unit = 7, Defs = [LR8], Uses = [RM] in
 def BL8_TLS_ : IForm<18, 0, 1, (outs), (ins tlscall:$LI),
                      "bl $LI", IIC_BrB, []>;
 
+// Switching between fibers. The state of the other fiber is in X3, the value
+// for it in X4, and the state of this fiber in X5. When a fiber continues, only
+// X1, X2, X30 and X31 have the values from before the switch.
+//
+// The register mask covers all clobbered registers, but the frame lowering only
+// saves LR8 if there is a definition, and PPCCTRLoops only looks for
+// definitions of CTR8 in front of a loop. Another fiber can change the rounding
+// mode. X2 is missing in Uses, because a use would add code for the TOC pointer
+// to the function. Operand 0 is not a register so that debug info does not take
+// it for the callee of a call.
+//
+// The instructions are written by the AsmPrinter, so the sizes must be correct
+// because the branch select pass is relying on them.
+let isCall = 1, hasSideEffects = 1, mayLoad = 1, mayStore = 1, Uses = [X1, RM],
+    Defs = [LR8, CTR8, RM] in {
+  let Size = 68 in
+  def FIBER_SWITCH : PPCEmitTimePseudo<(outs), (ins i32imm:$flags),
+                                       "#FIBER_SWITCH", []>, isPPC64;
+  let Size = 32 in
+  def FIBER_JUMP : PPCEmitTimePseudo<(outs), (ins i32imm:$flags),
+                                     "#FIBER_JUMP", []>, isPPC64;
+}
+
 // Calls
 def : Pat<(PPCcall (i64 tglobaladdr:$dst)),
           (BL8 tglobaladdr:$dst)>;
