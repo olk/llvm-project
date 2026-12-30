@@ -93,15 +93,15 @@ Improvements and New Features
 
 - Added ``<experimental/fiber_context>`` with ``std::experimental::fiber_context`` from P0876R24, which runs code on
   several stacks in one thread. It is guarded by ``-fexperimental-library`` and needs C++20 and a compiler with
-  ``__builtin_fiber_switch``. Clang provides it for x86-64 and i386 on systems that use ELF, for AArch64 GNU/Linux,
-  for RISC-V 64-bit GNU/Linux, for LoongArch 64-bit GNU/Linux, for s390x GNU/Linux, for 64-bit PowerPC GNU/Linux and
-  for MIPS GNU/Linux with the o32 and n64 ABI. The smallest accepted stack is 16 KiB on AArch64, RISC-V 64-bit,
-  LoongArch 64-bit, s390x and MIPS n64, 12 KiB on MIPS o32, and 24 KiB on 64-bit PowerPC; guarded control stacks are
-  supported on AArch64 with ``-mbranch-protection=gcs``, while RISC-V does not support ``-fcf-protection=return`` or
-  ``-fsplit-stack`` yet, and LoongArch, s390x, PowerPC and MIPS do not support ``-fsplit-stack`` yet. The AArch64,
-  RISC-V, LoongArch, s390x, PowerPC and MIPS ports were tested in QEMU only. As an extension,
-  ``std::experimental::unwind`` ends a suspended fiber and destroys the objects on its stack. See
-  :doc:`/DesignDocs/FiberContext`.
+  ``__builtin_fiber_switch``. Clang provides it for x86-64 and i386 on systems that use ELF, for x86-64 on macOS, for
+  AArch64 GNU/Linux, for RISC-V 64-bit GNU/Linux, for LoongArch 64-bit GNU/Linux, for s390x GNU/Linux, for 64-bit
+  PowerPC GNU/Linux and for MIPS GNU/Linux with the o32 and n64 ABI. The smallest accepted stack is 16 KiB on AArch64,
+  RISC-V 64-bit, LoongArch 64-bit, s390x and MIPS n64, 12 KiB on MIPS o32, and 24 KiB on 64-bit PowerPC; guarded
+  control stacks are supported on AArch64 with ``-mbranch-protection=gcs``, while RISC-V does not support
+  ``-fcf-protection=return`` or ``-fsplit-stack`` yet, and LoongArch, s390x, PowerPC and MIPS do not support
+  ``-fsplit-stack`` yet. The AArch64, RISC-V, LoongArch, s390x, PowerPC and MIPS ports were tested in QEMU only, and
+  the macOS port in Darling. As an extension, ``std::experimental::unwind`` ends a suspended fiber and destroys the
+  objects on its stack. See :doc:`/DesignDocs/FiberContext`.
 
 Deprecations and Removals
 -------------------------

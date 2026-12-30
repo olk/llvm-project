@@ -36,9 +36,9 @@ int main() {
 ## Availability
 
 The header needs C++20, `-fexperimental-library` and a compiler that provides `__builtin_fiber_switch`. Clang provides
-it for x86-64 and i386 on systems that use ELF, for AArch64 GNU/Linux, for RISC-V 64-bit GNU/Linux, for LoongArch
-64-bit GNU/Linux, for s390x GNU/Linux, for 64-bit PowerPC GNU/Linux and for MIPS GNU/Linux with the o32 and n64 ABI (all
-tested in QEMU), see the [Clang
+it for x86-64 and i386 on systems that use ELF, for x86-64 on macOS (tested in [Darling](https://www.darlinghq.org)), for
+AArch64 GNU/Linux, for RISC-V 64-bit GNU/Linux, for LoongArch 64-bit GNU/Linux, for s390x GNU/Linux, for 64-bit PowerPC
+GNU/Linux and for MIPS GNU/Linux with the o32 and n64 ABI (all tested in QEMU), see the [Clang
 documentation](https://clang.llvm.org/docs/LanguageExtensions.html#fiber-builtins). In all other cases the header can be
 included, but does not declare anything. The macro `__cpp_lib_experimental_fiber_context` is defined if the header
 provides the class.
@@ -56,12 +56,12 @@ As for all experimental features, there is no guarantee that the API or the ABI 
   `std::length_error` if there are less than 24 KiB on 64-bit PowerPC, 16 KiB on AArch64, RISC-V 64-bit, LoongArch
   64-bit, s390x and MIPS n64, 12 KiB on MIPS o32 and other 64-bit targets or 8 KiB on other 32-bit targets, in addition
   to the entry function object, the deleter and about 150 bytes for the state of the fiber. An exception needs up to 6
-  KiB (3 KiB on 32-bit targets) of this memory; on AArch64, unwinding a fiber takes up to 9.3 KiB with LLVM's libunwind,
-  on RISC-V 64-bit up to 10 KiB (8.5 KiB in Clang code, 9.8 KiB in GCC code), on LoongArch 64-bit up to 8 KiB with
-  LLVM's libunwind, on s390x up to 9 KiB with LLVM's libunwind, on 64-bit PowerPC up to 15.6 KiB with LLVM's libunwind
-  (13.6 KiB in Clang code) and up to 10 KiB with libgcc, on MIPS n64 up to 10.7 KiB with libgcc (10.1 KiB in Clang code)
-  and up to 8.4 KiB with LLVM's libunwind, and on MIPS o32 up to 6.7 KiB. Nothing detects an overflow of such a stack.
-  OpenBSD only allows memory that has been mapped with `MAP_STACK`.
+  KiB (3 KiB on 32-bit targets, 8 KiB on macOS) of this memory; on AArch64, unwinding a fiber takes up to 9.3 KiB with
+  LLVM's libunwind, on RISC-V 64-bit up to 10 KiB (8.5 KiB in Clang code, 9.8 KiB in GCC code), on LoongArch 64-bit up
+  to 8 KiB with LLVM's libunwind, on s390x up to 9 KiB with LLVM's libunwind, on 64-bit PowerPC up to 15.6 KiB with
+  LLVM's libunwind (13.6 KiB in Clang code) and up to 10 KiB with libgcc, on MIPS n64 up to 10.7 KiB with libgcc (10.1
+  KiB in Clang code) and up to 8.4 KiB with LLVM's libunwind, and on MIPS o32 up to 6.7 KiB. Nothing detects an overflow
+  of such a stack. OpenBSD only allows memory that has been mapped with `MAP_STACK`.
 - The deleter is called by the fiber that runs next, so that it can release the stack.
 - If a constructor throws an exception, the stack still belongs to the caller, and the deleter has neither been called
   nor moved from.
@@ -104,6 +104,9 @@ count the unwinding.
 The function is not declared with `-fno-exceptions`. It needs the libc++abi of the same release. Other C++ ABI
 libraries support fewer cases:
 
+- With an older libc++abi, for example the one that is a part of macOS, `std::terminate` is called if the unwinding
+  enters a handler `catch (...)` while the fiber handles another exception. If libc++ is built with availability
+  annotations, `unwind` is therefore unavailable for a deployment target without this release.
 - With libstdc++, `std::terminate` is called in more cases, for example if the fiber is suspended in a handler.
 - libcxxrt, the library of FreeBSD, does not enter handlers `catch (...)`, and the unwinding goes on behind `noexcept`
   functions. If the fiber is suspended in a `try` block with such a handler or in a `noexcept` function, the objects of
@@ -190,7 +193,8 @@ state of a fiber then has more members, so that the class is in another inline n
 
 On AArch64, RISC-V 64-bit, LoongArch 64-bit, s390x, 64-bit PowerPC and MIPS, the sanitizer tests and
 `library_stack.pass.cpp` were not run on hardware or in a system emulator; QEMU user-mode does not support the stack
-limit check (it ignores `RLIMIT_AS`). They need hardware or a full-system emulator.
+limit check (it ignores `RLIMIT_AS`). They need hardware or a full-system emulator. The sanitizer tests were not run on
+macOS either.
 
 ### Shadow stacks
 
@@ -224,7 +228,12 @@ PowerPC and MIPS, `-fsplit-stack` is not supported yet, so fibers there always u
 ### Unwinder
 
 `unwind` calls `_Unwind_ForcedUnwind`. This has to be the unwinder that the C++ ABI library uses. A program that is
-linked with `-static-libgcc` and a shared libc++abi can contain two unwinders, and `unwind` then ends it.
+linked with `-static-libgcc` and a shared libc++abi can contain two unwinders, and `unwind` then ends it. On macOS,
+programs use the unwinder of the system, so build libc++abi with `LIBCXXABI_USE_LLVM_UNWINDER=OFF`, as
+`libcxx/cmake/caches/Apple.cmake` does.
+
+The macOS port for x86-64 was tested in Darling, which runs programs for macOS on Linux, at `-O0` and `-O2`; the
+cross-project tests were also run with `-fomit-frame-pointer` and `-fcf-protection=full`. It was not run on a Mac.
 
 The AArch64 port was tested in QEMU with both unwinders, at `-O0` and `-O2`, and with and without
 `-mbranch-protection=standard`.

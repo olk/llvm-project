@@ -4781,20 +4781,28 @@ compiled with `-mips16` or `-mmicromips`, the builtins are not available, not
 even in functions with the attribute `nomips16` or `nomicromips`, where GCC
 allows them.
 
-The builtins are available for x86-64 and i386 on systems that use ELF, but not
-for x32, for AArch64 on ELF systems with 64-bit pointers and FP registers, except
-the `pauthtest` ABI and LFI, for RISC-V on ELF systems with 64-bit pointers and
-the `lp64`, `lp64f` or `lp64d` ABI, for LoongArch on ELF systems with 64-bit
-pointers and the `lp64s`, `lp64f` or `lp64d` ABI, for s390x on ELF systems, for
-PowerPC on ELF systems with 64-bit pointers and the ELFv1 or ELFv2 ABI, and for
-MIPS on ELF systems with the o32 or n64 ABI. On RISC-V, they cannot be used with
-`-fcf-protection=return`, and `-fsplit-stack` is not supported yet. On LoongArch,
-s390x, PowerPC and MIPS, `-fsplit-stack` is not supported yet. Use
-`__has_builtin(__builtin_fiber_switch)` or the macro `__GCC_HAVE_FIBER_SWITCH` to
-test for them. They cannot be used with `-fsanitize=safe-stack` or
+The builtins are available for:
+
+- x86-64 and i386 on systems that use ELF, but not for x32,
+- x86-64 on macOS, but not for simulators and Mac Catalyst,
+- AArch64 on ELF systems with 64-bit pointers and FP registers, except the
+  `pauthtest` ABI and LFI,
+- RISC-V on ELF systems with 64-bit pointers and the `lp64`, `lp64f` or `lp64d`
+  ABI,
+- LoongArch on ELF systems with 64-bit pointers and the `lp64s`, `lp64f` or
+  `lp64d` ABI,
+- s390x on ELF systems,
+- PowerPC on ELF systems with 64-bit pointers and the ELFv1 or ELFv2 ABI,
+- MIPS on ELF systems with the o32 or n64 ABI.
+
+On RISC-V, they cannot be used with `-fcf-protection=return`, and
+`-fsplit-stack` is not supported yet. On LoongArch, s390x, PowerPC and MIPS,
+`-fsplit-stack` is not supported yet. Use
+`__has_builtin(__builtin_fiber_switch)` or the macro `__GCC_HAVE_FIBER_SWITCH`
+to test for them. They cannot be used with `-fsanitize=safe-stack` or
 `-fsanitize=shadow-call-stack`, or in functions with speculative load hardening.
 The AArch64, RISC-V, LoongArch, s390x, PowerPC and MIPS ports were tested in
-QEMU.
+QEMU, and the macOS port in [Darling](https://www.darlinghq.org).
 
 ### C++ standard library support
 

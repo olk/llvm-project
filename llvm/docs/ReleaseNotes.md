@@ -184,12 +184,13 @@ Makes programs 10x faster by doing Special New Thing.
 
 * Added the `llvm.fiber.switch` and `llvm.fiber.jump` intrinsics, which suspend
   the running function and continue another one on a different stack. They are
-  implemented for x86 targets that use ELF, for AArch64 targets that use ELF
-  with 64-bit pointers and the AAPCS64 ABI, for RISC-V targets that use ELF
-  with 64-bit pointers and the lp64, lp64f and lp64d ABIs, for LoongArch
-  targets that use ELF with 64-bit pointers and the lp64s, lp64f and lp64d
-  ABIs, for s390x targets that use ELF, for PowerPC targets that use ELF with
-  64-bit pointers, and for MIPS targets that use ELF and the O32 or N64 ABI.
+  implemented for x86 targets that use ELF, for x86-64 on macOS, for AArch64
+  targets that use ELF with 64-bit pointers and the AAPCS64 ABI, for RISC-V
+  targets that use ELF with 64-bit pointers and the lp64, lp64f and lp64d ABIs,
+  for LoongArch targets that use ELF with 64-bit pointers and the lp64s, lp64f
+  and lp64d ABIs, for s390x targets that use ELF, for PowerPC targets that use
+  ELF with 64-bit pointers, and for MIPS targets that use ELF and the O32 or N64
+  ABI.
 
 ### Changes to LLVM infrastructure
 

@@ -485,11 +485,11 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
 
 - Added `__builtin_fiber_init`, `__builtin_fiber_switch` and
   `__builtin_fiber_jump`, which run code on several stacks in one thread. They
-  are available for x86-64 and i386 on systems that use ELF, for AArch64
-  GNU/Linux, for RISC-V 64-bit GNU/Linux, for LoongArch 64-bit GNU/Linux, for
-  s390x GNU/Linux, for 64-bit PowerPC GNU/Linux and for MIPS GNU/Linux with the
-  o32 and n64 ABI, and compatible with the builtins of GCC. libc++ uses them for
-  `std::experimental::fiber_context`.
+  are available for x86-64 and i386 on systems that use ELF, for x86-64 on
+  macOS, for AArch64 GNU/Linux, for RISC-V 64-bit GNU/Linux, for LoongArch
+  64-bit GNU/Linux, for s390x GNU/Linux, for 64-bit PowerPC GNU/Linux and for
+  MIPS GNU/Linux with the o32 and n64 ABI, and compatible with the builtins of
+  GCC. libc++ uses them for `std::experimental::fiber_context`.
 
 ### New Compiler Flags
 
@@ -1772,6 +1772,10 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
   does not set that feature on x86 and still gives 2. `-ffp-eval-method=source`
   no longer warns in these configurations. (#GH198405)
 - `-march=razorlake` is now supported.
+- The `__builtin_fiber_init`, `__builtin_fiber_switch` and
+  `__builtin_fiber_jump` builtins are also available for x86-64 on macOS. They
+  use the same state layout as on other systems. i386, simulators and Mac
+  Catalyst are rejected. The port was tested in Darling, not on a Mac.
 
 #### Arm and AArch64 Support
 

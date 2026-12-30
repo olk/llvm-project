@@ -17,11 +17,12 @@ clang++ -std=c++20 -stdlib=libc++ -fexperimental-library prog.cpp
 ```
 
 It is available for x86-64 and i386 on systems that use ELF, such as Linux,
-Android, FreeBSD, OpenBSD and NetBSD, for AArch64 GNU/Linux, for RISC-V 64-bit
-GNU/Linux, for LoongArch 64-bit GNU/Linux, for s390x GNU/Linux, for 64-bit
-PowerPC GNU/Linux (little and big endian), and for MIPS GNU/Linux with the o32
-and n64 ABI (little and big endian). The AArch64, RISC-V, LoongArch, s390x,
-PowerPC and MIPS ports were tested in QEMU only. The
+Android, FreeBSD, OpenBSD and NetBSD, for x86-64 on macOS, for AArch64
+GNU/Linux, for RISC-V 64-bit GNU/Linux, for LoongArch 64-bit GNU/Linux, for
+s390x GNU/Linux, for 64-bit PowerPC GNU/Linux (little and big endian), and for
+MIPS GNU/Linux with the o32 and n64 ABI (little and big endian). The AArch64,
+RISC-V, LoongArch, s390x, PowerPC and MIPS ports were tested in QEMU only, and
+the macOS port in [Darling](https://www.darlinghq.org) on Linux. The
 [fork of GCC](https://github.com/olk/gcc) supports more processors.
 
 ## Stacks of fibers
