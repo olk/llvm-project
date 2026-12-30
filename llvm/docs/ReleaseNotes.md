@@ -188,8 +188,8 @@ Makes programs 10x faster by doing Special New Thing.
   with 64-bit pointers and the AAPCS64 ABI, for RISC-V targets that use ELF
   with 64-bit pointers and the lp64, lp64f and lp64d ABIs, for LoongArch
   targets that use ELF with 64-bit pointers and the lp64s, lp64f and lp64d
-  ABIs, for s390x targets that use ELF, and for PowerPC targets that use ELF with
-  64-bit pointers.
+  ABIs, for s390x targets that use ELF, for PowerPC targets that use ELF with
+  64-bit pointers, and for MIPS targets that use ELF and the O32 or N64 ABI.
 
 ### Changes to LLVM infrastructure
 
@@ -465,6 +465,19 @@ Makes programs 10x faster by doing Special New Thing.
   value.
 
 ### Changes to the MIPS Backend
+
+* Added support for the `llvm.fiber.switch` and `llvm.fiber.jump` intrinsics for
+  the O32 and the N64 ABI. The switch saves and restores the stack, frame, global
+  and base pointers, preserves no other registers, and sets `$31` to zero. It is
+  not available in MIPS16 and microMIPS functions.
+
+* A function is no longer inlined into a MIPS16 or microMIPS function if it does
+  not use this encoding itself.
+
+* In the N32 and N64 ABIs, the unwind information now has one entry for each
+  saved 64-bit floating-point register. Before, it had a second one for the next
+  register, so that call-saved registers could have wrong values after an
+  exception, and LLVM's libunwind could end the program.
 
 ### Changes to the PowerPC Backend
 

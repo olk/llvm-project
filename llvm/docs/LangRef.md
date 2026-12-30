@@ -15789,9 +15789,10 @@ This intrinsic is implemented for x86 targets that use ELF, except for x32,
 for AArch64 targets that use ELF with 64-bit pointers and the AAPCS64 ABI, for
 RISC-V targets that use ELF with 64-bit pointers and the `lp64`, `lp64f` or
 `lp64d` ABI, for LoongArch targets that use ELF with 64-bit pointers and the
-`lp64s`, `lp64f` or `lp64d` ABI, for s390x targets that use ELF, and for PowerPC
-targets that use ELF with 64-bit pointers. The state consists of the following
-pointers; elements that a target does not use are free for it.
+`lp64s`, `lp64f` or `lp64d` ABI, for s390x targets that use ELF, for PowerPC
+targets that use ELF with 64-bit pointers, and for MIPS targets that use ELF and
+the O32 or N64 ABI, except in MIPS16 and microMIPS functions. The state consists
+of the following pointers; elements that a target does not use are free for it.
 
 On x86:
 
@@ -15912,6 +15913,29 @@ element 2 is the address of the function, and element 3 is zero, because the
 function computes its TOC pointer from `r12`. In the ELFv1 ABI, elements 2 and 3
 are the first two words of the descriptor of the function. The registers that
 the switch does not store in the state are saved on the stack of the fiber.
+
+On MIPS:
+
+| Element | Content |
+| --- | --- |
+| 0 | The stack pointer (`$29`). |
+| 1 | The frame pointer (`$30`). |
+| 2 | The address at which the fiber continues. |
+| 3 | The global pointer (`$28`). |
+| 4 | The value of `$23`. A function can use `$23` as its base pointer, so that its value is live across a switch. The code at the point at which a fiber continues reads the value from element 4 of its own state. GCC does not use this element. |
+| 5 | Unused. |
+
+The fiber that is resumed finds the address of its state in `$4` and the value
+in `$5`. These are the registers for the first two arguments of a function. The
+state of the fiber that is suspended is passed in `$6`. The code loads the
+continuation address into `$25`, where a function expects its own address, sets
+the return address register `$31` to zero and jumps. A function that does not
+return can therefore start a new fiber. In the O32 ABI, the stack pointer in its
+state has to be 16 bytes below the stack top, because a function can store its
+arguments in the frame of its caller. Element 1 is zero, and element 3 is the
+value of `$28` that the function expects if it is compiled without abicalls. A
+return address of zero ends the unwinding of the stack. The registers that the
+switch does not store in the state are saved on the stack of the fiber.
 
 (int_fiber_jump)=
 

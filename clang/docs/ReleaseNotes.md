@@ -487,8 +487,9 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
   `__builtin_fiber_jump`, which run code on several stacks in one thread. They
   are available for x86-64 and i386 on systems that use ELF, for AArch64
   GNU/Linux, for RISC-V 64-bit GNU/Linux, for LoongArch 64-bit GNU/Linux, for
-  s390x GNU/Linux and for 64-bit PowerPC GNU/Linux, and compatible with the
-  builtins of GCC. libc++ uses them for `std::experimental::fiber_context`.
+  s390x GNU/Linux, for 64-bit PowerPC GNU/Linux and for MIPS GNU/Linux with the
+  o32 and n64 ABI, and compatible with the builtins of GCC. libc++ uses them for
+  `std::experimental::fiber_context`.
 
 ### New Compiler Flags
 
@@ -1966,6 +1967,15 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
   the ELFv2 ABI. They use the same state words as GCC's builtins, with the stack
   pointer `r1`, frame pointer `r31`, TOC pointer `r2` and base pointer `r30`. The
   default of `-ffiber-stack-size=` is 256 KiB. AIX and 32-bit targets are
+  rejected, and `-fsplit-stack` is not supported. The port was tested in QEMU.
+
+#### MIPS Support
+
+- Added support for the `__builtin_fiber_init`, `__builtin_fiber_switch` and
+  `__builtin_fiber_jump` builtins on MIPS GNU/Linux with the o32 and the n64 ABI.
+  They use the same state words as GCC's builtins, with the stack pointer `$29`,
+  frame pointer `$30` and global pointer `$28`, and store the base pointer `$23`
+  in a word that GCC does not use. The n32 ABI, MIPS16 and microMIPS are
   rejected, and `-fsplit-stack` is not supported. The port was tested in QEMU.
 
 ### DWARF Support in Clang

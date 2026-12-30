@@ -4762,19 +4762,39 @@ default on big-endian systems, it does not save the vector registers `v20` to
 with AltiVec. Compile either all parts of such a program with `-maltivec` or none
 of them. GCC has the same limit.
 
+On MIPS, `state[0]`, `state[1]`, `state[2]`, `state[3]` and `state[4]` hold the
+stack pointer `$29`, the frame pointer `$30`, the address at which the fiber
+continues, the global pointer `$28` and the base pointer `$23`; `state[5]` is
+unused. GCC stores the same words except `state[4]`, so fibers created by Clang
+and GCC can resume each other. The fiber that is resumed finds the address of its
+state in `$4` and the value in `$5`; the state of the fiber that is suspended is
+passed in `$6`. To resume a fiber, the code loads the continuation address into
+`$25`, where a function expects its own address, sets the return address register
+`$31` to zero and jumps. In the o32 ABI, a new fiber has the stack pointer
+16 bytes below the stack top, because a function can store its arguments in the
+frame of its caller. `__builtin_fiber_init` also stores the current value of
+`$28`, because code that is compiled with `-mno-abicalls` uses it for small data.
+
+MIPS16 and microMIPS code cannot switch between fibers. A switch in a function
+with the attribute `mips16` or `micromips` is an error. In a file that is
+compiled with `-mips16` or `-mmicromips`, the builtins are not available, not
+even in functions with the attribute `nomips16` or `nomicromips`, where GCC
+allows them.
+
 The builtins are available for x86-64 and i386 on systems that use ELF, but not
 for x32, for AArch64 on ELF systems with 64-bit pointers and FP registers, except
 the `pauthtest` ABI and LFI, for RISC-V on ELF systems with 64-bit pointers and
 the `lp64`, `lp64f` or `lp64d` ABI, for LoongArch on ELF systems with 64-bit
-pointers and the `lp64s`, `lp64f` or `lp64d` ABI, for s390x on ELF systems, and
-for PowerPC on ELF systems with 64-bit pointers and the ELFv1 or ELFv2 ABI. On
-RISC-V, they cannot be used with `-fcf-protection=return`, and `-fsplit-stack` is
-not supported yet. On LoongArch, s390x and PowerPC, `-fsplit-stack` is not
-supported yet. Use `__has_builtin(__builtin_fiber_switch)` or the macro
-`__GCC_HAVE_FIBER_SWITCH` to test for them. They cannot be used with
-`-fsanitize=safe-stack` or `-fsanitize=shadow-call-stack`, or in functions with
-speculative load hardening. The AArch64, RISC-V, LoongArch, s390x and PowerPC
-ports were tested in QEMU.
+pointers and the `lp64s`, `lp64f` or `lp64d` ABI, for s390x on ELF systems, for
+PowerPC on ELF systems with 64-bit pointers and the ELFv1 or ELFv2 ABI, and for
+MIPS on ELF systems with the o32 or n64 ABI. On RISC-V, they cannot be used with
+`-fcf-protection=return`, and `-fsplit-stack` is not supported yet. On LoongArch,
+s390x, PowerPC and MIPS, `-fsplit-stack` is not supported yet. Use
+`__has_builtin(__builtin_fiber_switch)` or the macro `__GCC_HAVE_FIBER_SWITCH` to
+test for them. They cannot be used with `-fsanitize=safe-stack` or
+`-fsanitize=shadow-call-stack`, or in functions with speculative load hardening.
+The AArch64, RISC-V, LoongArch, s390x, PowerPC and MIPS ports were tested in
+QEMU.
 
 ### C++ standard library support
 
