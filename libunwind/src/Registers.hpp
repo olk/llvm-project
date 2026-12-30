@@ -1344,8 +1344,14 @@ private:
 
   union ppc64_vsr_t {
     struct asfloat_s {
+#if defined(__VSX__) && defined(__LITTLE_ENDIAN__)
+      // The floating-point register is the upper half of the vector register.
+      uint64_t v2;
+      double f;
+#else
       double f;
       uint64_t v2;
+#endif
     } asfloat;
     v128 v;
   };
