@@ -31,6 +31,18 @@
 // RUN: %clang_cc1 -E -triple powerpc64-ibm-aix -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
 // RUN: %clang_cc1 -E -triple powerpc-ibm-aix -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
 // RUN: %clang_cc1 -E -triple powerpc64-unknown-lv2 -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
+// RUN: %clang_cc1 -E -triple mipsel-linux-gnu %s | FileCheck %s --check-prefixes=YES,NOSIZE
+// RUN: %clang_cc1 -E -triple mipsel-linux-gnu -x c++ %s | FileCheck %s --check-prefixes=YES,SIZE32
+// RUN: %clang_cc1 -E -triple mips-linux-gnu -target-cpu mips32r6 -x c++ %s | FileCheck %s --check-prefixes=YES,SIZE32
+// RUN: %clang_cc1 -E -triple mips64-linux-gnu -target-abi o32 -x c++ %s | FileCheck %s --check-prefixes=YES,SIZE32
+// RUN: %clang_cc1 -E -triple mips64el-linux-gnuabi64 %s | FileCheck %s --check-prefixes=YES,NOSIZE
+// RUN: %clang_cc1 -E -triple mips64el-linux-gnuabi64 -x c++ %s | FileCheck %s --check-prefixes=YES,SIZE64
+// RUN: %clang_cc1 -E -triple mips64-linux-gnuabi64 -x c++ %s | FileCheck %s --check-prefixes=YES,SIZE64
+// RUN: %clang_cc1 -E -triple mips64-linux-gnuabin32 -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
+// RUN: %clang_cc1 -E -triple mips64el-linux-gnuabi64 -target-abi n32 -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
+// RUN: %clang_cc1 -E -triple mipsel-linux-gnu -target-feature +mips16 -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
+// RUN: %clang_cc1 -E -triple mipsel-linux-gnu -target-feature +micromips -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
+// RUN: %clang_cc1 -E -triple mipsel-windows-gnu -x c++ %s | FileCheck %s --check-prefixes=NO,NOSIZE
 // RUN: %clang_cc1 -E -triple aarch64-linux-gnu %s | FileCheck %s --check-prefixes=YES,NOSIZE
 // RUN: %clang_cc1 -E -triple aarch64-linux-gnu -x c++ %s | FileCheck %s --check-prefixes=YES,SIZE64
 

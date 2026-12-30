@@ -469,6 +469,13 @@ public:
   std::pair<unsigned, unsigned> hardwareInterferenceSizes() const override {
     return std::make_pair(32, 32);
   }
+
+  // The back end reports an error for functions with the attribute mips16 or
+  // micromips.
+  bool hasFiberSwitch() const override {
+    return getTriple().isOSBinFormatELF() && (ABI == "o32" || ABI == "n64") &&
+           !IsMips16 && !IsMicromips;
+  }
 };
 
 class LLVM_LIBRARY_VISIBILITY WindowsMipsTargetInfo

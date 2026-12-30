@@ -20,6 +20,12 @@
 // RUN: %clang_cc1 -triple powerpc64-ibm-aix -fsyntax-only -DNO_FIBERS -verify=target %s
 // RUN: %clang_cc1 -triple powerpc-ibm-aix -fsyntax-only -DNO_FIBERS -verify=target %s
 // RUN: %clang_cc1 -triple powerpc64-unknown-lv2 -fsyntax-only -DNO_FIBERS -verify=target %s
+// RUN: %clang_cc1 -triple mipsel-linux-gnu -fsyntax-only -verify %s
+// RUN: %clang_cc1 -triple mips64-linux-gnuabi64 -fsyntax-only -verify %s
+// RUN: %clang_cc1 -triple mips64-linux-gnuabin32 -fsyntax-only -DNO_FIBERS -verify=target %s
+// RUN: %clang_cc1 -triple mipsel-linux-gnu -target-feature +mips16 -fsyntax-only -DNO_FIBERS -verify=target %s
+// RUN: %clang_cc1 -triple mipsel-linux-gnu -target-feature +micromips -fsyntax-only -DNO_FIBERS -verify=target %s
+// RUN: %clang_cc1 -triple mipsel-windows-gnu -fsyntax-only -DNO_FIBERS -verify=target %s
 // RUN: %clang_cc1 -triple aarch64-linux-gnu -fsyntax-only -verify %s
 
 void entry(void *, void *);

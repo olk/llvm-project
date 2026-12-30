@@ -8,6 +8,9 @@
 // RUN: %clang_cc1 -triple powerpc64-linux-gnu -target-abi elfv2 -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,ELFV2
 // RUN: %clang_cc1 -triple powerpc64-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,ELFV1
 // RUN: %clang_cc1 -triple powerpc64le-linux-gnu -target-abi elfv1 -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,ELFV1
+// RUN: %clang_cc1 -triple mipsel-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,MIPS,O32 -DALIGN=4 '-D#W=4'
+// RUN: %clang_cc1 -triple mips64-linux-gnu -target-abi o32 -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,MIPS,O32 -DALIGN=4 '-D#W=4'
+// RUN: %clang_cc1 -triple mips64el-linux-gnuabi64 -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,MIPS,N64 -DALIGN=8 '-D#W=8'
 
 // The state of a new fiber: the stack pointer behind a return address of zero,
 // a frame pointer of zero, and the address of the function that is called.
@@ -77,6 +80,16 @@
 // ELFV1-NEXT:    store ptr [[CODE]], ptr [[PC]], align 8
 // ELFV1-NEXT:    [[TOC:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i64 24
 // ELFV1-NEXT:    store ptr [[ENTRYTOC]], ptr [[TOC]], align 8
+// O32-NEXT:      [[SP:%.*]] = getelementptr inbounds i8, ptr [[TOP]], i32 -16
+// MIPS-NEXT:     [[GPVALUE:%.*]] = call ptr asm "move $0, $$28", "=r,~{$1}"()
+// O32-NEXT:      store ptr [[SP]], ptr [[STATE]], align 4
+// N64-NEXT:      store ptr [[TOP]], ptr [[STATE]], align 8
+// MIPS-NEXT:     [[FP:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i{{32|64}} [[#W]]
+// MIPS-NEXT:     store ptr null, ptr [[FP]], align [[ALIGN]]
+// MIPS-NEXT:     [[PC:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i{{32|64}} [[#mul(W,2)]]
+// MIPS-NEXT:     store ptr [[ENTRY]], ptr [[PC]], align [[ALIGN]]
+// MIPS-NEXT:     [[GP:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i{{32|64}} [[#mul(W,3)]]
+// MIPS-NEXT:     store ptr [[GPVALUE]], ptr [[GP]], align [[ALIGN]]
 // CHECK-NEXT:    ret void
 void init(void *state, void *top, void (*entry)(void *, void *)) {
   __builtin_fiber_init(state, top, entry);

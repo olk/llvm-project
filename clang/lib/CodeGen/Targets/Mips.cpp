@@ -8,6 +8,7 @@
 
 #include "ABIInfoImpl.h"
 #include "TargetInfo.h"
+#include "llvm/IR/InlineAsm.h"
 
 using namespace clang;
 using namespace clang::CodeGen;
@@ -117,6 +118,34 @@ public:
 
   unsigned getSizeOfUnwindException() const override {
     return SizeOfUnwindException;
+  }
+
+  void emitFiberInit(CodeGen::CodeGenFunction &CGF, llvm::Value *State,
+                     llvm::Value *StackTop, llvm::Value *Entry) const override {
+    // In the O32 ABI, a function can store its arguments in 16 bytes of its
+    // caller's frame.
+    llvm::Value *StackPtr = StackTop;
+    if (CGF.getTarget().getABI() == "o32")
+      StackPtr =
+          CGF.Builder.CreateConstInBoundsGEP1_32(CGF.Int8Ty, StackTop, -16);
+
+    // With -mno-abicalls, $28 has the same value everywhere in the program, and
+    // functions find small data with it. The assembler warns if inline assembly
+    // uses $1.
+    llvm::CallInst *GlobalPtr = CGF.Builder.CreateCall(llvm::InlineAsm::get(
+        llvm::FunctionType::get(CGF.VoidPtrTy, /*isVarArg=*/false),
+        "move $0, $$28", "=r,~{$1}", /*hasSideEffects=*/false));
+    GlobalPtr->setDoesNotThrow();
+    GlobalPtr->setDoesNotAccessMemory();
+
+    Address StateAddr(State, CGF.VoidPtrTy, CGF.getPointerAlign());
+    CGF.Builder.CreateStore(StackPtr, StateAddr);
+    CGF.Builder.CreateStore(llvm::ConstantPointerNull::get(CGF.VoidPtrTy),
+                            CGF.Builder.CreateConstInBoundsGEP(StateAddr, 1));
+    CGF.Builder.CreateStore(Entry,
+                            CGF.Builder.CreateConstInBoundsGEP(StateAddr, 2));
+    CGF.Builder.CreateStore(GlobalPtr,
+                            CGF.Builder.CreateConstInBoundsGEP(StateAddr, 3));
   }
 };
 
