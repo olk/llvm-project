@@ -65,6 +65,28 @@ public:
         std::make_unique<SwiftABIInfo>(CGT, /*SwiftErrorInRegister=*/false);
   }
 
+  void emitFiberInit(CodeGen::CodeGenFunction &CGF, llvm::Value *State,
+                     llvm::Value *StackTop, llvm::Value *Entry) const override {
+    llvm::Value *Null = llvm::ConstantPointerNull::get(CGF.VoidPtrTy);
+    // The ABI register save area of 160 bytes is below the stack top. The
+    // address of the stack is its start; the null back chain there ends the
+    // unwinding.
+    Address StackPtr = CGF.Builder.CreateConstInBoundsByteGEP(
+        Address(StackTop, CGF.Int8Ty, CharUnits::fromQuantity(16)),
+        CharUnits::fromQuantity(-160));
+    CGF.Builder.CreateStore(Null, StackPtr.withElementType(CGF.VoidPtrTy));
+    Address StateAddr(State, CGF.VoidPtrTy, CGF.getPointerAlign());
+    CGF.Builder.CreateStore(StackPtr.emitRawPointer(CGF), StateAddr);
+    CGF.Builder.CreateStore(Null,
+                            CGF.Builder.CreateConstInBoundsGEP(StateAddr, 1));
+    CGF.Builder.CreateStore(Entry,
+                            CGF.Builder.CreateConstInBoundsGEP(StateAddr, 2));
+    CGF.Builder.CreateStore(Null,
+                            CGF.Builder.CreateConstInBoundsGEP(StateAddr, 3));
+    CGF.Builder.CreateStore(Null,
+                            CGF.Builder.CreateConstInBoundsGEP(StateAddr, 4));
+  }
+
   // The vector ABI is different when the vector facility is present and when
   // a module e.g. defines an externally visible vector variable, a flag
   // indicating a visible vector ABI is added. Eventually this will result in

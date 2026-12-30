@@ -3,6 +3,7 @@
 // RUN: %clang_cc1 -triple aarch64-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,A64
 // RUN: %clang_cc1 -triple riscv64-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,RV
 // RUN: %clang_cc1 -triple loongarch64-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,LA
+// RUN: %clang_cc1 -triple s390x-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,S390
 
 // The state of a new fiber: the stack pointer behind a return address of zero,
 // a frame pointer of zero, and the address of the function that is called.
@@ -40,6 +41,17 @@
 // LA-NEXT:       store ptr null, ptr [[FP]], align 8
 // LA-NEXT:       [[PC:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i64 16
 // LA-NEXT:       store ptr [[ENTRY]], ptr [[PC]], align 8
+// S390-NEXT:    [[SP:%.*]] = getelementptr inbounds i8, ptr [[TOP]], i64 -160
+// S390-NEXT:    store ptr null, ptr [[SP]], align 16
+// S390-NEXT:    store ptr [[SP]], ptr [[STATE]], align 8
+// S390-NEXT:    [[FP:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i64 8
+// S390-NEXT:    store ptr null, ptr [[FP]], align 8
+// S390-NEXT:    [[PC:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i64 16
+// S390-NEXT:    store ptr [[ENTRY]], ptr [[PC]], align 8
+// S390-NEXT:    [[W3:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i64 24
+// S390-NEXT:    store ptr null, ptr [[W3]], align 8
+// S390-NEXT:    [[W4:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i64 32
+// S390-NEXT:    store ptr null, ptr [[W4]], align 8
 // CHECK-NEXT:    ret void
 void init(void *state, void *top, void (*entry)(void *, void *)) {
   __builtin_fiber_init(state, top, entry);

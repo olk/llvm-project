@@ -146,6 +146,10 @@ public:
     return TargetInfo::SystemZBuiltinVaList;
   }
 
+  bool hasFiberSwitch() const override {
+    return getTriple().isOSBinFormatELF();
+  }
+
   int getISARevision(StringRef Name) const;
 
   bool isValidCPUName(StringRef Name) const override {
