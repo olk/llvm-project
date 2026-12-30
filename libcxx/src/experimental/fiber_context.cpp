@@ -74,6 +74,17 @@ static end_function* exception_object(_Unwind_Exception* exception) {
   return reinterpret_cast<end_function*>(exception + 1);
 }
 
+// At the end of the stack, the unwinder reports the stack pointer with which the first function has been called. The
+// 64-bit PowerPC ABIs reserve memory above it, in which that function saves registers and arguments.
+// __builtin_fiber_init() leaves this space at the end of the stack.
+#    if !defined(__powerpc64__)
+constexpr uintptr_t caller_save_area = 0;
+#    elif _CALL_ELF == 2
+constexpr uintptr_t caller_save_area = 32;
+#    else
+constexpr uintptr_t caller_save_area = 112;
+#    endif
+
 // The unwinder calls this function for each frame and at the end of the stack.
 static _Unwind_Reason_Code stop_at_end(
     int,
@@ -84,7 +95,7 @@ static _Unwind_Reason_Code stop_at_end(
     void*) {
   if (!(actions & _UA_END_OF_STACK))
     return _URC_NO_REASON;
-  void* const stack_end  = reinterpret_cast<void*>(_Unwind_GetCFA(context));
+  void* const stack_end  = reinterpret_cast<void*>(_Unwind_GetCFA(context) + caller_save_area);
   const end_function end = *exception_object(exception);
   __cxa_free_exception(exception_object(exception));
   end.function(stack_end, end.arg);
