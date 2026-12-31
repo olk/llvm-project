@@ -99,6 +99,11 @@ public:
     return is64Bit() ? 2047 : 0;
   }
 
+  /// Returns true if llvm.fiber.switch and llvm.fiber.jump can be lowered.
+  bool hasFiberSwitch() const {
+    return is64Bit() && getTargetTriple().isOSBinFormatELF();
+  }
+
   bool isRegisterReserved(MCPhysReg PhysReg) const {
     return ReserveRegister[PhysReg];
   }

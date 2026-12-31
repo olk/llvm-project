@@ -2330,7 +2330,9 @@ SparcTargetLowering::SparcTargetLowering(const TargetMachine &TM,
     setOperationAction(ISD::CTTZ_ZERO_POISON, MVT::i64, Expand);
   }
 
-  setOperationAction(ISD::INTRINSIC_WO_CHAIN, MVT::Other, Custom);
+  setOperationAction(
+      {ISD::INTRINSIC_WO_CHAIN, ISD::INTRINSIC_W_CHAIN, ISD::INTRINSIC_VOID},
+      MVT::Other, Custom);
 
   // Some processors have no branch predictor and have pipelines longer than
   // what can be covered by the delay slot. This results in a stall, so mark
@@ -4007,6 +4009,63 @@ SDValue SparcTargetLowering::LowerINTRINSIC_WO_CHAIN(SDValue Op,
   }
 }
 
+/// Lowers llvm.fiber.switch and llvm.fiber.jump. The fiber that is resumed
+/// finds the address of its state in %o0 and the value in %o1, like the
+/// arguments of a function, so that a switch can also enter the first function
+/// of a fiber. The state of this fiber is in %o2.
+SDValue SparcTargetLowering::LowerFiberSwitch(SDValue Op,
+                                              SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  const bool IsJump = Op.getConstantOperandVal(1) == Intrinsic::fiber_jump;
+  SDValue Chain = Op.getOperand(0);
+
+  const char *Unsupported = nullptr;
+  if (!Subtarget->hasFiberSwitch())
+    Unsupported = "switch between fibers on this target";
+  else if (any_of(ArrayRef<MCPhysReg>({SP::G1, SP::O0, SP::O1, SP::O2}),
+                  [&](MCPhysReg Reg) {
+                    return Subtarget->isRegisterReserved(Reg);
+                  }))
+    Unsupported = "switch between fibers with a reserved register";
+  if (Unsupported) {
+    DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
+        DAG.getMachineFunction().getFunction(), Unsupported, DL.getDebugLoc()));
+    if (IsJump)
+      return Chain;
+    return DAG.getMergeValues({DAG.getUNDEF(Op.getValueType()), Chain}, DL);
+  }
+
+  const MVT PtrVT = getPointerTy(DAG.getDataLayout());
+  const unsigned FirstArg = IsJump ? 2 : 3;
+  SmallVector<std::pair<MCRegister, SDValue>, 3> Args = {
+      {SP::O0, Op.getOperand(FirstArg)}, {SP::O1, Op.getOperand(FirstArg + 1)}};
+  if (!IsJump)
+    Args.push_back({SP::O2, Op.getOperand(2)});
+
+  // Operand 0 must not be a register, or debug info takes it for the callee of
+  // a call.
+  SmallVector<SDValue, 8> Ops = {DAG.getTargetConstant(0, DL, MVT::i32)};
+  SDValue Glue;
+  for (const auto &[Reg, Arg] : Args) {
+    Chain = DAG.getCopyToReg(Chain, DL, Reg, Arg, Glue);
+    Glue = Chain.getValue(1);
+    Ops.push_back(DAG.getRegister(Reg, PtrVT));
+  }
+  // Nothing runs behind a jump, so that it does not matter which registers it
+  // preserves.
+  if (!IsJump)
+    Ops.push_back(DAG.getRegisterMask(
+        Subtarget->getRegisterInfo()->getFiberSwitchPreservedMask()));
+  Ops.append({Chain, Glue});
+  SDNode *Switch =
+      DAG.getMachineNode(IsJump ? SP::FIBER_JUMP : SP::FIBER_SWITCH, DL,
+                         DAG.getVTList(MVT::Other, MVT::Glue), Ops);
+  Chain = SDValue(Switch, 0);
+  if (IsJump)
+    return Chain;
+  return DAG.getCopyFromReg(Chain, DL, SP::O1, PtrVT, SDValue(Switch, 1));
+}
+
 // Without VIS3 the high half of a 64 x 64 multiply would come from a
 // __multi3 call. Compute it inline from 32-bit pieces instead, like GCC.
 static SDValue LowerMULO(SDValue Op, SelectionDAG &DAG,
@@ -4119,6 +4178,15 @@ LowerOperation(SDValue Op, SelectionDAG &DAG) const {
   case ISD::EXTRACT_VECTOR_ELT:
     return LowerEXTRACT_VECTOR_ELT(Op, DAG);
   case ISD::INTRINSIC_WO_CHAIN: return LowerINTRINSIC_WO_CHAIN(Op, DAG);
+  case ISD::INTRINSIC_W_CHAIN:
+  case ISD::INTRINSIC_VOID:
+    switch (Op.getConstantOperandVal(1)) {
+    default:
+      return SDValue(); // Don't custom lower most intrinsics.
+    case Intrinsic::fiber_switch:
+    case Intrinsic::fiber_jump:
+      return LowerFiberSwitch(Op, DAG);
+    }
   case ISD::UMULO:
   case ISD::SMULO:
     return LowerMULO(Op, DAG, *this);

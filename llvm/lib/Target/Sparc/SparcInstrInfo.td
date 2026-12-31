@@ -1894,6 +1894,26 @@ let isCodeGenOnly = 1, isReturn = 1, hasDelaySlot = 1, isTerminator = 1,
 }
 
 //===----------------------------------------------------------------------===//
+// Switching between fibers.
+//===----------------------------------------------------------------------===//
+
+// The state of the other fiber is in %o0, the value for it in %o1, and the state
+// of this fiber in %o2. When a fiber continues, only %sp, %fp and %i7 have the
+// values from before the switch.
+//
+// The instructions are written by the AsmPrinter, including the delay slot. They
+// have to be calls, so that the function has a register window of its own.
+// Operand 0 is not a register so that debug info does not take it for the callee
+// of a call.
+let isCall = 1, hasSideEffects = 1, mayLoad = 1, mayStore = 1,
+    hasNoSchedulingInfo = 1, Uses = [O6, I6, I7] in {
+  let Size = 52 in
+  def FIBER_SWITCH : Pseudo<(outs), (ins i32imm:$flags), "", []>;
+  let Size = 28 in
+  def FIBER_JUMP : Pseudo<(outs), (ins i32imm:$flags), "", []>;
+}
+
+//===----------------------------------------------------------------------===//
 // V9 Instructions
 //===----------------------------------------------------------------------===//
 

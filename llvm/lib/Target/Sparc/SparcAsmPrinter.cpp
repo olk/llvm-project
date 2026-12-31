@@ -31,6 +31,7 @@
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCInst.h"
+#include "llvm/MC/MCInstBuilder.h"
 #include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/MCSymbol.h"
 #include "llvm/MC/TargetRegistry.h"
@@ -77,6 +78,7 @@ public:
 
 private:
   void lowerToMCInst(const MachineInstr *MI, MCInst &OutMI);
+  void emitFiberSwitch(const MachineInstr &MI);
 
 public:
   static char ID;
@@ -331,6 +333,62 @@ void SparcAsmPrinter::lowerToMCInst(const MachineInstr *MI, MCInst &OutMI) {
   }
 }
 
+// Writes FIBER_SWITCH and FIBER_JUMP.
+void SparcAsmPrinter::emitFiberSwitch(const MachineInstr &MI) {
+  const bool IsJump = MI.getOpcode() == SP::FIBER_JUMP;
+
+  // The words of the state of a fiber that does not run. The layout and the
+  // registers in which the fiber finds the address of its state and the value
+  // for it are an ABI: a fiber can switch to code of another compiler. Clang
+  // stores the same words for __builtin_fiber_init.
+  enum : int {
+    StateSP = 0, // Stack pointer (%o6).
+    StateFP = 1, // Frame pointer (%i6).
+    StatePC = 2, // Address at which the fiber continues.
+    StateRA = 3, // Return address of the function (%i7).
+  };
+  auto Emit = [&](const MCInst &Inst) { EmitToStreamer(*OutStreamer, Inst); };
+  auto Store = [&](MCRegister Reg, int Word) {
+    Emit(MCInstBuilder(SP::STXri).addReg(SP::O2).addImm(8 * Word).addReg(Reg));
+  };
+  auto Load = [&](MCRegister Reg, int Word) {
+    Emit(MCInstBuilder(SP::LDXri).addReg(Reg).addReg(SP::O0).addImm(8 * Word));
+  };
+
+  MCSymbol *Resume = nullptr;
+  if (!IsJump) {
+    // The instruction can have been duplicated, so that the labels cannot
+    // belong to it.
+    MCSymbol *PC = OutContext.createTempSymbol("fiber_pc");
+    Resume = OutContext.createTempSymbol("fiber_resume");
+    const MCExpr *Offset = MCBinaryExpr::createSub(
+        MCSymbolRefExpr::create(Resume, OutContext),
+        MCSymbolRefExpr::create(PC, OutContext), OutContext);
+    OutStreamer->emitLabel(PC);
+    // %asr5 is the program counter.
+    Emit(MCInstBuilder(SP::RDASR).addReg(SP::G1).addReg(SP::ASR5));
+    Emit(
+        MCInstBuilder(SP::ADDri).addReg(SP::G1).addReg(SP::G1).addExpr(Offset));
+    Store(SP::O6, StateSP);
+    Store(SP::I6, StateFP);
+    Store(SP::G1, StatePC);
+    Store(SP::I7, StateRA);
+  }
+  // The register windows of the callers belong to the stack that is left. Write
+  // them there. The callers get them back when the functions return.
+  Emit(MCInstBuilder(SP::FLUSHW));
+  Load(SP::G1, StatePC);
+  Load(SP::I6, StateFP);
+  Load(SP::I7, StateRA);
+  Load(SP::O6, StateSP);
+  Emit(MCInstBuilder(SP::JMPLrr).addReg(SP::G0).addReg(SP::G1).addReg(SP::G0));
+  // A function returns to %o7 + 8. A fiber that starts has no caller, so that
+  // this is zero, which ends the unwinding. This is the delay slot.
+  Emit(MCInstBuilder(SP::ORri).addReg(SP::O7).addReg(SP::G0).addImm(-8));
+  if (!IsJump)
+    OutStreamer->emitLabel(Resume);
+}
+
 void SparcAsmPrinter::emitInstruction(const MachineInstr *MI) {
   Sparc_MC::verifyInstructionPredicates(MI->getOpcode(),
                                         getSubtargetInfo().getFeatureBits());
@@ -360,6 +418,10 @@ void SparcAsmPrinter::emitInstruction(const MachineInstr *MI) {
     break;
   case SP::GETPCX:
     LowerGETPCXAndEmitMCInsts(MI, getSubtargetInfo());
+    return;
+  case SP::FIBER_SWITCH:
+  case SP::FIBER_JUMP:
+    emitFiberSwitch(*MI);
     return;
   }
   MachineBasicBlock::const_instr_iterator I = MI->getIterator();

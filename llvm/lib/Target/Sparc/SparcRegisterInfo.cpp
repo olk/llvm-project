@@ -43,6 +43,10 @@ SparcRegisterInfo::getRTCallPreservedMask(CallingConv::ID CC) const {
   return RTCSR_RegMask;
 }
 
+const uint32_t *SparcRegisterInfo::getFiberSwitchPreservedMask() const {
+  return CSR_Sparc_FiberSwitch_RegMask;
+}
+
 BitVector SparcRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   BitVector Reserved(getNumRegs());
   const SparcSubtarget &Subtarget = MF.getSubtarget<SparcSubtarget>();

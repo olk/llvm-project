@@ -29,6 +29,8 @@ struct SparcRegisterInfo : public SparcGenRegisterInfo {
                                        CallingConv::ID CC) const override;
 
   const uint32_t* getRTCallPreservedMask(CallingConv::ID CC) const;
+  // The registers that a switch to another fiber preserves.
+  const uint32_t *getFiberSwitchPreservedMask() const;
 
   BitVector getReservedRegs(const MachineFunction &MF) const override;
   bool isReservedReg(const MachineFunction &MF, MCRegister Reg) const;

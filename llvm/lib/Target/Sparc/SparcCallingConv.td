@@ -148,3 +148,8 @@ def CSR : CalleeSavedRegs<(add)> {
 def RTCSR : CalleeSavedRegs<(add)> {
   let OtherPreserved = (add I6, I7);
 }
+
+// When a fiber is resumed, only the stack pointer, the frame pointer and the
+// return address of the function have the values from its own switch. The other
+// registers of the window, which a call preserves, belong to another fiber.
+def CSR_Sparc_FiberSwitch : CalleeSavedRegs<(add O6, I6, I7)>;
