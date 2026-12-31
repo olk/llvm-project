@@ -487,9 +487,10 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
   `__builtin_fiber_jump`, which run code on several stacks in one thread. They
   are available for x86-64 and i386 on systems that use ELF, for x86-64 and
   arm64 on macOS, for AArch64 GNU/Linux, for RISC-V 64-bit GNU/Linux, for
-  LoongArch 64-bit GNU/Linux, for s390x GNU/Linux, for 64-bit PowerPC GNU/Linux
-  and for MIPS GNU/Linux with the o32 and n64 ABI, and compatible with the
-  builtins of GCC. libc++ uses them for `std::experimental::fiber_context`.
+  LoongArch 64-bit GNU/Linux, for s390x GNU/Linux, for 64-bit PowerPC GNU/Linux,
+  for MIPS GNU/Linux with the o32 and n64 ABI and for 64-bit SPARC GNU/Linux, and
+  compatible with the builtins of GCC. libc++ uses them for
+  `std::experimental::fiber_context`.
 
 ### New Compiler Flags
 
@@ -1987,6 +1988,17 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
   frame pointer `$30` and global pointer `$28`, and store the base pointer `$23`
   in a word that GCC does not use. The n32 ABI, MIPS16 and microMIPS are
   rejected, and `-fsplit-stack` is not supported. The port was tested in QEMU.
+
+#### SPARC Support
+
+- Added support for the `__builtin_fiber_init`, `__builtin_fiber_switch` and
+  `__builtin_fiber_jump` builtins on 64-bit SPARC GNU/Linux. They use the same
+  state words as GCC's builtins, with the stack pointer `%sp`, frame pointer
+  `%fp` and return address `%i7`. 32-bit SPARC is rejected, and `-fsplit-stack`
+  is not supported. The port was tested in QEMU.
+
+- With `-frounding-math`, floating-point operations are no longer moved across
+  function calls that can change the rounding mode, such as `fesetround`.
 
 ### DWARF Support in Clang
 

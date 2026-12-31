@@ -38,7 +38,8 @@ int main() {
 The header needs C++20, `-fexperimental-library` and a compiler that provides `__builtin_fiber_switch`. Clang provides
 it for x86-64 and i386 on systems that use ELF, for x86-64 and arm64 on macOS (not tested on a Mac, see
 [below](#unwinder)), for AArch64 GNU/Linux, for RISC-V 64-bit GNU/Linux, for LoongArch 64-bit GNU/Linux, for s390x
-GNU/Linux, for 64-bit PowerPC GNU/Linux and for MIPS GNU/Linux with the o32 and n64 ABI (all tested in QEMU), see the
+GNU/Linux, for 64-bit PowerPC GNU/Linux, for MIPS GNU/Linux with the o32 and n64 ABI and for 64-bit SPARC GNU/Linux (all
+tested in QEMU), see the
 [Clang documentation](https://clang.llvm.org/docs/LanguageExtensions.html#fiber-builtins). In all other cases the header
 can be included, but does not declare anything. The macro `__cpp_lib_experimental_fiber_context` is defined if the
 header provides the class.
@@ -54,14 +55,15 @@ As for all experimental features, there is no guarantee that the API or the ABI 
   `-ffiber-stack-size=` changes it for the fibers that are created in a translation unit.
 - `fiber_context(F&& entry, span<byte> stack, D&& deleter)` accepts any alignment of `stack`. It throws
   `std::length_error` if there are less than 24 KiB on 64-bit PowerPC, 16 KiB on AArch64, RISC-V 64-bit, LoongArch
-  64-bit, s390x and MIPS n64, 12 KiB on MIPS o32 and other 64-bit targets or 8 KiB on other 32-bit targets, in addition
-  to the entry function object, the deleter and about 150 bytes for the state of the fiber. An exception needs up to 6
-  KiB (3 KiB on 32-bit targets, 8 KiB on x86-64 macOS) of this memory; on AArch64, unwinding a fiber takes up to 9.4 KiB
-  with LLVM's libunwind, on RISC-V 64-bit up to 10 KiB (8.5 KiB in Clang code, 9.8 KiB in GCC code), on LoongArch 64-bit
-  up to 8 KiB with LLVM's libunwind, on s390x up to 9 KiB with LLVM's libunwind, on 64-bit PowerPC up to 15.6 KiB with
-  LLVM's libunwind (13.6 KiB in Clang code) and up to 10 KiB with libgcc, on MIPS n64 up to 10.7 KiB with libgcc (10.1
-  KiB in Clang code) and up to 8.4 KiB with LLVM's libunwind, and on MIPS o32 up to 6.7 KiB. Nothing detects an overflow
-  of such a stack. OpenBSD only allows memory that has been mapped with `MAP_STACK`.
+  64-bit, s390x, MIPS n64 and 64-bit SPARC, 12 KiB on MIPS o32 and other 64-bit targets or 8 KiB on other 32-bit
+  targets, in addition to the entry function object, the deleter and about 150 bytes for the state of the fiber. An
+  exception needs up to 6 KiB (3 KiB on 32-bit targets, 8 KiB on x86-64 macOS) of this memory; on AArch64, unwinding a
+  fiber takes up to 9.4 KiB with LLVM's libunwind, on RISC-V 64-bit up to 10 KiB (8.5 KiB in Clang code, 9.8 KiB in GCC
+  code), on LoongArch 64-bit up to 8 KiB with LLVM's libunwind, on s390x up to 9 KiB with LLVM's libunwind, on 64-bit
+  PowerPC up to 15.6 KiB with LLVM's libunwind (13.6 KiB in Clang code) and up to 10 KiB with libgcc, on MIPS n64 up to
+  10.7 KiB with libgcc (10.1 KiB in Clang code) and up to 8.4 KiB with LLVM's libunwind, on MIPS o32 up to 6.7 KiB, and
+  on 64-bit SPARC up to 9.2 KiB with libgcc (8.9 KiB in Clang code) and up to 7.7 KiB with LLVM's libunwind. Nothing
+  detects an overflow of such a stack. OpenBSD only allows memory that has been mapped with `MAP_STACK`.
 - The deleter is called by the fiber that runs next, so that it can release the stack.
 - If a constructor throws an exception, the stack still belongs to the caller, and the deleter has neither been called
   nor moved from.
@@ -180,6 +182,15 @@ switch between fibers, and the header does not declare anything in a file that i
 `-mmicromips`. A function with the attribute `mips16` or `micromips` can call functions that switch, for example
 `resume`, because they are not inlined into it.
 
+On 64-bit SPARC, the code saves `%sp`, `%fp`, the continuation address and the return address `%i7` in `state[0]` to
+`state[3]`; `state[4]` and `state[5]` are unused. The switch preserves only these registers, so other registers, also
+the local and in registers of the register window, are saved on the stack of the fiber. Before the switch, `flushw`
+writes the register windows of the calling functions to the stack that is left. The processor reads them back when these
+functions return, which takes a trap for each of them. GCC stores the same words, so fibers created by Clang and GCC can
+resume each other in both directions. A new fiber starts with a frame of 176 bytes at the top of the stack, in which the
+processor saves a register window and the first function can store its arguments. The unwinder reports the address of
+this frame as the end of the stack, and `unwind` adds its size. 32-bit SPARC and `-fsplit-stack` are not supported.
+
 Each fiber has its own caught and uncaught exceptions, but the C++ ABI library only knows those of the running thread
 (`__cxa_eh_globals`). They are exchanged only if there are any when a fiber suspends itself. The address of this
 object also identifies the thread, and the header keeps it in a variable with thread storage duration.
@@ -194,7 +205,7 @@ when another stack is used. The header calls them if the translation unit is com
 state of a fiber then has more members, so that the class is in another inline namespace. A program that passes a
 `fiber_context` between functions with and without a sanitizer cannot be linked.
 
-On AArch64, RISC-V 64-bit, LoongArch 64-bit, s390x, 64-bit PowerPC and MIPS, the sanitizer tests and
+On AArch64, RISC-V 64-bit, LoongArch 64-bit, s390x, 64-bit PowerPC, MIPS and 64-bit SPARC, the sanitizer tests and
 `library_stack.pass.cpp` were not run on hardware or in a system emulator; QEMU user-mode does not support the stack
 limit check (it ignores `RLIMIT_AS`). They need hardware or a full-system emulator. The sanitizer tests were not run on
 macOS either.
@@ -227,7 +238,7 @@ first segment. libgcc stores the segments for each thread, so that a switch also
 This takes about 20 ns. The class is in another inline namespace, like for the sanitizers. If the program runs with a
 shadow stack, that of a fiber has at least 8 MiB, because it cannot grow. AddressSanitizer does not know the segments of
 a stack, so that it can report errors that do not exist after a fiber has ended. On AArch64, RISC-V, LoongArch, s390x,
-PowerPC and MIPS, `-fsplit-stack` is not supported yet, so fibers there always use fixed stacks.
+PowerPC, MIPS and SPARC, `-fsplit-stack` is not supported yet, so fibers there always use fixed stacks.
 
 ### Unwinder
 
@@ -268,3 +279,8 @@ and with `-fPIC`, `-fno-pic`, `-fno-omit-frame-pointer`, `-mfp32`, `-mfpxx`, `-m
 `-mindirect-jump=hazard`. Programs with soft float were not run. A function with a switch saves all call-saved
 registers. Released versions of LLVM's libunwind do not restore all floating-point registers on MIPS, and with the n64
 ABI, released versions of Clang write wrong unwind information for them, so use Clang and libunwind of the same release.
+
+The 64-bit SPARC port was tested in QEMU with both unwinders, at `-O0`, `-O3` and `-Os`; the cross-project tests were
+run at `-O0` and `-O2`, also with `-fPIC`, `-fno-omit-frame-pointer`, `-static`, `-mcmodel=medany`, `-mcpu=ultrasparc`,
+`-mcpu=ultrasparc3` and `-mcpu=niagara4`. The programs were linked with GNU ld. lld needs the option
+`--allow-shlib-undefined` for the C library of SPARC GNU/Linux, also without fibers.

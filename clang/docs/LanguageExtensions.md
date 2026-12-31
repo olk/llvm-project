@@ -4790,6 +4790,21 @@ compiled with `-mips16` or `-mmicromips`, the builtins are not available, not
 even in functions with the attribute `nomips16` or `nomicromips`, where GCC
 allows them.
 
+On 64-bit SPARC, `state[0]`, `state[1]`, `state[2]` and `state[3]` hold the stack
+pointer `%sp`, the frame pointer `%fp`, the address at which the fiber continues
+and the return address `%i7` of the function. `state[4]` and `state[5]` are
+unused. GCC stores the same words, so fibers created by Clang and GCC can resume
+each other. The fiber that is resumed finds the address of its state in `%o0` and
+the value in `%o1`; the state of the fiber that is suspended is passed in `%o2`.
+To resume a fiber, the code writes the register windows of the calling functions
+to the stack with `flushw`, loads the continuation address into `%g1`, sets `%o7`
+to -8, which stands for a return address of zero, and jumps. The frame of the
+function that would have called `entry` is at the top of a new stack. It has 176
+bytes, because the processor saves a register window there and `entry` can store
+its arguments in it. The ABI adds 2047 to the stack pointer to get the address of
+the frame, so that a new fiber has the stack pointer 2223 bytes below the stack
+top. 32-bit SPARC is rejected, also for V9 processors.
+
 The builtins are available for:
 
 - x86-64 and i386 on systems that use ELF, but not for x32,
@@ -4802,16 +4817,17 @@ The builtins are available for:
   `lp64d` ABI,
 - s390x on ELF systems,
 - PowerPC on ELF systems with 64-bit pointers and the ELFv1 or ELFv2 ABI,
-- MIPS on ELF systems with the o32 or n64 ABI.
+- MIPS on ELF systems with the o32 or n64 ABI,
+- SPARC on ELF systems with 64-bit pointers.
 
 On RISC-V, they cannot be used with `-fcf-protection=return`, and
-`-fsplit-stack` is not supported yet. On LoongArch, s390x, PowerPC and MIPS,
-`-fsplit-stack` is not supported yet. Use
+`-fsplit-stack` is not supported yet. On LoongArch, s390x, PowerPC, MIPS and
+SPARC, `-fsplit-stack` is not supported yet. Use
 `__has_builtin(__builtin_fiber_switch)` or the macro `__GCC_HAVE_FIBER_SWITCH`
 to test for them. They cannot be used with `-fsanitize=safe-stack` or
 `-fsanitize=shadow-call-stack`, or in functions with speculative load hardening.
-The AArch64, RISC-V, LoongArch, s390x, PowerPC and MIPS ports were tested in
-QEMU. The macOS ports were not tested on a Mac, but in
+The AArch64, RISC-V, LoongArch, s390x, PowerPC, MIPS and SPARC ports were tested
+in QEMU. The macOS ports were not tested on a Mac, but in
 [Darling](https://www.darlinghq.org) (x86-64) and with a loader for macOS
 programs in QEMU (arm64).
 

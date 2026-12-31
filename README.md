@@ -19,12 +19,13 @@ clang++ -std=c++20 -stdlib=libc++ -fexperimental-library prog.cpp
 It is available for x86-64 and i386 on systems that use ELF, such as Linux,
 Android, FreeBSD, OpenBSD and NetBSD, for x86-64 and arm64 on macOS, for AArch64
 GNU/Linux, for RISC-V 64-bit GNU/Linux, for LoongArch 64-bit GNU/Linux, for
-s390x GNU/Linux, for 64-bit PowerPC GNU/Linux (little and big endian), and for
-MIPS GNU/Linux with the o32 and n64 ABI (little and big endian). The AArch64,
-RISC-V, LoongArch, s390x, PowerPC and MIPS ports were tested in QEMU only. The
-macOS ports were not tested on a Mac, but on Linux: the one for x86-64 in
-[Darling](https://www.darlinghq.org) and the one for arm64 in QEMU. The
-[fork of GCC](https://github.com/olk/gcc) supports more processors.
+s390x GNU/Linux, for 64-bit PowerPC GNU/Linux (little and big endian), for MIPS
+GNU/Linux with the o32 and n64 ABI (little and big endian), and for 64-bit SPARC
+GNU/Linux. The AArch64, RISC-V, LoongArch, s390x, PowerPC, MIPS and SPARC ports
+were tested in QEMU only. The macOS ports were not tested on a Mac, but on
+Linux: the one for x86-64 in [Darling](https://www.darlinghq.org) and the one for
+arm64 in QEMU. The [fork of GCC](https://github.com/olk/gcc) supports more
+processors.
 
 ## Stacks of fibers
 
@@ -37,7 +38,8 @@ macOS ports were not tested on a Mac, but on Linux: the one for x86-64 in
 - The program can provide the stack as a `std::span<std::byte>`, with a function
   that releases it after the fiber has ended. The smallest accepted stack is
   8 KiB on i386, 12 KiB on x86-64 and MIPS o32, 24 KiB on 64-bit PowerPC, and
-  16 KiB on AArch64, RISC-V 64-bit, LoongArch 64-bit, s390x and MIPS n64.
+  16 KiB on AArch64, RISC-V 64-bit, LoongArch 64-bit, s390x, MIPS n64 and 64-bit
+  SPARC.
 
 - With `-fsplit-stack`, the stacks grow when they are too small, also those from
   the program. This is available on GNU/Linux for x86-64 and i386.
@@ -85,8 +87,8 @@ The program ran on one core of an Intel Xeon E5-2620 v4 (x86-64, up to 3.0 GHz)
 under Linux 7.3.9, compiled with `-O2` by the `clang++` from this repository
 (Clang 24.0.0) with libc++. Each time is the shortest of 40 runs with about 4
 million values each. The program prints all n from 2 to 30. The AArch64, RISC-V,
-LoongArch, s390x, PowerPC and MIPS ports were tested in QEMU; no benchmark
-figures from emulation are given.
+LoongArch, s390x, PowerPC, MIPS and SPARC ports were tested in QEMU; no
+benchmark figures from emulation are given.
 
 ## Bugs of LLVM that this fork fixes
 

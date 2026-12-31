@@ -15791,9 +15791,10 @@ x86-64 and arm64 (but not arm64e) on macOS, for RISC-V targets that use ELF with
 64-bit pointers and the `lp64`, `lp64f` or `lp64d` ABI, for LoongArch targets
 that use ELF with 64-bit pointers and the `lp64s`, `lp64f` or `lp64d` ABI, for
 s390x targets that use ELF, for PowerPC targets that use ELF with 64-bit
-pointers, and for MIPS targets that use ELF and the O32 or N64 ABI, except in
-MIPS16 and microMIPS functions. The state consists of the following pointers;
-elements that a target does not use are free for it.
+pointers, for MIPS targets that use ELF and the O32 or N64 ABI, except in MIPS16
+and microMIPS functions, and for SPARC targets that use ELF with 64-bit pointers.
+The state consists of the following pointers; elements that a target does not use
+are free for it.
 
 On x86:
 
@@ -15937,6 +15938,30 @@ arguments in the frame of its caller. Element 1 is zero, and element 3 is the
 value of `$28` that the function expects if it is compiled without abicalls. A
 return address of zero ends the unwinding of the stack. The registers that the
 switch does not store in the state are saved on the stack of the fiber.
+
+On SPARC:
+
+| Element | Content |
+| --- | --- |
+| 0 | The stack pointer (`%sp`). It is 2047 less than the address of the frame. |
+| 1 | The frame pointer (`%fp`). |
+| 2 | The address at which the fiber continues. |
+| 3 | The return address of the function (`%i7`). |
+| 4, 5 | Unused. |
+
+The fiber that is resumed finds the address of its state in `%o0` and the value
+in `%o1`. These are the registers for the first two arguments of a function. The
+state of the fiber that is suspended is passed in `%o2`. The code writes the
+register windows of the calling functions to the stack that they belong to, loads
+the continuation address into `%g1`, sets `%o7` to -8 and jumps. A function that
+does not return can therefore start a new fiber. The stack pointer of this fiber
+has to be 2223 bytes below the stack top: in addition to the bias of 2047 bytes,
+the frame of the calling function needs 176 bytes, in which the processor saves a
+register window and the function can store its arguments. Elements 1 and 3 are
+zero. A function returns to the address 8 bytes behind the one in `%o7`, so that
+-8 stands for a return address of zero, which ends the unwinding of the stack.
+The registers that the switch does not store in the state, such as the local
+registers of the window, are saved on the stack of the fiber.
 
 (int_fiber_jump)=
 

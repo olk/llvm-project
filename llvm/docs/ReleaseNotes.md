@@ -189,8 +189,8 @@ Makes programs 10x faster by doing Special New Thing.
   RISC-V targets that use ELF with 64-bit pointers and the lp64, lp64f and lp64d
   ABIs, for LoongArch targets that use ELF with 64-bit pointers and the lp64s,
   lp64f and lp64d ABIs, for s390x targets that use ELF, for PowerPC targets that
-  use ELF with 64-bit pointers, and for MIPS targets that use ELF and the O32 or
-  N64 ABI.
+  use ELF with 64-bit pointers, for MIPS targets that use ELF and the O32 or N64
+  ABI, and for SPARC targets that use ELF with 64-bit pointers.
 
 ### Changes to LLVM infrastructure
 
@@ -534,6 +534,17 @@ Makes programs 10x faster by doing Special New Thing.
 * Added `-mcpu=chipsalliance-veer-eh1` for the CHIPS Alliance VeeR EH1
   processor, with a scheduling model.
 * The behavior of i128 arguments with the LP64E ABI now matches gcc.
+
+### Changes to the SPARC Backend
+
+* Added support for the `llvm.fiber.switch` and `llvm.fiber.jump` intrinsics for
+  64-bit SPARC. The switch saves and restores `%sp`, `%fp` and `%i7`, writes the
+  register windows of the calling functions to the stack, preserves no other
+  registers, and sets `%o7` to the value for a return address of zero.
+
+* Function calls in functions with the `strictfp` attribute can now change the
+  rounding mode in `%fsr`. Before, constrained floating-point operations could be
+  moved across a call of a function such as `fesetround`.
 
 ### Changes to the SystemZ Backend
 
