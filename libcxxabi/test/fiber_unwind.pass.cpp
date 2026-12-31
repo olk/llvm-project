@@ -11,7 +11,7 @@
 
 // UNSUPPORTED: no-exceptions, c++03, c++11, c++14
 // Only these targets have fibers.
-// REQUIRES: target={{(i.86|x86_64|aarch64|riscv64|loongarch64|s390x|powerpc64|powerpc64le|mips.*)-(.+-)?(linux-(gnu|musl)(abi64)?|linux-android.*|freebsd.*|openbsd.*)}} || target={{(x86_64|arm64)-apple-macosx.*}}
+// REQUIRES: target={{(i.86|x86_64|aarch64|riscv64|loongarch64|s390x|powerpc64|powerpc64le|mips.*|sparc64|sparcv9)-(.+-)?(linux-(gnu|musl)(abi64)?|linux-android.*|freebsd.*|openbsd.*)}} || target={{(x86_64|arm64)-apple-macosx.*}}
 // The released libraries do not know the exception.
 // XFAIL: using-built-library-before-llvm-24
 

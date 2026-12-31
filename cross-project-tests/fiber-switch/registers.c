@@ -72,6 +72,11 @@
 // RUN: %if fiber-switch-mips64be %{ %clang_mips64be -O2 %s -o %t && %t %}
 // RUN: %if fiber-switch-mips64be %{ %clang_mips64be -O2 -fPIC %s -o %t && %t %}
 // RUN: %if fiber-switch-mips64be %{ %clang_mips64be -O2 -fno-omit-frame-pointer %s -o %t && %t %}
+// RUN: %if fiber-switch-sparc64 %{ %clang_sparc64 -O0 %s -o %t && %t %}
+// RUN: %if fiber-switch-sparc64 %{ %clang_sparc64 -O2 %s -o %t && %t %}
+// RUN: %if fiber-switch-sparc64 %{ %clang_sparc64 -O2 -fPIC %s -o %t && %t %}
+// RUN: %if fiber-switch-sparc64 %{ %clang_sparc64 -O2 -fno-omit-frame-pointer %s -o %t && %t %}
+// RUN: %if fiber-switch-sparc64 %{ %clang_sparc64 -O2 -mcpu=ultrasparc %s -o %t && %t %}
 
 #include "Inputs/fiber-switch.h"
 
@@ -244,6 +249,26 @@ STACK(Stack);
   "$1", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$9", "$10", "$11", "$12",   \
       "$13", "$14", "$15", "$16", "$17", "$18", "$19", "$20", "$21", "$22",    \
       "$24", "$25", "$31" HILO
+#elif defined(__sparc__) && defined(__arch64__)
+// A double needs an even register.
+#define VECTORS(X)                                                             \
+  X(0) X(2) X(4) X(6) X(8) X(10) X(12) X(14)                                   \
+  X(16) X(18) X(20) X(22) X(24) X(26) X(28) X(30)                              \
+  X(32) X(34) X(36) X(38) X(40) X(42) X(44) X(46)                              \
+  X(48) X(50) X(52) X(54) X(56) X(58) X(60) X(62)
+// %sp, %fp and %i7 are preserved by a switch. %g6 and %g7 belong to the system.
+#define SET_INTEGERS                                                           \
+  "mov -1, %%g1; mov -1, %%g2; mov -1, %%g3; mov -1, %%g4;"                    \
+  "mov -1, %%g5; mov -1, %%o0; mov -1, %%o1; mov -1, %%o2;"                    \
+  "mov -1, %%o3; mov -1, %%o4; mov -1, %%o5; mov -1, %%o7;"                    \
+  "mov -1, %%l0; mov -1, %%l1; mov -1, %%l2; mov -1, %%l3;"                    \
+  "mov -1, %%l4; mov -1, %%l5; mov -1, %%l6; mov -1, %%l7;"                    \
+  "mov -1, %%i0; mov -1, %%i1; mov -1, %%i2; mov -1, %%i3;"                    \
+  "mov -1, %%i4; mov -1, %%i5;"
+#define INTEGERS                                                               \
+  "g1", "g2", "g3", "g4", "g5", "o0", "o1", "o2", "o3", "o4", "o5",            \
+      "o7", "l0", "l1", "l2", "l3", "l4", "l5", "l6", "l7", "i0", "i1",        \
+      "i2", "i3", "i4", "i5"
 #else
 #define VECTORS(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7)
 #define SET_INTEGERS                                                           \
@@ -291,6 +316,9 @@ STACK(Stack);
 #define SET_XMM(N) "mtc1 $0, $f" #N "; cvt.d.w $f" #N ", $f" #N ";"
 #define XMM(N) , "$f" #N
 #endif
+#elif defined(__sparc__) && defined(__arch64__)
+#define SET_XMM(N) "fsubd %%f" #N ", %%f" #N ", %%f" #N ";"
+#define XMM(N) , "f" #N
 #else
 #define SET_XMM(N) "pcmpeqd %%xmm" #N ", %%xmm" #N ";"
 #define SET_YMM(N) "vpcmpeqd %%ymm" #N ", %%ymm" #N ", %%ymm" #N ";"
@@ -320,7 +348,7 @@ typedef double Vector __attribute__((vector_size(32)));
 typedef int Vector __attribute__((vector_size(16)));
 #endif
 #elif defined(__aarch64__) || defined(__riscv) || defined(__s390x__) ||         \
-    defined(__powerpc64__) || defined(__mips__)
+    defined(__powerpc64__) || defined(__mips__) || defined(__sparc__)
 typedef int Vector __attribute__((vector_size(16)));
 #else
 typedef double Vector __attribute__((vector_size(32)));
