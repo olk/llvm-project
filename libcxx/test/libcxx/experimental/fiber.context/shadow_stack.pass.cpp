@@ -39,6 +39,12 @@ using std::experimental::fiber_context;
 [[gnu::noinline, gnu::target("shstk")]] unsigned long long shadow_stack_pointer() { return __builtin_ia32_rdsspq(0); }
 #else
 [[gnu::noinline]] unsigned long long shadow_stack_pointer() {
+  // CHKFEAT clears the bit of a feature that is enabled. A processor without guarded control stacks keeps the bit set,
+  // and reading the register there is an illegal instruction.
+  register unsigned long features asm("x16") = 1;
+  asm volatile("hint #40" : "+r"(features));
+  if (features != 0)
+    return 0;
   unsigned long long result;
   asm volatile("mrs %0, s3_3_c2_c5_1" : "=r"(result)); // GCSPR_EL0
   return result;
