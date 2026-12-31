@@ -282,5 +282,5 @@ ABI, released versions of Clang write wrong unwind information for them, so use 
 
 The 64-bit SPARC port was tested in QEMU with both unwinders, at `-O0`, `-O3` and `-Os`; the cross-project tests were
 run at `-O0` and `-O2`, also with `-fPIC`, `-fno-omit-frame-pointer`, `-static`, `-mcmodel=medany`, `-mcpu=ultrasparc`,
-`-mcpu=ultrasparc3` and `-mcpu=niagara4`. The programs were linked with GNU ld. lld needs the option
-`--allow-shlib-undefined` for the C library of SPARC GNU/Linux, also without fibers.
+`-mcpu=ultrasparc3` and `-mcpu=niagara4`. The programs were linked with GNU ld. On SPARC GNU/Linux, lld needs the option
+`--allow-shlib-undefined` and cannot link static programs, also without fibers.
