@@ -76,10 +76,12 @@
   } while (0)
 #elif defined(_LIBUNWIND_TARGET_AARCH64)
 #define __shstk_step_size (8)
+// This skips Registers_arm64::jumpto(), which disables ZA. Do it here, too.
 #define __unw_phase2_resume(cursor, payload)                                   \
   do {                                                                         \
     _LIBUNWIND_POP_SHSTK_SSP((payload));                                       \
     void *shstkRegContext = __libunwind_shstk_get_registers((cursor));         \
+    __libunwind_shstk_za_disable(shstkRegContext);                             \
     void *shstkJumpAddress = __libunwind_shstk_get_jump_target();              \
     __asm__ volatile("mov x0, %0\n\t"                                          \
                      "mov x1, #0\n\t"                                         \

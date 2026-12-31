@@ -59,5 +59,8 @@
 
 extern void *__libunwind_shstk_get_registers(unw_cursor_t *);
 extern void *__libunwind_shstk_get_jump_target(void);
+#if defined(_LIBUNWIND_USE_GCS)
+extern void __libunwind_shstk_za_disable(const void *);
+#endif
 
 #endif

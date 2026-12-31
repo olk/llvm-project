@@ -1933,6 +1933,8 @@ extern "C" void __libunwind_Registers_arm64_jumpto(Registers_arm64 *,
 extern "C" void *__libunwind_shstk_get_jump_target() {
   return reinterpret_cast<void *>(&__libunwind_Registers_arm64_jumpto);
 }
+extern "C" _LIBUNWIND_HIDDEN void
+__libunwind_shstk_za_disable(const void *registers);
 #endif
 
 class _LIBUNWIND_HIDDEN Registers_arm64 {
@@ -1963,6 +1965,14 @@ public:
   v128        getVectorRegister(int num) const;
   void        setVectorRegister(int num, v128 value);
   static const char *getRegisterName(int num);
+
+  void zaDisable() const {
+    if (!_misc_registers.__has_sme)
+      return;
+    if (__libunwind_Registers_arm64_za_disable() != 0)
+      _LIBUNWIND_ABORT("SME ZA disable failed");
+  }
+
   void        jumpto(unsigned walkedFrames = 0) {
     zaDisable();
     __libunwind_Registers_arm64_jumpto(this, walkedFrames);
@@ -2044,13 +2054,6 @@ public:
 private:
   uint64_t lazyGetVG() const;
 
-  void zaDisable() const {
-    if (!_misc_registers.__has_sme)
-      return;
-    if (__libunwind_Registers_arm64_za_disable() != 0)
-      _LIBUNWIND_ABORT("SME ZA disable failed");
-  }
-
 #if defined(__APPLE__)
   static bool checkHasSME() {
     int has_sme = 0;
@@ -2107,6 +2110,12 @@ private:
   // we don't want to modify the existing offsets for GPRs and FPRs.
   Misc _misc_registers;
 };
+
+#if defined(_LIBUNWIND_USE_GCS)
+extern "C" void __libunwind_shstk_za_disable(const void *registers) {
+  static_cast<const Registers_arm64 *>(registers)->zaDisable();
+}
+#endif
 
 inline Registers_arm64::Registers_arm64(const void *registers) {
   static_assert((check_fit<Registers_arm64, unw_context_t>::does_fit),
