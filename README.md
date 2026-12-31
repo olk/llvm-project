@@ -16,16 +16,8 @@ The class is `std::experimental::fiber_context` in the header
 clang++ -std=c++20 -stdlib=libc++ -fexperimental-library prog.cpp
 ```
 
-It is available for x86-64 and i386 on systems that use ELF, such as Linux,
-Android, FreeBSD, OpenBSD and NetBSD, for x86-64 and arm64 on macOS, for AArch64
-GNU/Linux, for RISC-V 64-bit GNU/Linux, for LoongArch 64-bit GNU/Linux, for
-s390x GNU/Linux, for 64-bit PowerPC GNU/Linux (little and big endian), for MIPS
-GNU/Linux with the o32 and n64 ABI (little and big endian), and for 64-bit SPARC
-GNU/Linux. The AArch64, RISC-V, LoongArch, s390x, PowerPC, MIPS and SPARC ports
-were tested in QEMU only. The macOS ports were not tested on a Mac, but on
-Linux: the one for x86-64 in [Darling](https://www.darlinghq.org) and the one for
-arm64 in QEMU. The [fork of GCC](https://github.com/olk/gcc) supports more
-processors.
+The table in [Supported platforms](#supported-platforms) shows where it is
+available.
 
 ## Stacks of fibers
 
@@ -42,7 +34,8 @@ processors.
   SPARC.
 
 - With `-fsplit-stack`, the stacks grow when they are too small, also those from
-  the program. This is available on GNU/Linux for x86-64 and i386.
+  the program. The table [below](#supported-platforms) shows the platforms that
+  support this.
 
 - If a program runs with a hardware shadow stack, each fiber has one of its own.
   This is available on GNU/Linux for x86-64 (`-fcf-protection=return`) and
@@ -57,6 +50,67 @@ For details, see the
 [design document of libc++](libcxx/docs/DesignDocs/FiberContext.md) and
 "Segmented Stacks" in the
 [Clang User's Manual](clang/docs/UsersManual.md#segmented-stacks).
+
+## Supported platforms
+
+The table shows which platforms support fibers, and where their stacks can grow
+with `-fsplit-stack`:
+
+| System          | Processor                     | Target                  | `fiber_context` | `-fsplit-stack` | Tested         |
+|:----------------|:------------------------------|:------------------------|:---------------:|:---------------:|:---------------|
+| GNU/Linux       | x86-64                        | x86_64-linux-gnu        |       yes       |       yes       | yes            |
+| GNU/Linux       | x86-64, x32 ABI               | x86_64-linux-gnux32     |       no        |       no        |                |
+| GNU/Linux       | i386                          | i686-linux-gnu          |       yes       |       yes       | yes            |
+| GNU/Linux       | AArch64                       | aarch64-linux-gnu       |       yes       |       no        | in QEMU        |
+| GNU/Linux       | 32-bit Arm                    | arm-linux-gnueabihf     |       no        |       no        |                |
+| GNU/Linux       | 64-bit LoongArch              | loongarch64-linux-gnu   |       yes       |       no        | in QEMU        |
+| GNU/Linux       | MIPS, o32 ABI                 | mipsel-linux-gnu        |       yes       |       no        | in QEMU        |
+| GNU/Linux       | MIPS, n64 ABI                 | mips64el-linux-gnuabi64 |       yes       |       no        | in QEMU        |
+| GNU/Linux       | 32-bit PowerPC                | powerpc-linux-gnu       |       no        |       no        |                |
+| GNU/Linux       | 64-bit PowerPC, big endian    | powerpc64-linux-gnu     |       yes       |       no        | in QEMU        |
+| GNU/Linux       | 64-bit PowerPC, little endian | powerpc64le-linux-gnu   |       yes       |       no        | in QEMU        |
+| GNU/Linux       | 32-bit RISC-V                 | riscv32-linux-gnu       |       no        |       no        |                |
+| GNU/Linux       | 64-bit RISC-V                 | riscv64-linux-gnu       |       yes       |       no        | in QEMU        |
+| GNU/Linux       | s390x                         | s390x-linux-gnu         |       yes       |       no        | in QEMU        |
+| GNU/Linux       | 64-bit SPARC                  | sparc64-linux-gnu       |       yes       |       no        | in QEMU        |
+| Linux with musl | x86-64                        | x86_64-linux-musl       |       yes       |       no        | yes            |
+| Linux with musl | i386                          | i686-linux-musl         |       yes       |       no        | yes            |
+| Android         | x86-64                        | x86_64-linux-android    |       yes       |       no        | in a container |
+| Android         | i386                          | i686-linux-android      |       yes       |       no        | in a container |
+| FreeBSD         | x86-64                        | x86_64-unknown-freebsd  |       yes       |       no        | yes            |
+| FreeBSD         | i386                          | i386-unknown-freebsd    |       yes       |       no        | yes            |
+| OpenBSD         | x86-64                        | x86_64-unknown-openbsd  |       yes       |       no        | yes            |
+| OpenBSD         | i386                          | i386-unknown-openbsd    |       yes       |       no        | yes            |
+| NetBSD          | x86-64                        | x86_64-unknown-netbsd   |       yes       |       no        | yes            |
+| NetBSD          | i386                          | i386-unknown-netbsd     |       yes       |       no        | yes            |
+| macOS           | x86-64                        | x86_64-apple-macosx     |       yes       |       no        | in Darling     |
+| macOS           | arm64                         | arm64-apple-macosx      |       yes       |       no        | in QEMU        |
+| AIX             | PowerPC                       | powerpc-ibm-aix7.2      |       no        |       no        |                |
+| Windows         | all                           | x86_64-w64-mingw32      |       no        |       no        |                |
+
+GNU/Linux means Linux with glibc. Tested means that the tests of libc++ and
+libc++abi for fibers pass. For other processors than x86, they ran in the
+emulator QEMU. One of them, `library_stack.pass.cpp`, fails there, because QEMU
+ignores the memory limit that it sets. MIPS was tested with little and big
+endian. FreeBSD 14.5, OpenBSD 8.0 and NetBSD 11.1 ran in virtual machines. The
+tests for Android ran in a container with its C library, not on a device. Those
+for macOS did not run on a Mac, but on Linux: for x86-64 in
+[Darling](https://www.darlinghq.org), for arm64 in QEMU.
+
+`-fsplit-stack` needs glibc, because the limit of the stack is in a field of
+glibc's data for each thread. Clang only supports the option for x86-64 and
+i386, and reports an error for all other targets.
+
+Clang also accepts fibers for most other combinations of a processor with "yes"
+and a system with ELF files, such as AArch64 with musl or FreeBSD, and x86-64
+with illumos, but this is not tested. Fibers are not available in MIPS16 and
+microMIPS code, with the ABI n32 on MIPS, on 32-bit LoongArch and 32-bit SPARC,
+and in arm64e programs for macOS. A program can check the macro
+`__cpp_lib_experimental_fiber_context`, which the header only defines if the
+target supports fibers.
+
+The [fork of GCC](https://github.com/olk/gcc) supports more processors, also
+with `-fsplit-stack`.
 
 ## Performance
 
