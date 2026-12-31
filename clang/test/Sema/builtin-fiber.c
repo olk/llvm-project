@@ -32,6 +32,8 @@
 // RUN: %clang_cc1 -triple mipsel-linux-gnu -target-feature +mips16 -fsyntax-only -DNO_FIBERS -verify=target %s
 // RUN: %clang_cc1 -triple mipsel-linux-gnu -target-feature +micromips -fsyntax-only -DNO_FIBERS -verify=target %s
 // RUN: %clang_cc1 -triple mipsel-windows-gnu -fsyntax-only -DNO_FIBERS -verify=target %s
+// RUN: %clang_cc1 -triple sparc64-linux-gnu -fsyntax-only -verify %s
+// RUN: %clang_cc1 -triple sparc-linux-gnu -fsyntax-only -DNO_FIBERS -verify=target %s
 // RUN: %clang_cc1 -triple aarch64-linux-gnu -fsyntax-only -verify %s
 
 void entry(void *, void *);

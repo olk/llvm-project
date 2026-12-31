@@ -605,6 +605,28 @@ public:
     return CGF.Builder.CreateGEP(CGF.Int8Ty, Address,
                                  llvm::ConstantInt::get(CGF.Int32Ty, -8));
   }
+
+  void emitFiberInit(CodeGen::CodeGenFunction &CGF, llvm::Value *State,
+                     llvm::Value *StackTop, llvm::Value *Entry) const override {
+    // The stack pointer is 2047 less than the address of a frame. The frame of
+    // the caller has 128 bytes for its register window and 48 bytes in which a
+    // function can store its arguments. The biased address can be outside the
+    // stack, so that this is not an inbounds GEP.
+    llvm::Value *StackPtr = CGF.Builder.CreateGEP(
+        CGF.Int8Ty, StackTop,
+        llvm::ConstantInt::getSigned(CGF.Int64Ty, -(2047 + 128 + 48)));
+
+    // The frame pointer and the return address of the caller are zero.
+    llvm::Value *Null = llvm::ConstantPointerNull::get(CGF.VoidPtrTy);
+    Address StateAddr(State, CGF.VoidPtrTy, CGF.getPointerAlign());
+    CGF.Builder.CreateStore(StackPtr, StateAddr);
+    CGF.Builder.CreateStore(Null,
+                            CGF.Builder.CreateConstInBoundsGEP(StateAddr, 1));
+    CGF.Builder.CreateStore(Entry,
+                            CGF.Builder.CreateConstInBoundsGEP(StateAddr, 2));
+    CGF.Builder.CreateStore(Null,
+                            CGF.Builder.CreateConstInBoundsGEP(StateAddr, 3));
+  }
 };
 } // end anonymous namespace
 

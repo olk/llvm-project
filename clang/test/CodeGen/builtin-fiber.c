@@ -13,6 +13,7 @@
 // RUN: %clang_cc1 -triple mipsel-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,MIPS,O32 -DALIGN=4 '-D#W=4'
 // RUN: %clang_cc1 -triple mips64-linux-gnu -target-abi o32 -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,MIPS,O32 -DALIGN=4 '-D#W=4'
 // RUN: %clang_cc1 -triple mips64el-linux-gnuabi64 -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,MIPS,N64 -DALIGN=8 '-D#W=8'
+// RUN: %clang_cc1 -triple sparc64-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,SPARC64
 
 // The state of a new fiber: the stack pointer behind a return address of zero,
 // a frame pointer of zero, and the address of the function that is called.
@@ -92,6 +93,14 @@
 // MIPS-NEXT:     store ptr [[ENTRY]], ptr [[PC]], align [[ALIGN]]
 // MIPS-NEXT:     [[GP:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i{{32|64}} [[#mul(W,3)]]
 // MIPS-NEXT:     store ptr [[GPVALUE]], ptr [[GP]], align [[ALIGN]]
+// SPARC64-NEXT:  [[SP:%.*]] = getelementptr i8, ptr [[TOP]], i64 -2223
+// SPARC64-NEXT:  store ptr [[SP]], ptr [[STATE]], align 8
+// SPARC64-NEXT:  [[FP:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i64 8
+// SPARC64-NEXT:  store ptr null, ptr [[FP]], align 8
+// SPARC64-NEXT:  [[PC:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i64 16
+// SPARC64-NEXT:  store ptr [[ENTRY]], ptr [[PC]], align 8
+// SPARC64-NEXT:  [[RA:%.*]] = getelementptr inbounds{{.*}} i8, ptr [[STATE]], i64 24
+// SPARC64-NEXT:  store ptr null, ptr [[RA]], align 8
 // CHECK-NEXT:    ret void
 void init(void *state, void *top, void (*entry)(void *, void *)) {
   __builtin_fiber_init(state, top, entry);

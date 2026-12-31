@@ -216,6 +216,10 @@ public:
   void fillValidCPUList(SmallVectorImpl<StringRef> &Values) const override;
 
   bool hasBitIntType() const override { return true; }
+
+  bool hasFiberSwitch() const override {
+    return getTriple().isOSBinFormatELF();
+  }
 };
 } // namespace targets
 } // namespace clang
