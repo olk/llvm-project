@@ -184,13 +184,13 @@ Makes programs 10x faster by doing Special New Thing.
 
 * Added the `llvm.fiber.switch` and `llvm.fiber.jump` intrinsics, which suspend
   the running function and continue another one on a different stack. They are
-  implemented for x86 targets that use ELF, for x86-64 on macOS, for AArch64
-  targets that use ELF with 64-bit pointers and the AAPCS64 ABI, for RISC-V
-  targets that use ELF with 64-bit pointers and the lp64, lp64f and lp64d ABIs,
-  for LoongArch targets that use ELF with 64-bit pointers and the lp64s, lp64f
-  and lp64d ABIs, for s390x targets that use ELF, for PowerPC targets that use
-  ELF with 64-bit pointers, and for MIPS targets that use ELF and the O32 or N64
-  ABI.
+  implemented for x86 targets that use ELF, for AArch64 targets that use ELF
+  with 64-bit pointers and the AAPCS64 ABI, for x86-64 and arm64 on macOS, for
+  RISC-V targets that use ELF with 64-bit pointers and the lp64, lp64f and lp64d
+  ABIs, for LoongArch targets that use ELF with 64-bit pointers and the lp64s,
+  lp64f and lp64d ABIs, for s390x targets that use ELF, for PowerPC targets that
+  use ELF with 64-bit pointers, and for MIPS targets that use ELF and the O32 or
+  N64 ABI.
 
 ### Changes to LLVM infrastructure
 
@@ -349,7 +349,8 @@ Makes programs 10x faster by doing Special New Thing.
   for switching between fibers. The switch preserves `x29` and `x19` and handles
   guarded control stacks, branch target identification and straight-line
   speculation hardening; functions with streaming interface or body or with ZA
-  state are rejected.
+  state are rejected. They are available for ELF and for arm64 on macOS, but not
+  for arm64e.
 
 * Added support for C2-Pro, C2-Ultra and Neoverse N4 CPUs.
 

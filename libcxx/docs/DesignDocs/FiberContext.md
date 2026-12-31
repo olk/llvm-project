@@ -36,12 +36,12 @@ int main() {
 ## Availability
 
 The header needs C++20, `-fexperimental-library` and a compiler that provides `__builtin_fiber_switch`. Clang provides
-it for x86-64 and i386 on systems that use ELF, for x86-64 on macOS (tested in [Darling](https://www.darlinghq.org)), for
-AArch64 GNU/Linux, for RISC-V 64-bit GNU/Linux, for LoongArch 64-bit GNU/Linux, for s390x GNU/Linux, for 64-bit PowerPC
-GNU/Linux and for MIPS GNU/Linux with the o32 and n64 ABI (all tested in QEMU), see the [Clang
-documentation](https://clang.llvm.org/docs/LanguageExtensions.html#fiber-builtins). In all other cases the header can be
-included, but does not declare anything. The macro `__cpp_lib_experimental_fiber_context` is defined if the header
-provides the class.
+it for x86-64 and i386 on systems that use ELF, for x86-64 and arm64 on macOS (not tested on a Mac, see
+[below](#unwinder)), for AArch64 GNU/Linux, for RISC-V 64-bit GNU/Linux, for LoongArch 64-bit GNU/Linux, for s390x
+GNU/Linux, for 64-bit PowerPC GNU/Linux and for MIPS GNU/Linux with the o32 and n64 ABI (all tested in QEMU), see the
+[Clang documentation](https://clang.llvm.org/docs/LanguageExtensions.html#fiber-builtins). In all other cases the header
+can be included, but does not declare anything. The macro `__cpp_lib_experimental_fiber_context` is defined if the
+header provides the class.
 
 As for all experimental features, there is no guarantee that the API or the ABI stays the same.
 
@@ -56,9 +56,9 @@ As for all experimental features, there is no guarantee that the API or the ABI 
   `std::length_error` if there are less than 24 KiB on 64-bit PowerPC, 16 KiB on AArch64, RISC-V 64-bit, LoongArch
   64-bit, s390x and MIPS n64, 12 KiB on MIPS o32 and other 64-bit targets or 8 KiB on other 32-bit targets, in addition
   to the entry function object, the deleter and about 150 bytes for the state of the fiber. An exception needs up to 6
-  KiB (3 KiB on 32-bit targets, 8 KiB on macOS) of this memory; on AArch64, unwinding a fiber takes up to 9.3 KiB with
-  LLVM's libunwind, on RISC-V 64-bit up to 10 KiB (8.5 KiB in Clang code, 9.8 KiB in GCC code), on LoongArch 64-bit up
-  to 8 KiB with LLVM's libunwind, on s390x up to 9 KiB with LLVM's libunwind, on 64-bit PowerPC up to 15.6 KiB with
+  KiB (3 KiB on 32-bit targets, 8 KiB on x86-64 macOS) of this memory; on AArch64, unwinding a fiber takes up to 9.4 KiB
+  with LLVM's libunwind, on RISC-V 64-bit up to 10 KiB (8.5 KiB in Clang code, 9.8 KiB in GCC code), on LoongArch 64-bit
+  up to 8 KiB with LLVM's libunwind, on s390x up to 9 KiB with LLVM's libunwind, on 64-bit PowerPC up to 15.6 KiB with
   LLVM's libunwind (13.6 KiB in Clang code) and up to 10 KiB with libgcc, on MIPS n64 up to 10.7 KiB with libgcc (10.1
   KiB in Clang code) and up to 8.4 KiB with LLVM's libunwind, and on MIPS o32 up to 6.7 KiB. Nothing detects an overflow
   of such a stack. OpenBSD only allows memory that has been mapped with `MAP_STACK`.
@@ -138,9 +138,11 @@ The compiler inlines all of this. It saves only the registers whose values are n
 On AArch64, the code saves `sp`, `x29`, the continuation address and `x19` in `state[0]`, `state[1]`, `state[2]` and
 `state[3]`, and the guarded-control-stack token in `state[5]`. `state[4]` is unused. Before a switch or jump it calls
 `__arm_za_disable` through a weak, null-checked reference, so that a thread with dormant SME ZA state does not carry it
-into the other fiber; GCC 14's libgcc and compiler-rt builtins with SME support provide the function. The back end
-rejects a switch in a function with streaming interface or body or with ZA state, whereas GCC allows it in functions
-with ZA state. Functions with the streaming-compatible interface are allowed.
+into the other fiber; GCC 14's libgcc and compiler-rt builtins with SME support provide the function. On macOS, only
+code that is compiled for SME calls the function. The header contains the code that switches, so that a program for
+macOS which uses ZA has to compile everything that includes the header for SME. The back end rejects a switch in a
+function with streaming interface or body or with ZA state, whereas GCC allows it in functions with ZA state. Functions
+with the streaming-compatible interface are allowed.
 
 On RISC-V 64-bit, the code saves `sp`, `s0`, the continuation address and `s1` in `state[0]`, `state[1]`, `state[2]`
 and `state[3]`; `state[4]` and `state[5]` are unused. GCC ignores `state[3]`, so fibers created by Clang and GCC can
@@ -232,8 +234,10 @@ linked with `-static-libgcc` and a shared libc++abi can contain two unwinders, a
 programs use the unwinder of the system, so build libc++abi with `LIBCXXABI_USE_LLVM_UNWINDER=OFF`, as
 `libcxx/cmake/caches/Apple.cmake` does.
 
-The macOS port for x86-64 was tested in Darling, which runs programs for macOS on Linux, at `-O0` and `-O2`; the
-cross-project tests were also run with `-fomit-frame-pointer` and `-fcf-protection=full`. It was not run on a Mac.
+The macOS ports were not tested on a Mac. The one for x86-64 was tested in [Darling](https://www.darlinghq.org), which
+runs programs for macOS on Linux, and the one for arm64 in QEMU with a loader that runs programs for macOS with the C
+library of Linux and with LLVM's libunwind. Both were tested at `-O0` and `-O2`; the cross-project tests were also run
+with `-fomit-frame-pointer` and with `-fcf-protection=full` on x86-64 or `-mbranch-protection=standard` on arm64.
 
 The AArch64 port was tested in QEMU with both unwinders, at `-O0` and `-O2`, and with and without
 `-mbranch-protection=standard`.

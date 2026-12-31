@@ -15786,14 +15786,14 @@ The {ref}`floating-point environment <floatenv>` and the signal mask belong to
 the thread. The intrinsic neither saves nor changes them.
 
 This intrinsic is implemented for x86 targets that use ELF, except for x32, for
-x86-64 on macOS, for AArch64 targets that use ELF with 64-bit pointers and the
-AAPCS64 ABI, for RISC-V targets that use ELF with 64-bit pointers and the
-`lp64`, `lp64f` or `lp64d` ABI, for LoongArch targets that use ELF with 64-bit
-pointers and the `lp64s`, `lp64f` or `lp64d` ABI, for s390x targets that use
-ELF, for PowerPC targets that use ELF with 64-bit pointers, and for MIPS targets
-that use ELF and the O32 or N64 ABI, except in MIPS16 and microMIPS functions.
-The state consists of the following pointers; elements that a target does not
-use are free for it.
+AArch64 targets that use ELF with 64-bit pointers and the AAPCS64 ABI, for
+x86-64 and arm64 (but not arm64e) on macOS, for RISC-V targets that use ELF with
+64-bit pointers and the `lp64`, `lp64f` or `lp64d` ABI, for LoongArch targets
+that use ELF with 64-bit pointers and the `lp64s`, `lp64f` or `lp64d` ABI, for
+s390x targets that use ELF, for PowerPC targets that use ELF with 64-bit
+pointers, and for MIPS targets that use ELF and the O32 or N64 ABI, except in
+MIPS16 and microMIPS functions. The state consists of the following pointers;
+elements that a target does not use are free for it.
 
 On x86:
 

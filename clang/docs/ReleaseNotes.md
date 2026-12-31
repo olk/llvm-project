@@ -485,11 +485,11 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
 
 - Added `__builtin_fiber_init`, `__builtin_fiber_switch` and
   `__builtin_fiber_jump`, which run code on several stacks in one thread. They
-  are available for x86-64 and i386 on systems that use ELF, for x86-64 on
-  macOS, for AArch64 GNU/Linux, for RISC-V 64-bit GNU/Linux, for LoongArch
-  64-bit GNU/Linux, for s390x GNU/Linux, for 64-bit PowerPC GNU/Linux and for
-  MIPS GNU/Linux with the o32 and n64 ABI, and compatible with the builtins of
-  GCC. libc++ uses them for `std::experimental::fiber_context`.
+  are available for x86-64 and i386 on systems that use ELF, for x86-64 and
+  arm64 on macOS, for AArch64 GNU/Linux, for RISC-V 64-bit GNU/Linux, for
+  LoongArch 64-bit GNU/Linux, for s390x GNU/Linux, for 64-bit PowerPC GNU/Linux
+  and for MIPS GNU/Linux with the o32 and n64 ABI, and compatible with the
+  builtins of GCC. libc++ uses them for `std::experimental::fiber_context`.
 
 ### New Compiler Flags
 
@@ -1783,6 +1783,12 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
   `__builtin_fiber_jump` builtins on AArch64 GNU/Linux. They use the same state
   layout as GCC's builtins and call `__arm_za_disable` before a switch. The port
   was tested in QEMU.
+
+- The `__builtin_fiber_init`, `__builtin_fiber_switch` and
+  `__builtin_fiber_jump` builtins are also available for arm64 on macOS, but not
+  for arm64e, simulators and Mac Catalyst. They call `__arm_za_disable` there
+  only in code that is compiled for SME. The port was tested with a loader for
+  macOS programs in QEMU, not on a Mac.
 
 - Added support for the following Arm processors (command-line identifiers in
   parentheses):

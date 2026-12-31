@@ -4701,15 +4701,19 @@ and ThreadSanitizer have functions that have to be called for each switch.
 On AArch64, `state[0]`, `state[1]`, `state[2]` and `state[5]` hold the stack
 pointer, the frame pointer `x29`, the address at which the fiber continues and
 the guarded-control-stack token. `state[3]` holds `x19`, which LLVM can use as a
-base pointer, and `state[4]` is unused. GCC ignores `state[3]`, so fibers created
-by Clang and GCC can resume each other. Before a switch or jump, the code calls
-`__arm_za_disable` through a weak, null-checked reference if the runtime provides
-it (GCC 14's libgcc and compiler-rt builtins with SME support do), so that a
-thread's dormant SME ZA state does not leak from one fiber to another. The AArch64
-back end rejects a switch in a function with streaming interface or body, in a
-function with ZA state, with speculative load hardening, or with shadow call
-stack; functions with the streaming-compatible interface are allowed. GCC allows
-a switch in functions with ZA state, so code must put the switch in a function
+base pointer, and `state[4]` is unused. GCC ignores `state[3]`, so fibers
+created by Clang and GCC can resume each other. Before a switch or jump, the
+code calls `__arm_za_disable` through a weak, null-checked reference if the
+runtime provides it (GCC 14's libgcc and compiler-rt builtins with SME support
+do), so that a thread's dormant SME ZA state does not leak from one fiber to
+another. On macOS, only compiler-rt provides the function, and it needs a
+processor with SME. Therefore, only code that is compiled for SME calls it
+there, for example with `-mcpu=apple-m4`. If a program for macOS uses ZA,
+compile all code that switches between fibers for SME. The AArch64 back end
+rejects a switch in a function with streaming interface or body, in a function
+with ZA state, with speculative load hardening, or with shadow call stack;
+functions with the streaming-compatible interface are allowed. GCC allows a
+switch in functions with ZA state, so code must put the switch in a function
 without ZA state to be portable between the two compilers.
 
 On RISC-V 64-bit, `state[0]`, `state[1]`, `state[2]` and `state[3]` hold the
@@ -4784,7 +4788,7 @@ allows them.
 The builtins are available for:
 
 - x86-64 and i386 on systems that use ELF, but not for x32,
-- x86-64 on macOS, but not for simulators and Mac Catalyst,
+- x86-64 and arm64 on macOS, but not for arm64e, simulators and Mac Catalyst,
 - AArch64 on ELF systems with 64-bit pointers and FP registers, except the
   `pauthtest` ABI and LFI,
 - RISC-V on ELF systems with 64-bit pointers and the `lp64`, `lp64f` or `lp64d`
@@ -4802,7 +4806,9 @@ On RISC-V, they cannot be used with `-fcf-protection=return`, and
 to test for them. They cannot be used with `-fsanitize=safe-stack` or
 `-fsanitize=shadow-call-stack`, or in functions with speculative load hardening.
 The AArch64, RISC-V, LoongArch, s390x, PowerPC and MIPS ports were tested in
-QEMU, and the macOS port in [Darling](https://www.darlinghq.org).
+QEMU. The macOS ports were not tested on a Mac, but in
+[Darling](https://www.darlinghq.org) (x86-64) and with a loader for macOS
+programs in QEMU (arm64).
 
 ### C++ standard library support
 
