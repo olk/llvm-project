@@ -1,4 +1,9 @@
-; RUN: not llc < %s -mtriple=aarch64-apple-darwin -o /dev/null 2>&1 | FileCheck %s
+; RUN: not llc < %s -mtriple=arm64e-apple-macosx -o /dev/null 2>&1 | FileCheck %s
+; RUN: not llc < %s -mtriple=arm64-apple-ios -o /dev/null 2>&1 | FileCheck %s
+; RUN: not llc < %s -mtriple=arm64-apple-ios-simulator -o /dev/null 2>&1 | FileCheck %s
+; RUN: not llc < %s -mtriple=arm64-apple-ios-macabi -o /dev/null 2>&1 | FileCheck %s
+; RUN: not llc < %s -mtriple=arm64_32-apple-watchos -o /dev/null 2>&1 | FileCheck %s
+; RUN: not llc < %s -mtriple=arm64-apple-macosx -mattr=-fp-armv8 -o /dev/null 2>&1 | FileCheck %s
 ; RUN: not llc < %s -mtriple=aarch64-pc-windows-msvc -o /dev/null 2>&1 | FileCheck %s
 ; RUN: not llc < %s -mtriple=aarch64-linux-gnu_ilp32 -o /dev/null 2>&1 | FileCheck %s
 ; RUN: not llc < %s -mtriple=aarch64_lfi-linux-gnu -o /dev/null 2>&1 | FileCheck %s

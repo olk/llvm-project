@@ -371,11 +371,17 @@ public:
   bool isTargetMachO() const { return TargetTriple.isOSBinFormatMachO(); }
 
   /// Returns true if llvm.fiber.switch and llvm.fiber.jump can be lowered.
-  /// Other object formats keep the bounds of the stack of a thread, and
-  /// other ABIs do not preserve the registers that the switch would have
-  /// to restore.
+  /// Windows keeps the bounds of the stack of a thread, which a switch would
+  /// have to change. macOS keeps them, too, but does not rely on them if a
+  /// thread runs on another stack. The arm64e and pauthtest ABIs sign the
+  /// addresses to which the switch would jump.
   bool hasFiberSwitch() const {
-    return isTargetELF() && !isTargetILP32() && !isLFI() && hasFPARMv8() &&
+    if (isTargetILP32() || !hasFPARMv8())
+      return false;
+    if (isTargetMachO())
+      return TargetTriple.isMacOSX() && !TargetTriple.isArm64e() &&
+             !TargetTriple.isArm64e_x1();
+    return isTargetELF() && !isLFI() &&
            TargetTriple.getEnvironment() != Triple::PAuthTest;
   }
 

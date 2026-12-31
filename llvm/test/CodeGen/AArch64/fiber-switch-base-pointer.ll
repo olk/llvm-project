@@ -1,4 +1,5 @@
 ; RUN: llc < %s -mtriple=aarch64-linux-gnu -O2 -verify-machineinstrs | FileCheck %s
+; RUN: llc < %s -mtriple=arm64-apple-macosx11.0.0 -O2 -verify-machineinstrs | FileCheck %s
 
 ; A function with a dynamic alloca addresses its local variables with x19.
 ; The switch saves x19 in word 3 of the state and the code at which the fiber
@@ -13,7 +14,7 @@ define void @base_pointer(i32 %n, ptr %to) nounwind {
 ; CHECK:       stp x17, x29, [x2]
 ; CHECK-NEXT:  stp x16, x19, [x2, #16]
 ; CHECK:       br x16
-; CHECK-NEXT:  .Lfiber_resume0:
+; CHECK-NEXT:  {{.?}}Lfiber_resume0:
 ; CHECK-NEXT:  ldr x19, [x0, #24]
 ; CHECK-NEXT:  ldr x1, [x19, #8]
 ; CHECK:       ret
