@@ -91,6 +91,8 @@ namespace llvm {
     /// Override to support customized stack guard loading.
     bool useLoadStackGuardNode(const Module &M) const override;
 
+    ArrayRef<MCPhysReg> getRoundingControlRegisters() const override;
+
     /// getSetCCResultType - Return the ISD::SETCC ValueType
     EVT getSetCCResultType(const DataLayout &DL, LLVMContext &Context,
                            EVT VT) const override;

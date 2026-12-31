@@ -4870,6 +4870,11 @@ bool SparcTargetLowering::useLoadStackGuardNode(const Module &M) const {
   return true;
 }
 
+ArrayRef<MCPhysReg> SparcTargetLowering::getRoundingControlRegisters() const {
+  static const MCPhysReg RCRegs[] = {SP::FSR};
+  return RCRegs;
+}
+
 bool SparcTargetLowering::isFNegFree(EVT VT) const {
   if (Subtarget->isVIS3())
     return VT == MVT::f32 || VT == MVT::f64;
