@@ -139,10 +139,11 @@ On AArch64, the code saves `sp`, `x29`, the continuation address and `x19` in `s
 `state[3]`, and the guarded-control-stack token in `state[5]`. `state[4]` is unused. Before a switch or jump it calls
 `__arm_za_disable` through a weak, null-checked reference, so that a thread with dormant SME ZA state does not carry it
 into the other fiber; GCC 14's libgcc and compiler-rt builtins with SME support provide the function. On macOS, only
-code that is compiled for SME calls the function. The header contains the code that switches, so that a program for
-macOS which uses ZA has to compile everything that includes the header for SME. The back end rejects a switch in a
-function with streaming interface or body or with ZA state, whereas GCC allows it in functions with ZA state. Functions
-with the streaming-compatible interface are allowed.
+compiler-rt has it, and it needs a processor with SME, so that the compiler only calls it in code that is compiled for
+SME. There, the library itself saves ZA before a switch if the processor has SME, which it checks at run time. A program
+does not have to be compiled for SME to use ZA in several fibers. The back end rejects a switch in a function with
+streaming interface or body or with ZA state, whereas GCC allows it in functions with ZA state. Functions with the
+streaming-compatible interface are allowed.
 
 On RISC-V 64-bit, the code saves `sp`, `s0`, the continuation address and `s1` in `state[0]`, `state[1]`, `state[2]`
 and `state[3]`; `state[4]` and `state[5]` are unused. GCC ignores `state[3]`, so fibers created by Clang and GCC can
@@ -237,7 +238,10 @@ programs use the unwinder of the system, so build libc++abi with `LIBCXXABI_USE_
 The macOS ports were not tested on a Mac. The one for x86-64 was tested in [Darling](https://www.darlinghq.org), which
 runs programs for macOS on Linux, and the one for arm64 in QEMU with a loader that runs programs for macOS with the C
 library of Linux and with LLVM's libunwind. Both were tested at `-O0` and `-O2`; the cross-project tests were also run
-with `-fomit-frame-pointer` and with `-fcf-protection=full` on x86-64 or `-mbranch-protection=standard` on arm64.
+with `-fomit-frame-pointer` and with `-fcf-protection=full` on x86-64 or `-mbranch-protection=standard` on arm64. The
+test with exceptions was only run with `-mbranch-protection=bti`: the unwind information for macOS does not say that a
+return address is signed. A Mac does not sign addresses in arm64 programs, but QEMU does, so that exceptions fail there
+with `standard`, also without fibers.
 
 The AArch64 port was tested in QEMU with both unwinders, at `-O0` and `-O2`, and with and without
 `-mbranch-protection=standard`.

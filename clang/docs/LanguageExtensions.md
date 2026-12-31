@@ -4706,15 +4706,20 @@ created by Clang and GCC can resume each other. Before a switch or jump, the
 code calls `__arm_za_disable` through a weak, null-checked reference if the
 runtime provides it (GCC 14's libgcc and compiler-rt builtins with SME support
 do), so that a thread's dormant SME ZA state does not leak from one fiber to
-another. On macOS, only compiler-rt provides the function, and it needs a
-processor with SME. Therefore, only code that is compiled for SME calls it
-there, for example with `-mcpu=apple-m4`. If a program for macOS uses ZA,
-compile all code that switches between fibers for SME. The AArch64 back end
-rejects a switch in a function with streaming interface or body, in a function
-with ZA state, with speculative load hardening, or with shadow call stack;
-functions with the streaming-compatible interface are allowed. GCC allows a
-switch in functions with ZA state, so code must put the switch in a function
-without ZA state to be portable between the two compilers.
+another. The AArch64 back end rejects a switch in a function with streaming
+interface or body, in a function with ZA state, with speculative load hardening,
+or with shadow call stack; functions with the streaming-compatible interface are
+allowed. GCC allows a switch in functions with ZA state, so code must put the
+switch in a function without ZA state to be portable between the two compilers.
+
+On macOS, only compiler-rt has `__arm_za_disable`, and it needs a processor with
+SME. The builtins therefore call it there only in code that is compiled for SME,
+for example with `-mcpu=apple-m4`. Such code cannot switch on a processor
+without SME. Other code does not save ZA, and its contents are lost if another
+fiber uses ZA, too. A program that is not compiled for SME, but uses ZA after it
+has found SME at run time, has to call `__arm_za_disable` itself before each
+switch if the processor has SME. `std::experimental::fiber_context` of libc++
+saves ZA in this way and does not need compiler-rt for it.
 
 On RISC-V 64-bit, `state[0]`, `state[1]`, `state[2]` and `state[3]` hold the
 stack pointer, the frame pointer `s0`, the address at which the fiber continues
