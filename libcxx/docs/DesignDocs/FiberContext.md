@@ -211,8 +211,9 @@ On AArch64 GNU/Linux, guarded control stacks (GCS) are handled in the same way. 
 (`hint #40`) whether GCS is enabled; if it is, the constructor allocates a shadow stack with `map_shadow_stack` and
 `SHADOW_STACK_SET_TOKEN`, and stores its restore token in `state[5]`. The switch saves and restores the token with
 `GCSSS1` and `GCSSS2`. The `__shadow_stack_` member is always present on AArch64 Linux, so the layout does not depend
-on compile options. QEMU user-mode emulates the instructions but does not write-protect shadow stacks; the test with an
-enabled GCS and a negative control without the token were run in QEMU.
+on compile options. LLVM's libunwind has to be built with `LIBUNWIND_ENABLE_GCS=ON`. QEMU user-mode emulates the
+instructions but does not write-protect shadow stacks; the test with an enabled GCS and a negative control without the
+token were run in QEMU.
 
 On RISC-V, hardware shadow stacks (Zicfiss) are not supported: Clang does not provide the builtins with
 `-fcf-protection=return`, and the back end rejects a switch in a function with the hardware or software shadow stack.
