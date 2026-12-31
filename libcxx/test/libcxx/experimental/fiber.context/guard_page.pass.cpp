@@ -37,11 +37,13 @@ char* volatile lowest;
 alignas(16) char signal_stack[64 * 1024];
 
 void handle(int, siginfo_t* info, void*) {
-  // The fault is right below the last buffer, and the fiber has not used much more than its stack.
-  char* const address = static_cast<char*>(info->si_addr);
+  // The fault is in the page below the last buffer. s390x does not report the exact address. The stack takes one page more
+  // than its size, because it also contains the state of the fiber.
   const long page     = sysconf(_SC_PAGESIZE);
+  char* const address = static_cast<char*>(info->si_addr);
+  char* const fault   = address - reinterpret_cast<std::uintptr_t>(address) % page;
   const bool ok =
-      address < lowest && lowest - address <= 2 * page && highest - address <= __GCC_FIBER_STACK_SIZE + 3 * page;
+      address < lowest && lowest - fault <= 2 * page && highest - fault <= __GCC_FIBER_STACK_SIZE + 2 * page;
   _exit(ok ? 0 : 1);
 }
 
