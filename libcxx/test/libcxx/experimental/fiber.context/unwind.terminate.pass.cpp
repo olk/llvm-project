@@ -133,7 +133,8 @@ int main(int, char**) {
 #endif
 
   // The stack of the first fiber can end where the memory ends. Some systems create threads with such a stack.
-#if !defined(__SPLIT_STACK__) && !(defined(__CET__) && (__CET__ & 2)) // These need more than __builtin_fiber_switch.
+  // Split stacks and shadow stacks need more than __builtin_fiber_switch.
+#if !defined(__SPLIT_STACK__) && !(defined(__CET__) && (__CET__ & 2)) && !defined(__ARM_FEATURE_GCS_DEFAULT)
   EXPECT_STD_TERMINATE([] {
     const std::size_t page_size = getpagesize();
     std::byte* const stack_end  = support::allocate_fiber_stack(64 * page_size).last(page_size).data();
