@@ -85,14 +85,16 @@ static end_function* exception_object(_Unwind_Exception* exception) {
 }
 
 // At the end of the stack, the unwinder reports the stack pointer with which the first function has been called. The
-// 64-bit PowerPC ABIs and the O32 ABI of MIPS reserve memory above it, in which that function saves registers and
-// arguments. __builtin_fiber_init() leaves this space at the end of the stack.
+// 64-bit PowerPC ABIs, the O32 ABI of MIPS and the 64-bit SPARC ABI reserve memory above it for registers and for the
+// arguments of that function. __builtin_fiber_init() leaves this space at the end of the stack.
 #    if defined(__powerpc64__) && _CALL_ELF == 2
 constexpr uintptr_t caller_save_area = 32;
 #    elif defined(__powerpc64__)
 constexpr uintptr_t caller_save_area = 112;
 #    elif defined(__mips__) && defined(_ABIO32) && _MIPS_SIM == _ABIO32
 constexpr uintptr_t caller_save_area = 16;
+#    elif defined(__sparc__) && defined(__arch64__)
+constexpr uintptr_t caller_save_area = 176;
 #    else
 constexpr uintptr_t caller_save_area = 0;
 #    endif

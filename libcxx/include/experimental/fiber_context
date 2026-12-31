@@ -381,13 +381,14 @@ inline constexpr size_t __fiber_stack_gap = 16;
 
 // The stack that a fiber needs in addition to its __fiber_record. The unwinder uses up to 6 KiB on x86-64, 8 KiB on
 // x86-64 macOS and 3 KiB on i386 for an exception. If the CPU has AVX-512, the dynamic linker can add 2 KiB on x86-64.
-// Unwinding takes up to 9 KiB on AArch64, RISC-V 64-bit, LoongArch 64-bit and s390x with LLVM's libunwind, 11 KiB on
-// MIPS with 64-bit and 7 KiB with 32-bit pointers, and 16 KiB on 64-bit PowerPC, where a frame of the unwinder has room
-// for all vector registers.
+// Unwinding takes up to 9 KiB on AArch64, RISC-V 64-bit, LoongArch 64-bit and s390x with LLVM's libunwind, 9 KiB on
+// 64-bit SPARC with libgcc's unwinder, 11 KiB on MIPS with 64-bit and 7 KiB with 32-bit pointers, and 16 KiB on 64-bit
+// PowerPC, where a frame of the unwinder has room for all vector registers.
 #    if defined(__powerpc64__)
 inline constexpr size_t __min_fiber_stack_size = 24 * 1024;
-#    elif defined(__aarch64__) || defined(__s390x__) || (defined(__riscv) && __riscv_xlen == 64) ||  \
-        (defined(__loongarch__) && __loongarch_grlen == 64) || (defined(__mips__) && defined(__LP64__))
+#    elif defined(__aarch64__) || defined(__s390x__) || (defined(__riscv) && __riscv_xlen == 64) ||                    \
+        (defined(__loongarch__) && __loongarch_grlen == 64) || (defined(__mips__) && defined(__LP64__)) ||             \
+        (defined(__sparc__) && defined(__arch64__))
 inline constexpr size_t __min_fiber_stack_size = 16 * 1024;
 #    elif defined(__mips__)
 inline constexpr size_t __min_fiber_stack_size = 12 * 1024;
