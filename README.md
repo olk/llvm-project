@@ -92,7 +92,8 @@ benchmark figures from emulation are given.
 
 ## Bugs of LLVM that this fork fixes
 
-These bugs are in released versions of LLVM and in its main branch.
+Unless an entry says something else, these bugs are in released versions of LLVM
+and in its main branch.
 
 ### Split stacks
 
@@ -1141,6 +1142,62 @@ libunwind, Clang 23.1.7 compiled the programs and all versions of the library.
 
   </details>
 
+### Floating-point arithmetic
+
+The tests used Clang 13 to 23 and trunk (commit [3a4efaefc258]) from
+apt.llvm.org. The commands are those for a computer with the processor of the
+entry, but the program ran in QEMU, with GCC 14.2 and glibc 2.41.
+
+- Wrong rounding on SPARC, fixed by commit [fd9b2125bf02]
+
+  On 32-bit and 64-bit SPARC, a program that is compiled with `-frounding-math`
+  can use wrongly rounded results after it has changed the rounding mode.
+
+  A function can change the rounding mode, as `fesetround` does. The same
+  computation can then have another result after the call. The part of the
+  compiler for SPARC did not say so (`SparcTargetLowering` in
+  `llvm/lib/Target/Sparc/SparcISelLowering.cpp`), so that the compiler used the
+  first result again or moved the computation out of a loop. This does not
+  happen with the pragma `STDC FENV_ACCESS ON` or the option
+  `-ffp-model=strict`, because the compiler then also preserves floating-point
+  exceptions.
+
+  Only trunk has the bug, because Clang does not support the option on SPARC
+  before commit [0deceaf48266] ([issue 225927]). Clang 13 to 23 print a warning
+  and ignore the option, so that the test program prints 0 with them, too.
+
+  <details>
+  <summary>Test program</summary>
+
+  ```c
+  /* round.c */
+  #include <fenv.h>
+  #include <stdio.h>
+
+  /* Compute a lower and an upper bound of a / b, and compare them. */
+  __attribute__((noinline)) int differ(double a, double b) {
+    fesetround(FE_DOWNWARD);
+    double low = a / b;
+    fesetround(FE_UPWARD);
+    double high = a / b;
+    return low < high;
+  }
+
+  int main() {
+    printf("%d\n", differ(1, 3));
+  }
+  ```
+
+  ```
+  $ clang -O2 -frounding-math round.c -lm
+  $ ./a.out
+  0
+  ```
+
+  The program should print 1.
+
+  </details>
+
 [fibonacci.cc]: https://github.com/olk/gcc/blob/master/libstdc++-v3/testsuite/performance/experimental/fiber_context/fibonacci.cc
 [3370c2f55f03]: https://github.com/llvm/llvm-project/commit/3370c2f55f037281e82052bcab74d13fb99fb368
 [3992a2d62422]: https://github.com/olk/llvm-project/commit/3992a2d624228a91d6cd934a6f41109db95d60c0
@@ -1177,11 +1234,14 @@ libunwind, Clang 23.1.7 compiled the programs and all versions of the library.
 [f97bc86012aa]: https://github.com/olk/llvm-project/commit/f97bc86012aa4848aced4b84d8ffd330cd037d38
 [ce3f4a828ceb]: https://github.com/olk/llvm-project/commit/ce3f4a828cebe038f18bc55bf8946bf4d35617ec
 [d2c7a0be854e]: https://github.com/olk/llvm-project/commit/d2c7a0be854e19bc142f85d110a73c049dccc25e
+[fd9b2125bf02]: https://github.com/olk/llvm-project/commit/fd9b2125bf0228eaec3eeddde48ca14836d2a44a
+[0deceaf48266]: https://github.com/llvm/llvm-project/commit/0deceaf482660723ad6dc2789b3f17eefab19ff4
 [issue 19571]: https://github.com/llvm/llvm-project/issues/19571
 [pull request 232532]: https://github.com/llvm/llvm-project/pull/232532
 [pull request 238317]: https://github.com/llvm/llvm-project/pull/238317
 [issue 243318]: https://github.com/llvm/llvm-project/issues/243318
 [issue 85616]: https://github.com/llvm/llvm-project/issues/85616
+[issue 225927]: https://github.com/llvm/llvm-project/issues/225927
 
 ---
 
