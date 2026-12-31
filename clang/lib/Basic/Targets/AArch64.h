@@ -213,8 +213,11 @@ public:
 
   bool hasFiberSwitch() const override {
     const llvm::Triple &T = getTriple();
-    return T.isOSBinFormatELF() && getPointerWidth(LangAS::Default) == 64 &&
-           !HasNoFP && !T.isLFI() && getABI() != "pauthtest";
+    if (getPointerWidth(LangAS::Default) != 64 || HasNoFP)
+      return false;
+    if (T.isOSBinFormatMachO())
+      return T.isMacOSX() && !T.isArm64e() && !T.isArm64e_x1();
+    return T.isOSBinFormatELF() && !T.isLFI() && getABI() != "pauthtest";
   }
 
   bool hasBFloat16Type() const override;

@@ -8,7 +8,9 @@
 // RUN: %clang_cc1 -triple i386-apple-macosx -fsyntax-only -DNO_FIBERS -verify=target %s
 // RUN: %clang_cc1 -triple x86_64-apple-ios14.0-simulator -fsyntax-only -DNO_FIBERS -verify=target %s
 // RUN: %clang_cc1 -triple x86_64-apple-ios14.0-macabi -fsyntax-only -DNO_FIBERS -verify=target %s
-// RUN: %clang_cc1 -triple arm64-apple-macosx11.0.0 -fsyntax-only -DNO_FIBERS -verify=target %s
+// RUN: %clang_cc1 -triple arm64-apple-macosx11.0.0 -fsyntax-only -verify %s
+// RUN: %clang_cc1 -triple arm64e-apple-macosx11.0.0 -fsyntax-only -DNO_FIBERS -verify=target %s
+// RUN: %clang_cc1 -triple arm64-apple-ios14.0 -fsyntax-only -DNO_FIBERS -verify=target %s
 // RUN: %clang_cc1 -triple riscv64-linux-gnu -fsyntax-only -verify %s
 // RUN: %clang_cc1 -triple riscv32-linux-gnu -fsyntax-only -DNO_FIBERS -verify=target %s
 // RUN: %clang_cc1 -triple riscv64-linux-gnu -target-abi lp64e -fsyntax-only -DNO_FIBERS -verify=target %s

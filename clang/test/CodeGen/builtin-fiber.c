@@ -1,7 +1,8 @@
 // RUN: %clang_cc1 -triple x86_64-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,X64
 // RUN: %clang_cc1 -triple x86_64-apple-macosx11.0.0 -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,X64
 // RUN: %clang_cc1 -triple i386-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,X86
-// RUN: %clang_cc1 -triple aarch64-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,A64
+// RUN: %clang_cc1 -triple aarch64-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,A64,ZA
+// RUN: %clang_cc1 -triple arm64-apple-macosx11.0.0 -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,A64 --implicit-check-not=__arm_za_disable
 // RUN: %clang_cc1 -triple riscv64-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,RV
 // RUN: %clang_cc1 -triple loongarch64-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,LA
 // RUN: %clang_cc1 -triple s390x-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,S390
@@ -100,15 +101,15 @@ void init(void *state, void *top, void (*entry)(void *, void *)) {
 // CHECK:         [[FROM:%.*]] = load ptr, ptr %from.addr
 // CHECK-NEXT:    [[TO:%.*]] = load ptr, ptr %to.addr
 // CHECK-NEXT:    [[VALUE:%.*]] = load ptr, ptr %value.addr
-// A64-NEXT:      [[ZA_NULL:%.*]] = icmp eq ptr @__arm_za_disable, null
-// A64-NEXT:      br i1 [[ZA_NULL]], label %fiber_switch_continue, label %fiber_za_disable
-// A64:         fiber_za_disable:
-// A64-NEXT:      call void @__arm_za_disable()
-// A64-NEXT:      br label %fiber_switch_continue
-// A64:         fiber_switch_continue:
+// ZA-NEXT:       [[ZA_NULL:%.*]] = icmp eq ptr @__arm_za_disable, null
+// ZA-NEXT:       br i1 [[ZA_NULL]], label %fiber_switch_continue, label %fiber_za_disable
+// ZA:          fiber_za_disable:
+// ZA-NEXT:       call void @__arm_za_disable()
+// ZA-NEXT:       br label %fiber_switch_continue
+// ZA:          fiber_switch_continue:
 // CHECK-NEXT:    [[RESULT:%.*]] = call ptr @llvm.fiber.switch(ptr [[FROM]], ptr [[TO]], ptr [[VALUE]])
 // CHECK-NEXT:    ret ptr [[RESULT]]
-// A64:         declare extern_weak void @__arm_za_disable()
+// ZA:          declare extern_weak void @__arm_za_disable()
 void *resume(void *from, void *to, void *value) {
   return __builtin_fiber_switch(from, to, value);
 }
@@ -116,12 +117,12 @@ void *resume(void *from, void *to, void *value) {
 // CHECK-LABEL: @finish(
 // CHECK:         [[TO:%.*]] = load ptr, ptr %to.addr
 // CHECK-NEXT:    [[VALUE:%.*]] = load ptr, ptr %value.addr
-// A64-NEXT:      [[ZA_NULL:%.*]] = icmp eq ptr @__arm_za_disable, null
-// A64-NEXT:      br i1 [[ZA_NULL]], label %fiber_switch_continue, label %fiber_za_disable
-// A64:         fiber_za_disable:
-// A64-NEXT:      call void @__arm_za_disable()
-// A64-NEXT:      br label %fiber_switch_continue
-// A64:         fiber_switch_continue:
+// ZA-NEXT:       [[ZA_NULL:%.*]] = icmp eq ptr @__arm_za_disable, null
+// ZA-NEXT:       br i1 [[ZA_NULL]], label %fiber_switch_continue, label %fiber_za_disable
+// ZA:          fiber_za_disable:
+// ZA-NEXT:       call void @__arm_za_disable()
+// ZA-NEXT:       br label %fiber_switch_continue
+// ZA:          fiber_switch_continue:
 // CHECK-NEXT:    call void @llvm.fiber.jump(ptr [[TO]], ptr [[VALUE]])
 // CHECK-NEXT:    unreachable
 int finish(void *to, void *value) {

@@ -1223,31 +1223,55 @@ static void diagnoseIfNeedsFPReg(DiagnosticsEngine &Diags,
   }
 }
 
-// If we are using a hard-float ABI, but do not have floating point registers,
-// then report an error for any function arguments or returns which would be
-// passed in floating-pint registers.
-void AArch64TargetCodeGenInfo::emitFiberSwitchPrologue(CodeGen::CodeGenFunction &CGF) const {
-  // A function that uses ZA can have a lazy save in progress. It is described
-  // by TPIDR2_EL0, which belongs to the thread, not to the fiber. Commit the
-  // save before switching stacks. libgcc has this function since GCC 14.
-  llvm::LLVMContext &Ctx = CGF.getLLVMContext();
-  llvm::Module &M        = CGF.CGM.getModule();
-  llvm::Function *F      = M.getFunction("__arm_za_disable");
+// A function that uses ZA can have a lazy save in progress. It is described by
+// TPIDR2_EL0, which belongs to the thread, not to the fiber. Commit the save
+// before switching stacks.
+void AArch64TargetCodeGenInfo::emitFiberSwitchPrologue(
+    CodeGen::CodeGenFunction &CGF) const {
+  CodeGen::CodeGenModule &CGM = CGF.CGM;
+  CGBuilderTy &Builder = CGF.Builder;
+  auto Linkage = llvm::GlobalValue::ExternalWeakLinkage;
+  llvm::Value *NothingToSave = nullptr;
+  if (CGM.getTriple().isOSDarwin()) {
+    // Only compiler-rt has the function there, and it cannot run on processors
+    // without SME. Only call it in code that needs SME anyway.
+    const auto *FD = dyn_cast_or_null<FunctionDecl>(CGF.CurCodeDecl);
+    if (FD ? !CGF.getContext().getFunctionFeatureMap(FD).lookup("sme")
+           : !CGF.getTarget().hasFeature("sme"))
+      return;
+    Linkage = llvm::GlobalValue::ExternalLinkage;
+    llvm::LLVMContext &Ctx = CGF.getLLVMContext();
+    llvm::Value *TPIDR2 = Builder.CreateCall(
+        CGM.getIntrinsic(llvm::Intrinsic::read_volatile_register, CGF.Int64Ty),
+        llvm::MetadataAsValue::get(
+            Ctx,
+            llvm::MDNode::get(Ctx, llvm::MDString::get(Ctx, "tpidr2_el0"))));
+    NothingToSave = Builder.CreateIsNull(TPIDR2);
+  }
+  llvm::Module &M = CGM.getModule();
+  llvm::Function *F = M.getFunction("__arm_za_disable");
   if (!F) {
-    F = llvm::Function::Create(llvm::FunctionType::get(llvm::Type::getVoidTy(Ctx), false),
-                               llvm::GlobalValue::ExternalWeakLinkage, "__arm_za_disable", &M);
+    F = llvm::Function::Create(llvm::FunctionType::get(CGF.VoidTy, false),
+                               Linkage, "__arm_za_disable", &M);
     F->setCallingConv(llvm::CallingConv::C);
     F->addFnAttr(llvm::Attribute::NoUnwind);
   }
-  llvm::BasicBlock *CallBlock     = CGF.createBasicBlock("fiber_za_disable");
-  llvm::BasicBlock *ContinueBlock = CGF.createBasicBlock("fiber_switch_continue");
-  CGF.Builder.CreateCondBr(CGF.Builder.CreateIsNull(F), ContinueBlock, CallBlock);
+  // libgcc has this function since GCC 14.
+  if (!NothingToSave)
+    NothingToSave = Builder.CreateIsNull(F);
+  llvm::BasicBlock *CallBlock = CGF.createBasicBlock("fiber_za_disable");
+  llvm::BasicBlock *ContinueBlock =
+      CGF.createBasicBlock("fiber_switch_continue");
+  Builder.CreateCondBr(NothingToSave, ContinueBlock, CallBlock);
   CGF.EmitBlock(CallBlock);
-  CGF.Builder.CreateCall(F);
-  CGF.Builder.CreateBr(ContinueBlock);
+  Builder.CreateCall(F);
+  Builder.CreateBr(ContinueBlock);
   CGF.EmitBlock(ContinueBlock);
 }
 
+// If we are using a hard-float ABI, but do not have floating point registers,
+// then report an error for any function arguments or returns which would be
+// passed in floating-pint registers.
 void AArch64TargetCodeGenInfo::checkFunctionABI(
     CodeGenModule &CGM, const FunctionDecl *FuncDecl) const {
   const AArch64ABIInfo &ABIInfo = getABIInfo<AArch64ABIInfo>();
