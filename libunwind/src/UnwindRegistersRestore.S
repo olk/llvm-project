@@ -732,13 +732,16 @@ DEFINE_LIBUNWIND_FUNCTION(__libunwind_Registers_arm64_jumpto)
   ldp    x0, x1,  [x0, #0x000]  // restore x0,x1
   mov    sp,x16                 // restore sp
 #if defined(__ARM_FEATURE_GCS_DEFAULT)
-  // If GCS is enabled we need to push the address we're returning to onto the
-  // GCS stack. We can't just return using br, as there won't be a BTI landing
-  // pad instruction at the destination.
+  // If GCS is enabled we can't use ret, as a landing pad isn't a return address
+  // on the GCS stack. We can't push it with gcspushm either, as glibc doesn't
+  // enable this instruction (PR_SHADOW_STACK_PUSH). Branch to it instead. The
+  // C++ ABI for AArch64 allows this: a landing pad starts with BTI if needed.
+  // unw_resume isn't supported with GCS. Its target is a return address without
+  // BTI, and nothing pops the addresses of the functions that it leaves.
   mov      x16, #1
   chkfeat  x16
   cbnz     x16, Lnogcs
-  gcspushm x30
+  br       x30
 Lnogcs:
 #endif
 

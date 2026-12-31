@@ -43,7 +43,8 @@ void foo() {
   _Exit(-1);
 }
 
-__attribute__((noinline, target("branch-protection=pac-ret")))
+// The landing pads need BTI if the rest of the program is compiled with it.
+__attribute__((noinline, target("branch-protection=pac-ret+bti")))
 void bazz() {
   // ".cfi_negate_ra_state" is emitted by the compiler.
   try {
