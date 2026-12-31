@@ -38,6 +38,11 @@ void __cxa_free_exception(void*) noexcept;
 }
 #  endif
 
+#  if defined(__APPLE__) && defined(__aarch64__)
+#    include <cstdlib>
+#    include <sys/sysctl.h>
+#  endif
+
 #  if _LIBCPP_FIBER_HAS_SHADOW_STACK
 #    include <sys/syscall.h>
 #    ifndef SYS_map_shadow_stack
@@ -135,6 +140,51 @@ static _Unwind_Reason_Code stop_at_end(
 }
 
 #  endif // _LIBCPP_HAS_EXCEPTIONS
+
+#  if defined(__APPLE__) && defined(__aarch64__)
+
+// A function that uses the register array ZA of SME does not save it before it calls another function. It stores the
+// address of such an object in TPIDR2_EL0, and a function that needs ZA saves the contents and sets the register to
+// zero. The register belongs to the thread, so that this has to be done before another fiber runs.
+struct lazy_za_save {
+  byte* buffer;
+  uint16_t slices;
+  uint16_t reserved1;
+  uint32_t reserved2;
+};
+
+// This function does the same as __arm_za_disable, which is not a part of macOS, but only of compiler-rt.
+[[gnu::target("sme"), gnu::noinline]] static void disable_za() noexcept {
+  const lazy_za_save* save;
+  asm volatile("mrs %0, TPIDR2_EL0" : "=r"(save));
+  if (save == nullptr)
+    return;
+  if (save->reserved1 != 0 || save->reserved2 != 0)
+    std::abort(); // The ABI requires this.
+  if (save->buffer != nullptr) {
+    size_t vector_length;
+    asm("rdsvl %0, #1" : "=r"(vector_length));
+    for (uint32_t slice = 0; slice != save->slices; ++slice)
+      asm volatile("str za[%w0, 0], [%1]" : : "Ucj"(slice), "r"(save->buffer + slice * vector_length) : "memory");
+  }
+  asm volatile("msr TPIDR2_EL0, xzr\n\t"
+               "smstop za"
+               :
+               :
+               : "memory");
+}
+
+_LIBCPP_EXPORTED_FROM_ABI void __commit_lazy_za_save() noexcept {
+  static const bool has_sme = [] {
+    int value   = 0;
+    size_t size = sizeof(value);
+    return ::sysctlbyname("hw.optional.arm.FEAT_SME", &value, &size, nullptr, 0) == 0 && value != 0;
+  }();
+  if (has_sme)
+    disable_za();
+}
+
+#  endif // defined(__APPLE__) && defined(__aarch64__)
 
 _LIBCPP_EXPORTED_FROM_ABI span<byte> __allocate_fiber_stack(size_t size) {
   const size_t page_size = static_cast<size_t>(::sysconf(_SC_PAGESIZE));

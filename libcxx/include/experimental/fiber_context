@@ -183,6 +183,12 @@ _LIBCPP_EXPORTED_FROM_ABI void* __allocate_fiber_shadow_stack(size_t __size, voi
 _LIBCPP_EXPORTED_FROM_ABI void __deallocate_fiber_shadow_stack(void* __shadow_stack, size_t __size) noexcept;
 #    endif
 
+#    if defined(__APPLE__) && defined(__aarch64__)
+// Saves the register array ZA of SME if a function that has called the running one relies on it. The compiler only does
+// that in code that is compiled for SME, but a program can also use SME after it has found it at run time.
+_LIBCPP_EXPORTED_FROM_ABI void __commit_lazy_za_save() noexcept;
+#    endif
+
 #    if _LIBCPP_HAS_EXCEPTIONS
 // Unwinds the stack of the running fiber. Then this calls __at_end with the address of the end of the stack and __arg.
 [[noreturn]] _LIBCPP_EXPORTED_FROM_ABI void __unwind_fiber_stack(void (*__at_end)(void*, void*), void* __arg);
@@ -242,8 +248,8 @@ __switch_split_stack(void** __from, void** __to) noexcept {
 }
 #    endif
 
-// The following functions tell the sanitizers and libgcc about fibers. In other programs, they do nothing. They are
-// inlined because the calls of functions belong to one of the fibers, too.
+// The following functions tell the sanitizers and libgcc about fibers. In other programs, they do nothing, except that
+// ZA is saved on arm64 macOS. They are inlined because the calls of functions belong to one of the fibers, too.
 
 // __state is the state of a new fiber, whose stack begins below __stack_end.
 _LIBCPP_HIDE_FROM_ABI _LIBCPP_ALWAYS_INLINE inline void
@@ -275,6 +281,9 @@ _LIBCPP_HIDE_FROM_ABI _LIBCPP_ALWAYS_INLINE inline void
 __before_switch([[__maybe_unused__]] __fiber_state& __self,
                 [[__maybe_unused__]] __fiber_state& __next,
                 [[__maybe_unused__]] bool __ends = false) noexcept {
+#    if defined(__APPLE__) && defined(__aarch64__)
+  experimental::__commit_lazy_za_save();
+#    endif
 #    if __has_feature(address_sanitizer) || __has_feature(hwaddress_sanitizer)
   ::__sanitizer_start_switch_fiber(
       __ends ? nullptr : &__self.__fake_stack_, __next.__stack_bottom_, __next.__stack_size_);
