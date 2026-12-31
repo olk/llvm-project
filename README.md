@@ -42,6 +42,12 @@ macOS ports were not tested on a Mac, but on Linux: the one for x86-64 in
 - With `-fsplit-stack`, the stacks grow when they are too small, also those from
   the program. This is available on GNU/Linux for x86-64 and i386.
 
+- If a program runs with a hardware shadow stack, each fiber has one of its own.
+  This is available on GNU/Linux for x86-64 (`-fcf-protection=return`) and
+  AArch64 (`-mbranch-protection=gcs`), and was tested in emulators only. LLVM's
+  libunwind has to be built with `LIBUNWIND_ENABLE_CET=ON` or
+  `LIBUNWIND_ENABLE_GCS=ON` for this.
+
 - As an extension, `std::experimental::unwind()` ends a suspended fiber early
   and destroys the objects on its stack.
 
@@ -84,9 +90,12 @@ figures from emulation are given.
 
 ## Bugs of LLVM that this fork fixes
 
-These bugs are in released versions of LLVM and in its main branch. All of them
-concern the option `-fsplit-stack`. The first ten are in the compiler, the other
-seven in the linker lld.
+These bugs are in released versions of LLVM and in its main branch.
+
+### Split stacks
+
+These bugs concern the option `-fsplit-stack`. The first ten are in the
+compiler, the other seven in the linker lld.
 
 Unless an entry says something else, all tested versions have the bug: Clang and
 lld 13 to 23 and trunk (commit [3370c2f55f03]). The tests used the packages of
@@ -786,6 +795,350 @@ Ubuntu 22.04 and apt.llvm.org, with GCC 12.3 and glibc 2.35.
 
   </details>
 
+### Exceptions and unwinding
+
+These bugs concern programs that throw exceptions or walk the stack on
+processors other than x86. The first one is in the compiler. The others are in
+LLVM's libunwind, which replaces the unwinder of libgcc if a program is linked
+with `-lunwind`.
+
+Unless an entry says something else, all tested versions have the bug: Clang and
+libunwind 13 to 23 and trunk (commits [3a4efaefc258] and [a24e978b3904]). The
+commands are those for a computer with the processor of the entry, but the tests
+ran in QEMU, with GCC 14.2 and glibc 2.40 (MIPS) or 2.41. For the bugs in
+libunwind, Clang 23.1.7 compiled the programs and all versions of the library.
+
+- Wrong floating-point values on 64-bit MIPS, fixed by commit [6ed5180ed88b]
+
+  On MIPS with the n64 ABI, floating-point variables can have wrong values after
+  an exception.
+
+  If a function saves a register, its unwind information says where, so that the
+  unwinder can restore the register. For a floating-point register, Clang wrote
+  a second entry, which replaced the one of the next register (`emitPrologue` in
+  `llvm/lib/Target/Mips/MipsSEFrameLowering.cpp`). This is only right for the
+  o32 ABI, which describes a 64-bit register as two registers.
+
+  <details>
+  <summary>Test program</summary>
+
+  ```cpp
+  /* float.cpp */
+  #include <stdio.h>
+
+  volatile int error = 1;
+
+  __attribute__((noinline)) void f() {
+    if (error)
+      throw 1;
+  }
+
+  /* a, b and c stay in registers while f runs. */
+  __attribute__((noinline)) double g(double a, double b, double c) {
+    f();
+    return a + b + c;
+  }
+
+  /* w, x, y and z also need such registers. */
+  __attribute__((noinline)) double h(double w, double x, double y, double z) {
+    try {
+      g(4, 5, 6);
+    } catch (int) {
+    }
+    return 1000 * w + 100 * x + 10 * y + z;
+  }
+
+  int main() {
+    printf("%g\n", h(1, 2, 3, 4));
+  }
+  ```
+
+  ```
+  $ clang++ -O2 float.cpp
+  $ ./a.out
+  1034
+  ```
+
+  The program should print 1234. The output is from a little-endian system. A
+  big-endian system prints 3143.
+
+  </details>
+
+- Wrong floating-point values on MIPS, fixed by commits [0982819b3460] and
+  [c7f5b2839faa]
+
+  With LLVM's libunwind, floating-point variables can have wrong values after an
+  exception on MIPS.
+
+  The library starts with the registers of the running function, but it did not
+  copy the floating-point registers (`Registers_mips_o32` and
+  `Registers_mips_newabi` in `libunwind/src/Registers.hpp`). After an exception,
+  a register that no function had saved had an undefined value.
+
+  With the o32 ABI on big-endian systems, the saved registers were wrong, too.
+  The unwind information describes them in parts of 4 bytes, but the library
+  read 8 bytes (`stepWithDwarf` in `libunwind/src/DwarfInstructions.hpp`).
+
+  With the o32 ABI, versions 13 to 17 do not support floating-point registers
+  unless they are built with `-mfp32` or `-mfp64`. The test program then ends
+  with the message "terminate called".
+
+  <details>
+  <summary>Test program</summary>
+
+  The program is `float.cpp` from "Wrong floating-point values on 64-bit MIPS".
+  It should print 1234. The output is from a little-endian system with the o32
+  ABI.
+
+  ```
+  $ clang++ -O2 float.cpp -lunwind
+  $ ./a.out
+  1204
+  ```
+
+  </details>
+
+- Wrong floating-point values on PowerPC, fixed by commit [c7be9d6b5584]
+
+  With LLVM's libunwind, floating-point variables can have wrong values after an
+  exception on 64-bit little-endian PowerPC ([pull request 232532]).
+
+  A floating-point register is one half of a vector register there. The library
+  used the other half (`ppc64_vsr_t` in `libunwind/src/Registers.hpp`), so that
+  it did not restore the registers. Versions 13 to 15 do not have the bug.
+
+  <details>
+  <summary>Test program</summary>
+
+  The program is `float.cpp` from "Wrong floating-point values on 64-bit MIPS".
+  It should print 1234.
+
+  ```
+  $ clang++ -O2 float.cpp -lunwind
+  $ ./a.out
+  4256
+  ```
+
+  </details>
+
+- Wrong comparisons on PowerPC, fixed by commit [b3438835c9f6]
+
+  With LLVM's libunwind, a program can take the wrong branch of an `if` after an
+  exception on 64-bit big-endian PowerPC ([pull request 238317]).
+
+  The compiler can keep the result of a comparison in the condition register. A
+  function that changes this register saves it in 4 bytes of the stack. The
+  library read 8 bytes and used the last 4 of them, which only contain old data
+  (`stepWithDwarf` in `libunwind/src/DwarfInstructions.hpp`). It also restored
+  only one of the three parts of the register that a function has to preserve.
+
+  <details>
+  <summary>Test program</summary>
+
+  ```cpp
+  /* compare.cpp */
+  #include <stdio.h>
+  #include <string.h>
+
+  /* The result of the comparison stays in a register while f runs. */
+  __attribute__((noinline)) void loop(int a, int b, int n, void (*f)()) {
+    bool less = a < b;
+    for (int i = 0; i < n; ++i) {
+      f();
+      if (less)
+        printf("%d < %d\n", a, b);
+    }
+  }
+
+  void error() {
+    throw 1;
+  }
+
+  void f() {
+    try {
+      loop(1, 2, 1, error);
+    } catch (int) {
+    }
+  }
+
+  /* Set all bits of the memory that the stack uses next. */
+  __attribute__((noinline)) void fill() {
+    char buf[10000];
+    memset(buf, 255, sizeof(buf));
+    __asm__ volatile("" : : "r"(buf) : "memory");
+  }
+
+  int main() {
+    fill();
+    loop(2, 1, 1, f);
+  }
+  ```
+
+  ```
+  $ clang++ -O2 compare.cpp -lunwind
+  $ ./a.out
+  2 < 1
+  ```
+
+  The program should print nothing.
+
+  </details>
+
+- Wrong frame address on s390x, fixed by commit [f97bc86012aa]
+
+  On s390x, the function `_Unwind_GetCFA` of LLVM's libunwind returns a wrong
+  address.
+
+  The result has to be the canonical frame address (CFA). On s390x, it is 160
+  bytes above the stack pointer, because each function leaves this space for the
+  function that it calls. The library returned the stack pointer
+  (`_Unwind_GetCFA` in `libunwind/src/UnwindLevel1-gcc-ext.c`). Versions 13 and
+  14 do not support s390x.
+
+  <details>
+  <summary>Test program</summary>
+
+  ```cpp
+  /* cfa.cpp */
+  #include <stdio.h>
+  #include <unwind.h>
+
+  _Unwind_Reason_Code f(struct _Unwind_Context *context, void *sp) {
+    printf("%lu\n", _Unwind_GetCFA(context) - (unsigned long)sp);
+    return _URC_END_OF_STACK;
+  }
+
+  int main() {
+    void *sp;
+    __asm__("lgr %0, %%r15" : "=d"(sp));
+    _Unwind_Backtrace(f, sp);
+  }
+  ```
+
+  ```
+  $ clang++ cfa.cpp -lunwind
+  $ ./a.out
+  0
+  ```
+
+  The program should print 160.
+
+  </details>
+
+- Crash with a guarded control stack, fixed by commit [ce3f4a828ceb]
+
+  If an AArch64 program uses LLVM's libunwind and runs with a guarded control
+  stack (GCS), it crashes when it throws an exception. This second stack only
+  contains the return addresses, and the CPU compares them with those on the
+  normal stack.
+
+  The library continues the program at the code that handles the exception. To
+  use a return instruction for this, it pushed the address of the code to the
+  second stack with the instruction GCSPUSHM
+  (`__libunwind_Registers_arm64_jumpto` in
+  `libunwind/src/UnwindRegistersRestore.S`). Linux only permits this if the
+  program has asked for it, and glibc does not do that. Now the library uses a
+  jump.
+
+  If a program is compiled with `-mbranch-protection=standard` or `bti`, the
+  target of the jump has to be a BTI instruction. Clang inserts it since version
+  21.1.1. If an older version compiled the code, the program still crashes.
+
+  So far, the bug only affects a few programs, because glibc does not enable GCS
+  unless `GLIBC_TUNABLES` is set as below. It also needs a CPU with GCS, Linux
+  6.13 or later, glibc 2.41 or later, and a libunwind that is built with the
+  option `LIBUNWIND_ENABLE_GCS=ON`, which exists since version 19.
+
+  <details>
+  <summary>Test program</summary>
+
+  ```cpp
+  /* throw.cpp */
+  #include <stdio.h>
+
+  int main() {
+    try {
+      throw 1;
+    } catch (int) {
+      puts("caught");
+    }
+  }
+  ```
+
+  ```
+  $ clang++ -mbranch-protection=standard throw.cpp -lunwind
+  $ GLIBC_TUNABLES=glibc.cpu.aarch64_gcs=3 ./a.out
+  Illegal instruction (core dumped)
+  ```
+
+  </details>
+
+- Wrong contents of ZA, fixed by commit [d2c7a0be854e]
+
+  After an exception, an AArch64 program can continue with wrong contents of ZA,
+  the matrix register of the Scalable Matrix Extension (SME). This happens if it
+  uses LLVM's libunwind, built with `LIBUNWIND_ENABLE_GCS=ON`. The program does
+  not have to run with a guarded control stack.
+
+  If a function that uses ZA calls another one, the contents are only saved if
+  the other function uses ZA, too. Before a function handles an exception, the
+  unwinder has to complete this saving and switch ZA off. With the option above,
+  the library enters the handler in another way (`__unw_phase2_resume` in
+  `libunwind/src/UnwindLevel1.c`), and did not switch ZA off.
+
+  Versions 22 and 23 and trunk have the bug. Versions 13 to 21 never switch ZA
+  off, so that the program prints 2 with them even without the option.
+
+  <details>
+  <summary>Test program</summary>
+
+  ```cpp
+  /* za.cpp */
+  #include <arm_sme.h>
+  #include <stdio.h>
+  #include <string.h>
+
+  void f() {
+    throw 1;
+  }
+
+  /* ZA of this function contains twos. */
+  __arm_new("za") void g(void (*f)()) {
+    char row[256];
+    memset(row, 2, sizeof(row));
+    svldr_za(0, row);
+    f();
+    svstr_za(0, row);
+  }
+
+  /* ZA of this function contains ones. */
+  __arm_new("za") int h() {
+    char row[256];
+    memset(row, 1, sizeof(row));
+    svldr_za(0, row);
+    try {
+      g(f);
+    } catch (int) {
+    }
+    svstr_za(0, row);
+    return row[0];
+  }
+
+  int main() {
+    printf("%d\n", h());
+  }
+  ```
+
+  ```
+  $ clang++ -O2 -march=armv9-a+sme za.cpp -lunwind
+  $ ./a.out
+  2
+  ```
+
+  The program should print 1.
+
+  </details>
+
 [fibonacci.cc]: https://github.com/olk/gcc/blob/master/libstdc++-v3/testsuite/performance/experimental/fiber_context/fibonacci.cc
 [3370c2f55f03]: https://github.com/llvm/llvm-project/commit/3370c2f55f037281e82052bcab74d13fb99fb368
 [3992a2d62422]: https://github.com/olk/llvm-project/commit/3992a2d624228a91d6cd934a6f41109db95d60c0
@@ -812,7 +1165,19 @@ Ubuntu 22.04 and apt.llvm.org, with GCC 12.3 and glibc 2.35.
 [a76e4dbfaee0]: https://github.com/olk/llvm-project/commit/a76e4dbfaee078d132e7f9f68ac841f79064d070
 [2787b7cab93]: https://github.com/olk/gcc/commit/2787b7cab93852f3c67b2de0e5c3b18eb083a241
 [c84252d9844]: https://github.com/olk/gcc/commit/c84252d984446cf46f4c484efa149780ef81d1bc
+[3a4efaefc258]: https://github.com/llvm/llvm-project/commit/3a4efaefc258bc34e5b5915f71206e081297e733
+[a24e978b3904]: https://github.com/llvm/llvm-project/commit/a24e978b3904278cdbe16dfcc6da23f1658a04f4
+[6ed5180ed88b]: https://github.com/olk/llvm-project/commit/6ed5180ed88befb1df59978f44e6aac71785b128
+[0982819b3460]: https://github.com/olk/llvm-project/commit/0982819b346096f9c7abe66681a22ad6806108a1
+[c7f5b2839faa]: https://github.com/olk/llvm-project/commit/c7f5b2839faa5615480b95064aff916bb923336b
+[c7be9d6b5584]: https://github.com/olk/llvm-project/commit/c7be9d6b558448d3bbd335be30f6ae2325d58ff4
+[b3438835c9f6]: https://github.com/olk/llvm-project/commit/b3438835c9f68e91ce5df8051aaece46e3da6284
+[f97bc86012aa]: https://github.com/olk/llvm-project/commit/f97bc86012aa4848aced4b84d8ffd330cd037d38
+[ce3f4a828ceb]: https://github.com/olk/llvm-project/commit/ce3f4a828cebe038f18bc55bf8946bf4d35617ec
+[d2c7a0be854e]: https://github.com/olk/llvm-project/commit/d2c7a0be854e19bc142f85d110a73c049dccc25e
 [issue 19571]: https://github.com/llvm/llvm-project/issues/19571
+[pull request 232532]: https://github.com/llvm/llvm-project/pull/232532
+[pull request 238317]: https://github.com/llvm/llvm-project/pull/238317
 [issue 243318]: https://github.com/llvm/llvm-project/issues/243318
 [issue 85616]: https://github.com/llvm/llvm-project/issues/85616
 
