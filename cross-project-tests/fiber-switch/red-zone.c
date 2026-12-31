@@ -1,13 +1,15 @@
 // A thunk for indirect branches writes below the stack pointer of the fiber that
 // it resumes. A function that switches must not keep local variables there,
-// although it does not call another function. AArch64 has no red zone, but the
-// test still checks that the locals of a leaf function survive a switch.
+// although it does not call another function. LLVM uses no red zone on AArch64,
+// but the test still checks that the locals of a leaf function survive a switch.
 
 // RUN: %if fiber-switch-x64 %{ %clang_x64 -O0 -mretpoline %s -o %t && %t %}
 // RUN: %if fiber-switch-x64 %{ %clang_x64 -O2 -mretpoline %s -o %t && %t %}
 // RUN: %if fiber-switch-macos-x64 %{ %clang_macos-x64 -O0 %s -o %t && %t %}
 // RUN: %if fiber-switch-macos-x64 %{ %clang_macos-x64 -O2 %s -o %t && %t %}
 // RUN: %if fiber-switch-macos-x64 %{ %clang_macos-x64 -O2 -fomit-frame-pointer %s -o %t && %t %}
+// RUN: %if fiber-switch-macos-arm64 %{ %clang_macos-arm64 -O0 %s -o %t && %t %}
+// RUN: %if fiber-switch-macos-arm64 %{ %clang_macos-arm64 -O2 %s -o %t && %t %}
 // RUN: %if fiber-switch-aarch64 %{ %clang_aarch64 -O0 %s -o %t && %t %}
 // RUN: %if fiber-switch-aarch64 %{ %clang_aarch64 -O2 %s -o %t && %t %}
 // RUN: %if fiber-switch-riscv64 %{ %clang_riscv64 -O0 %s -o %t && %t %}

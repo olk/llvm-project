@@ -17,6 +17,10 @@
 // RUN: %if fiber-switch-macos-x64 %{ %clangxx_macos-x64 -O2 %s -o %t && %t %}
 // RUN: %if fiber-switch-macos-x64 %{ %clangxx_macos-x64 -O2 -fomit-frame-pointer %s -o %t && %t %}
 // RUN: %if fiber-switch-macos-x64 %{ %clangxx_macos-x64 -O2 -fcf-protection=full %s -o %t && %t %}
+// RUN: %if fiber-switch-macos-arm64 %{ %clangxx_macos-arm64 -O0 %s -o %t && %t %}
+// RUN: %if fiber-switch-macos-arm64 %{ %clangxx_macos-arm64 -O2 %s -o %t && %t %}
+// RUN: %if fiber-switch-macos-arm64 %{ %clangxx_macos-arm64 -O2 -fomit-frame-pointer %s -o %t && %t %}
+// RUN: %if fiber-switch-macos-arm64 %{ %clangxx_macos-arm64 -O2 -mbranch-protection=bti %s -o %t && %t %}
 // RUN: %if fiber-switch-aarch64 %{ %clangxx_aarch64 -O0 %s -o %t && %t %}
 // RUN: %if fiber-switch-aarch64 %{ %clangxx_aarch64 -O2 %s -o %t && %t %}
 // RUN: %if fiber-switch-aarch64 %{ %clangxx_aarch64 -O2 -fPIC %s -o %t && %t %}
