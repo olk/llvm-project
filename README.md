@@ -152,11 +152,11 @@ and in its main branch.
 
 ### Split stacks
 
-These bugs concern the option `-fsplit-stack`. The first ten are in the
-compiler, the other seven in the linker lld.
+These bugs concern the option `-fsplit-stack`. The first 14 are in the compiler,
+the other eight in the linker lld.
 
 Unless an entry says something else, all tested versions have the bug: Clang and
-lld 13 to 23 and trunk (commit [3370c2f55f03]). The tests used the packages of
+lld 13 to 23 and trunk (commit [3a4efaefc258]). The tests used the packages of
 Ubuntu 22.04 and apt.llvm.org, with GCC 12.3 and glibc 2.35.
 
 - Error for variadic functions, fixed by commit [3992a2d62422]
@@ -577,6 +577,176 @@ Ubuntu 22.04 and apt.llvm.org, with GCC 12.3 and glibc 2.35.
 
   </details>
 
+- Crash of static programs with ifunc resolvers, fixed by commit
+  [754c7d91451a]
+
+  With `-fsplit-stack` and `-static`, a program can crash before it calls
+  `main`. This happens if it contains an ifunc resolver, which is a function
+  that chooses the code of another function when the program starts. The
+  attribute `ifunc` names such a resolver.
+
+  The limit of the stack is in glibc's data for each thread, and the thread
+  pointer contains the address of this data. But in a static program, glibc 2.43
+  and older versions call the resolvers before they set the thread pointer, so
+  the check reads from an invalid address. Clang now generates no check for a
+  resolver (`checkAliases` in `clang/lib/CodeGen/CodeGenModule.cpp`). If it
+  calls other functions of the program, these still need the attribute
+  `no_split_stack`.
+
+  <details>
+  <summary>Test program</summary>
+
+  ```c
+  /* ifunc.c */
+  static int generic(void) {
+    return 1;
+  }
+
+  static int avx2(void) {
+    return 1;
+  }
+
+  /* The C library calls this function at the start of the program. */
+  int (*resolve(void))(void) {
+    __builtin_cpu_init();
+    return __builtin_cpu_supports("avx2") ? avx2 : generic;
+  }
+
+  int f(void) __attribute__((ifunc("resolve")));
+
+  int main(void) {
+    return f() != 1;
+  }
+  ```
+
+  ```
+  $ clang -fsplit-stack -static ifunc.c
+  $ ./a.out
+  Segmentation fault (core dumped)
+  ```
+
+  </details>
+
+- Wrong values with `-enable-ipra`, fixed by commit [8173201415a4]
+
+  With `-fsplit-stack` and `-mllvm -enable-ipra`, a function call can change
+  variables of the caller.
+
+  This option of the back end is for interprocedural register allocation. The
+  caller keeps values in registers that the called function does not use. If
+  this function runs on a new stack segment, `__morestack` changes some of them
+  (`adjustForSegmentedStacks` in `llvm/lib/Target/X86/X86FrameLowering.cpp`).
+
+  <details>
+  <summary>Test program</summary>
+
+  ```c
+  /* registers.c */
+  #include <stdio.h>
+
+  static volatile int depth;
+
+  static __attribute__((noinline)) int next(int n) {
+    char buf[1000];
+    __asm__ volatile("" : : "r"(buf) : "memory");
+    return n + 1;
+  }
+
+  /* Call next from different places on the stack. */
+  static __attribute__((noinline)) int errors(void) {
+    char buf[10];
+    __asm__ volatile("" : : "r"(buf) : "memory");
+    int n = depth;
+    int count = next(n) != n + 1;
+    depth = depth + 1;
+    if (depth < 1000)
+      count += errors();
+    __asm__ volatile("" : : "r"(buf) : "memory");
+    return count;
+  }
+
+  int main(void) {
+    puts(errors() ? "wrong" : "right");
+  }
+  ```
+
+  ```
+  $ clang -O2 -fsplit-stack -mllvm -enable-ipra registers.c
+  $ ./a.out
+  wrong
+  ```
+
+  </details>
+
+- Wrong arguments in the debugger, fixed by commit [b12c425cc37c]
+
+  With `-fsplit-stack`, a debugger can show wrong arguments when it stops at the
+  start of a function.
+
+  The debug information contains the end of the prologue, where the debugger
+  sets such a breakpoint. This was in front of the stack check, and the function
+  had no frame with the arguments there (`findPrologueEndLoc` in
+  `llvm/lib/CodeGen/AsmPrinter/DwarfDebug.cpp`).
+
+  <details>
+  <summary>Test program</summary>
+
+  ```c
+  /* debug.c */
+  __attribute__((noinline)) int f(int n) {
+    return n + 1;
+  }
+
+  int main(void) {
+    return f(41) != 42;
+  }
+  ```
+
+  ```
+  $ clang -g -fsplit-stack debug.c
+  $ gdb -batch -ex "break f" -ex run a.out | grep "Breakpoint 1,"
+  Breakpoint 1, f (n=0) at debug.c:2
+  ```
+
+  The debugger should show `n=41`.
+
+  </details>
+
+- Error for debug information in assembly code, fixed by commit [6affd84a9e54]
+
+  With `-g` and `-fsplit-stack`, assemblers reject the assembly code that Clang
+  writes. This happens with `-fno-integrated-as`, or if you assemble the output
+  of `-S`.
+
+  Clang 13 to 21 do not have the bug.
+
+  A function starts with the stack check, which belongs to no line of the source
+  code. Behind it, Clang set the line to 0 and the file to 1 (`beginInstruction`
+  in `llvm/lib/CodeGen/AsmPrinter/DwarfDebug.cpp`). But in DWARF 5, the first
+  file has the number 0, and a file 1 often does not exist.
+
+  <details>
+  <summary>Test program</summary>
+
+  ```c
+  /* lines.c */
+  void f(void) {
+  }
+
+  int main(void) {
+    f();
+  }
+  ```
+
+  ```
+  $ clang -g -fsplit-stack -fno-integrated-as lines.c
+  /tmp/lines-2a4953.s: Assembler messages:
+  /tmp/lines-2a4953.s:21: Error: unassigned file number 1
+  ...
+  ```
+
+  </details>
+
 - Too little stack for libraries, fixed by commits [7fcf7a9a88f9] and
   [26cf96430b77]
 
@@ -631,6 +801,63 @@ Ubuntu 22.04 and apt.llvm.org, with GCC 12.3 and glibc 2.35.
   $ ./a.out
   Segmentation fault (core dumped)
   $ clang -fsplit-stack -fuse-ld=lld library.c lib.o
+  $ ./a.out
+  Segmentation fault (core dumped)
+  ```
+
+  </details>
+
+- Too little stack for functions of the program, fixed by commit [1245180b5312]
+
+  If a shared library is compiled with `-fsplit-stack` and linked with lld, the
+  program can crash when the library calls a function of the program that was
+  compiled without this option.
+
+  lld has to change the stack check of the caller, as in the previous entry. But
+  when it links the library, the function of the program is undefined, and its
+  symbol has no type. lld only looked for calls of symbols with the type of a
+  function (`adjustSplitStackFunctionPrologues` in `lld/ELF/InputSection.cpp`).
+
+  <details>
+  <summary>Test program</summary>
+
+  ```c
+  /* plugin.c */
+  #ifdef PLUGIN
+
+  /* The program contains this function. */
+  void f(void);
+
+  /* Call f from different places on the stack. */
+  __attribute__((noinline)) void g(int n) {
+    char buf[1000];
+    __asm__ volatile("" : : "r"(buf) : "memory");
+    f();
+    if (n > 0)
+      g(n - 1);
+    __asm__ volatile("" : : "r"(buf) : "memory");
+  }
+
+  #else
+
+  /* The stack of this function cannot grow. */
+  void f(void) {
+    char buf[30000];
+    __asm__ volatile("movb $0, %0" : "=m"(buf[0]));
+  }
+
+  void g(int n);
+
+  int main(void) {
+    g(2000);
+  }
+
+  #endif
+  ```
+
+  ```
+  $ clang -fsplit-stack -fPIC -shared -fuse-ld=lld -DPLUGIN plugin.c -o plugin.so
+  $ clang plugin.c ./plugin.so
   $ ./a.out
   Segmentation fault (core dumped)
   ```
@@ -1254,7 +1481,6 @@ entry, but the program ran in QEMU, with GCC 14.2 and glibc 2.41.
   </details>
 
 [fibonacci.cc]: https://github.com/olk/gcc/blob/master/libstdc++-v3/testsuite/performance/experimental/fiber_context/fibonacci.cc
-[3370c2f55f03]: https://github.com/llvm/llvm-project/commit/3370c2f55f037281e82052bcab74d13fb99fb368
 [3992a2d62422]: https://github.com/olk/llvm-project/commit/3992a2d624228a91d6cd934a6f41109db95d60c0
 [61182f5ca0d8]: https://github.com/olk/llvm-project/commit/61182f5ca0d83ab011841149933374e9be1fe873
 [fb0f71f23b26]: https://github.com/olk/llvm-project/commit/fb0f71f23b26b540d00e38fbac5626d88583e813
@@ -1266,8 +1492,13 @@ entry, but the program ran in QEMU, with GCC 14.2 and glibc 2.41.
 [9fe22543636e]: https://github.com/olk/llvm-project/commit/9fe22543636e42f1c862b45dfc5548029c3bf458
 [c6e3c5beebe2]: https://github.com/olk/llvm-project/commit/c6e3c5beebe2bd2136876207c91902e75253b451
 [46278fb73761]: https://github.com/olk/llvm-project/commit/46278fb73761b65f6324928c3a333ac4f45e8a8a
+[754c7d91451a]: https://github.com/olk/llvm-project/commit/754c7d91451ac84e12ffd23536e8368fa0c9bc6e
+[8173201415a4]: https://github.com/olk/llvm-project/commit/8173201415a42874fe453ec2d24bd24b614f851f
+[b12c425cc37c]: https://github.com/olk/llvm-project/commit/b12c425cc37c25c95113325cd9d229ad4201cb96
+[6affd84a9e54]: https://github.com/olk/llvm-project/commit/6affd84a9e5402d2940ed80d78c7c03b94ad42b3
 [7fcf7a9a88f9]: https://github.com/olk/llvm-project/commit/7fcf7a9a88f9a50fdd9b9a1460b6cd4e57661494
 [26cf96430b77]: https://github.com/olk/llvm-project/commit/26cf96430b774a8d905e3dca1cc2ea90d090d4a8
+[1245180b5312]: https://github.com/olk/llvm-project/commit/1245180b53128106aefe6656444441c971f48bec
 [98c0c736e58f]: https://github.com/olk/llvm-project/commit/98c0c736e58f92260e4fa185686950ca1c8ca371
 [882bf6dd95a7]: https://github.com/olk/llvm-project/commit/882bf6dd95a7c916680e764824f12cb78d781af4
 [9a8368221ec6]: https://github.com/olk/llvm-project/commit/9a8368221ec6c9b8b4001bf823abe5677ae86701
