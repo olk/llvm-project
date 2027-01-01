@@ -2148,6 +2148,20 @@ void DwarfDebug::collectEntityInfo(DwarfCompileUnit &TheCU,
   }
 }
 
+// Returns the block where the prologue starts. This is the first one, unless
+// the function checks the limit of a segmented stack there. Then it is the
+// successor with a probability of one. The other one calls __morestack.
+static const MachineBasicBlock &getPrologueBlock(const MachineFunction &MF) {
+  const MachineBasicBlock &Entry = MF.front();
+  if (MF.shouldSplitStack() && MF.getFrameInfo().needsSplitStackProlog() &&
+      Entry.succ_size() == 2)
+    for (auto I = Entry.succ_begin(), E = Entry.succ_end(); I != E; ++I)
+      if (Entry.getSuccProbability(I) == BranchProbability::getOne() &&
+          !(*I)->empty())
+        return **I;
+  return Entry;
+}
+
 // Process beginning of an instruction.
 void DwarfDebug::beginInstruction(const MachineInstr *MI) {
   const MachineFunction &MF = *MI->getMF();
@@ -2260,8 +2274,8 @@ void DwarfDebug::beginInstruction(const MachineInstr *MI) {
   if (!DL && MI == PrologEndLoc) {
     // In rare situations, we might want to place the end of the prologue
     // somewhere that doesn't have a source location already. It should be in
-    // the entry block.
-    assert(MI->getParent() == &*MI->getMF()->begin());
+    // the block where the prologue starts.
+    assert(MI->getParent() == &getPrologueBlock(MF));
     recordSourceLine(SP->getScopeLine(), 0, SP,
                      DWARF2_FLAG_PROLOGUE_END | DWARF2_FLAG_IS_STMT);
     return;
@@ -2367,11 +2381,13 @@ findPrologueEndLoc(const MachineFunction *MF) {
   const MachineInstr *NonTrivialInst = nullptr;
   const Function &F = MF->getFunction();
   DISubprogram *SP = const_cast<DISubprogram *>(F.getSubprogram());
+  const MachineBasicBlock &PrologueBlock = getPrologueBlock(*MF);
 
   // Some instructions may be inserted into prologue after this function. Must
   // keep prologue for these cases.
   bool IsEmptyPrologue =
-      !(F.hasPrologueData() || F.getMetadata(LLVMContext::MD_func_sanitize));
+      !(F.hasPrologueData() || F.getMetadata(LLVMContext::MD_func_sanitize)) &&
+      &PrologueBlock == &MF->front();
 
   // Helper lambda to examine each instruction and potentially return it
   // as the prologue_end point.
@@ -2406,7 +2422,7 @@ findPrologueEndLoc(const MachineFunction *MF) {
   // into an initial loop, and it makes sense to put the initial breakpoint on
   // the first instruction of such a loop. However, if we pass branches, we're
   // better off synthesising an early prologue_end.
-  auto CurBlock = MF->begin();
+  auto CurBlock = PrologueBlock.getIterator();
   auto CurInst = CurBlock->begin();
 
   // Find the initial instruction, we're guaranteed one by the caller, but not
@@ -2417,7 +2433,7 @@ findPrologueEndLoc(const MachineFunction *MF) {
 
   // Helper function for stepping through the initial sequence of
   // unconditionally executed instructions.
-  auto getNextInst = [&CurBlock, &CurInst, MF]() -> bool {
+  auto getNextInst = [&CurBlock, &CurInst, &PrologueBlock, MF]() -> bool {
     // We've reached the end of the block. Did we just look at a terminator?
     if (CurInst->isTerminator()) {
       // Some kind of "real" control flow is occurring. At the very least
@@ -2427,8 +2443,11 @@ findPrologueEndLoc(const MachineFunction *MF) {
     }
 
     // If we've already fallen through into a loop, don't fall through
-    // further, use a backup-location.
-    if (CurBlock->pred_size() > 1)
+    // further, use a backup-location. The check of a segmented stack is not a
+    // loop, but the block behind it has two predecessors.
+    const bool IsBehindCheck =
+        &*CurBlock == &PrologueBlock && &PrologueBlock != &MF->front();
+    if (CurBlock->pred_size() > (IsBehindCheck ? 2 : 1))
       return false;
 
     // Fall-through from entry to the next block. This is common at -O0 when
@@ -2494,7 +2513,7 @@ findPrologueEndLoc(const MachineFunction *MF) {
   // Only do this in the entry block, as we'll be giving it the scope line for
   // the function. Return IsEmptyPrologue==true if we've picked the first
   // instruction.
-  if (NonTrivialInst && NonTrivialInst->getParent() == &*MF->begin()) {
+  if (NonTrivialInst && NonTrivialInst->getParent() == &PrologueBlock) {
     IsEmptyPrologue = NonTrivialInst == &*MF->begin()->begin();
     return std::make_pair(NonTrivialInst, IsEmptyPrologue);
   }
