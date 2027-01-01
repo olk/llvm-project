@@ -1099,11 +1099,15 @@ void CodeGenModule::checkAliases() {
           cast<llvm::GlobalAlias>(Alias)->setAliasee(Aliasee);
       }
     }
-    // ifunc resolvers are usually implemented to run before sanitizer
-    // initialization. Disable instrumentation to prevent the ordering issue.
-    if (IsIFunc)
-      cast<llvm::Function>(Aliasee)->addFnAttr(
-          llvm::Attribute::DisableSanitizerInstrumentation);
+    if (IsIFunc) {
+      auto *Resolver = cast<llvm::Function>(Aliasee);
+      // ifunc resolvers are usually implemented to run before sanitizer
+      // initialization. Disable instrumentation to prevent the ordering issue.
+      Resolver->addFnAttr(llvm::Attribute::DisableSanitizerInstrumentation);
+      // In static programs, they can also run before the thread pointer is set.
+      // The stack check of -fsplit-stack needs it.
+      Resolver->removeFnAttr("split-stack");
+    }
   }
   if (!Error)
     return;
