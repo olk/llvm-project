@@ -16,6 +16,7 @@
 #include "lld/Common/Memory.h"
 #include "llvm/ADT/CachedHashString.h"
 #include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Object/ELF.h"
 #include "llvm/Support/Compiler.h"
@@ -271,8 +272,21 @@ public:
   // such functions and adjust their prologues.  This is very similar
   // to relocation. See https://gcc.gnu.org/wiki/SplitStacks for more
   // information.
-  template <typename ELFT>
   void adjustSplitStackFunctionPrologues(Ctx &, uint8_t *buf, uint8_t *end);
+
+  // Pairs of offset and callee.
+  using Calls = SmallVector<std::pair<uint64_t, Symbol *>, 0>;
+
+  // Return the calls of functions that were not compiled with -fsplit-stack.
+  Calls getOrdinaryCalls(Ctx &) const;
+
+  // Call adjust for each split-stack function that contains one of the calls,
+  // with the relocations of its calls of __morestack in the order of their
+  // offsets. Report an error if adjust returns false, because it does not know
+  // the function's prologue.
+  void forEachSplitStackCaller(
+      Ctx &, const Calls &calls,
+      llvm::function_ref<bool(Defined &, ArrayRef<Relocation *>)> adjust);
 
   template <typename T> llvm::ArrayRef<T> getDataAs() const {
     size_t s = content().size();

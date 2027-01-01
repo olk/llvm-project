@@ -131,6 +131,11 @@ bool TargetInfo::needsThunk(RelExpr expr, RelType type, const InputFile *file,
   return false;
 }
 
+void TargetInfo::adjustSplitStackPrologues(InputSection &sec, uint8_t *buf,
+                                           uint8_t *end) const {
+  sec.adjustSplitStackFunctionPrologues(ctx, buf, end);
+}
+
 bool TargetInfo::adjustPrologueForCrossSplitStack(uint8_t *loc, uint8_t *end,
                                                   uint8_t stOther) const {
   Err(ctx) << "target doesn't support split stacks";

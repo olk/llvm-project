@@ -9,6 +9,7 @@
 #include "InputFiles.h"
 #include "OutputSections.h"
 #include "RelocScan.h"
+#include "SymbolTable.h"
 #include "Symbols.h"
 #include "SyntheticSections.h"
 #include "Target.h"
@@ -67,9 +68,28 @@ bool elf::isAArch64BTILandingPad(Ctx &ctx, Symbol &s, int64_t a) {
 }
 
 namespace {
+// Defines __morestack_non_split, which libgcc only has on other targets.
+// Split-stack functions call it in place of __morestack, if they need stack for
+// ordinary code and we cannot change the size in their stack check.
+class MorestackNonSplitSection final : public SyntheticSection {
+public:
+  MorestackNonSplitSection(Ctx &ctx)
+      : SyntheticSection(ctx, ".text", SHT_PROGBITS,
+                         SHF_ALLOC | SHF_EXECINSTR | SHF_AARCH64_PURECODE, 16) {
+  }
+  bool isNeeded() const override { return sym; }
+  size_t getSize() const override { return 40; }
+  void writeTo(uint8_t *buf) override;
+  Symbol &getSymbol(const Relocation &morestackCall);
+
+private:
+  Defined *sym = nullptr;
+};
+
 class AArch64 : public TargetInfo {
 public:
   AArch64(Ctx &);
+  void initTargetSpecificSections() override;
   RelExpr getRelExpr(RelType type, const Symbol &s,
                      const uint8_t *loc) const override;
   RelType getDynRel(RelType type) const override;
@@ -91,8 +111,20 @@ public:
                 uint64_t val) const override;
   void relocateAlloc(InputSection &sec, uint8_t *buf) const override;
   void applyBranchToBranchOpt() const override;
+  void finalizeRelocScan() override;
+  void adjustSplitStackPrologues(InputSection &sec, uint8_t *buf,
+                                 uint8_t *end) const override;
 
 private:
+  bool adjustSplitStackCheck(InputSection &sec, const Defined &f,
+                             ArrayRef<Relocation *> morestackCalls);
+
+  // The instructions to replace in the stack checks of split-stack functions,
+  // as pairs of offset and new instruction.
+  DenseMap<const InputSection *, SmallVector<std::pair<uint64_t, uint32_t>, 0>>
+      splitStackPatches;
+  std::unique_ptr<MorestackNonSplitSection> morestackNonSplit;
+
   void relaxTlsGdToLe(uint8_t *loc, const Relocation &rel, uint64_t val) const;
   void relaxTlsGdToIe(uint8_t *loc, const Relocation &rel, uint64_t val) const;
   void relaxTlsIeToLe(uint8_t *loc, const Relocation &rel, uint64_t val) const;
@@ -1209,6 +1241,250 @@ void AArch64::relocateAlloc(InputSection &sec, uint8_t *buf) const {
 
     relocate(loc, rel, val);
   }
+}
+
+void AArch64::initTargetSpecificSections() {
+  if (ctx.arg.relocatable || none_of(ctx.objectFiles, [](ELFFileBase *file) {
+        return cast<ObjFile>(file)->splitStack;
+      }))
+    return;
+  morestackNonSplit = std::make_unique<MorestackNonSplitSection>(ctx);
+  ctx.inputSections.push_back(morestackNonSplit.get());
+}
+
+Symbol &MorestackNonSplitSection::getSymbol(const Relocation &morestackCall) {
+  if (!sym) {
+    sym = addSyntheticLocal(ctx, "__morestack_non_split", STT_FUNC, 0,
+                            getSize(), *this);
+    addSyntheticLocal(ctx, "$x", STT_NOTYPE, 0, 0, *this);
+    addReloc({morestackCall.expr, R_AARCH64_JUMP26, getSize() - 4, 0,
+              morestackCall.sym});
+  }
+  return *sym;
+}
+
+// A function needs stack down to x10 and continues at x12. If there is stack
+// for ordinary code as well, go to x12, else let __morestack do so on a new
+// stack segment. Only x10, x16, and x17 may change, because of the function's
+// arguments and the other operands of __morestack.
+void MorestackNonSplitSection::writeTo(uint8_t *buf) {
+  uint32_t size = alignTo(ctx.arg.splitStackAdjustSize, 16);
+  const uint32_t insns[] = {
+      0x52800010 | (size & 0xffff) << 5, // mov w16, #size & 0xffff
+      0x72a00010 | (size >> 16) << 5,    // movk w16, #size >> 16, lsl #16
+      0xcb10014a,                        // sub x10, x10, x16
+      0xd53bd050,                        // mrs x16, tpidr_el0
+      0xf9400610,                        // ldr x16, [x16, #8]
+      0xeb10015f,                        // cmp x10, x16
+      0x54000063,                        // b.lo 1f
+      0xaa0c03f0,                        // mov x16, x12
+      0xd61f0200,                        // br x16 (allowed by bti c)
+      0x14000000,                        // 1: b __morestack
+  };
+  for (auto [i, insn] : enumerate(insns))
+    write32le(buf + i * 4, insn);
+  ctx.target->relocateAlloc(*this, buf);
+}
+
+static bool isBranch(uint32_t insn) {
+  return (insn & 0x7c000000) == 0x14000000 || // b, bl
+         (insn & 0xfe000000) == 0x54000000 || // b.cond
+         (insn & 0x7c000000) == 0x34000000 || // cbz, cbnz, tbz, tbnz
+         (insn & 0x7e000000) == 0x74000000 || // cb
+         (insn & 0xfe000000) == 0xd6000000;   // br, blr, ret
+}
+
+// Change the stack check at the beginning of the split-stack function f, so
+// that there is also enough stack for ordinary code. Return false if there is
+// no stack check that we know:
+//   sub x10, sp, #size
+//   mrs x16, tpidr_el0
+//   ldr x16, [x16, #8]
+//   cmp x10, x16
+//   b.lo slow
+// The order can be different, there can be other instructions, and b.hs can
+// jump over the code of slow. Some sizes need other instructions than the sub.
+// For small sizes, GCC compares sp, and the code of slow sets x10. With
+// -frename-registers, GCC also uses other registers than x16.
+bool AArch64::adjustSplitStackCheck(InputSection &sec, const Defined &f,
+                                    ArrayRef<Relocation *> morestackCalls) {
+  ArrayRef<uint8_t> code = sec.content();
+  uint64_t end = std::min<uint64_t>(f.value + f.size, code.size());
+  std::optional<uint64_t> sub, cmp;
+  // The registers with the thread pointer and with the limit.
+  std::optional<uint32_t> tp, limit;
+  bool comparesSp = false;
+  uint64_t off = f.value;
+  for (; off + 4 <= end; off += 4) {
+    uint32_t insn = read32le(code.data() + off);
+    if ((insn & 0xffffffe0) == 0xd53bd040) // mrs tp, tpidr_el0
+      tp = insn & 31;
+    // ldr limit, [tp, #8]
+    else if (tp && (insn & 0xffffffe0) == (0xf9400400 | *tp << 5))
+      limit = insn & 31;
+    else if ((insn & 0xff8003ff) == 0xd10003ea) // sub x10, sp, #imm{, lsl #12}
+      sub = off;
+    else if (limit && insn == (0xeb00015f | *limit << 16)) // cmp x10, limit
+      cmp = off;
+    else if (limit && insn == (0xeb2063ff | *limit << 16)) { // cmp sp, limit
+      cmp = off;
+      comparesSp = true;
+    } else if (insn == 0x14000008 && !tp) // b #32 of an XRay sled
+      off += 28;
+    else if (isBranch(insn))
+      break;
+  }
+  // The last instruction has to be b.lo or b.hs.
+  if (!cmp || off + 4 > end ||
+      (read32le(code.data() + off) & 0xff00001e) != 0x54000002)
+    return false;
+
+  auto &patches = splitStackPatches[&sec];
+  if (sub && !comparesSp) {
+    uint32_t insn = read32le(code.data() + *sub);
+    uint64_t size = getBits(insn, 10, 21) << (getBits(insn, 22, 22) * 12);
+    size = alignTo(size + ctx.arg.splitStackAdjustSize, 16);
+    bool shift = size > 0xfff;
+    if (shift)
+      size = divideCeil(size, 0x1000);
+    if (size <= 0xfff) {
+      patches.emplace_back(*sub, 0xd10003ea | shift << 22 | size << 10);
+      return true;
+    }
+  }
+
+  // Always call __morestack_non_split.
+  patches.emplace_back(*cmp, 0xab1f03ff); // cmn xzr, xzr clears the carry flag
+  for (Relocation *rel : morestackCalls) {
+    if (auto *d = dyn_cast_or_null<Defined>(
+            ctx.symtab->find("__morestack_non_split")))
+      rel->sym = d;
+    else
+      rel->sym = &morestackNonSplit->getSymbol(*rel);
+    rel->expr = R_PC;
+  }
+  return true;
+}
+
+namespace {
+// Split-stack functions without a stack check that end with the call of a
+// function which can need more stack than their callers have checked for.
+struct TailCallers {
+  // Add f if it has a tail call. Return false if it has other calls.
+  bool add(const InputSection &sec, Defined &f);
+  // Return the calls of these functions in sec. Like getOrdinaryCalls, count
+  // all relocations, because a call can also take the address from the GOT.
+  InputSection::Calls getCallsIn(const InputSection &sec) const;
+
+  DenseMap<std::pair<const InputSection *, uint64_t>, Defined *> functions;
+  DenseSet<const InputSection *> sections;
+};
+} // namespace
+
+// Return the target of a b or bl without a relocation. With a relocation, the
+// offset of these instructions is zero.
+static std::optional<uint64_t> getBranchTarget(const uint8_t *code,
+                                               uint64_t off) {
+  uint32_t insn = read32le(code + off);
+  if ((insn & 0x7c000000) != 0x14000000 || !(insn & 0x3ffffff))
+    return std::nullopt;
+  return off + SignExtend64<28>((insn & 0x3ffffff) << 2);
+}
+
+bool TailCallers::add(const InputSection &sec, Defined &f) {
+  ArrayRef<uint8_t> code = sec.content();
+  uint64_t end = std::min<uint64_t>(f.value + f.size, code.size());
+  bool hasTailCall = false;
+  for (uint64_t off = f.value; off + 4 <= end; off += 4) {
+    uint32_t insn = read32le(code.data() + off);
+    if ((insn & 0xfc000000) == 0x94000000 || // bl
+        (insn & 0xfffffc1f) == 0xd63f0000)   // blr
+      return false;
+    uint64_t target = getBranchTarget(code.data(), off).value_or(end);
+    if (((insn & 0xfc000000) == 0x14000000 && // b
+         (target < f.value || target >= end)) ||
+        (insn & 0xfffffc1f) == 0xd61f0000) // br
+      hasTailCall = true;
+  }
+  if (hasTailCall) {
+    functions.try_emplace({&sec, f.value}, &f);
+    sections.insert(&sec);
+  }
+  return true;
+}
+
+InputSection::Calls TailCallers::getCallsIn(const InputSection &sec) const {
+  InputSection::Calls calls;
+  auto add = [&](uint64_t offset, const InputSection *isec, uint64_t value) {
+    if (Defined *f = functions.lookup({isec, value}))
+      calls.emplace_back(offset, f);
+  };
+  for (const Relocation &rel : sec.relocs())
+    if (auto *d = dyn_cast<Defined>(rel.sym))
+      add(rel.offset, d->section, d->value + rel.addend);
+  // The assembler resolves calls of local functions in the same section.
+  if (sections.contains(&sec)) {
+    ArrayRef<uint8_t> code = sec.content();
+    for (uint64_t off = 0; off + 4 <= code.size(); off += 4)
+      if (std::optional<uint64_t> target = getBranchTarget(code.data(), off))
+        add(off, &sec, *target);
+  }
+  return calls;
+}
+
+// Adjust split-stack functions before ThunkCreator replaces callees, because it
+// can also replace __morestack, and the callees tell which functions call
+// ordinary code.
+void AArch64::finalizeRelocScan() {
+  if (!morestackNonSplit)
+    return;
+
+  // GCC generates no stack check in a function without a frame, even if the
+  // function ends with a call. If this is a call of ordinary code, handle the
+  // calls of the function like those of ordinary code.
+  DenseSet<std::pair<const InputSection *, uint64_t>> visited;
+  TailCallers tailCallers;
+  auto adjustCallers = [&](auto getCalls) {
+    for (ELFFileBase *file : ctx.objectFiles) {
+      if (!cast<ObjFile>(file)->splitStack)
+        continue;
+      for (InputSection *sec : file->getSections()) {
+        if (!sec || sec->kind() != InputSection::Regular || !sec->isLive() ||
+            !(sec->flags & SHF_EXECINSTR))
+          continue;
+        sec->forEachSplitStackCaller(
+            ctx, getCalls(*sec),
+            [&](Defined &f, ArrayRef<Relocation *> morestackCalls) {
+              if (!visited.insert({sec, f.value}).second)
+                return true;
+              if (morestackCalls.empty())
+                return tailCallers.add(*sec, f);
+              return adjustSplitStackCheck(*sec, f, morestackCalls);
+            });
+      }
+    }
+  };
+  adjustCallers(
+      [&](const InputSection &sec) { return sec.getOrdinaryCalls(ctx); });
+  while (!tailCallers.functions.empty()) {
+    TailCallers callees = std::move(tailCallers);
+    tailCallers = {};
+    adjustCallers(
+        [&](const InputSection &sec) { return callees.getCallsIn(sec); });
+  }
+
+  if (morestackNonSplit->isNeeded() && !morestackNonSplit->getParent())
+    Err(ctx) << "the linker script discards the section .text of "
+                "__morestack_non_split";
+}
+
+void AArch64::adjustSplitStackPrologues(InputSection &sec, uint8_t *buf,
+                                        uint8_t *end) const {
+  auto it = splitStackPatches.find(&sec);
+  if (it == splitStackPatches.end())
+    return;
+  for (auto [offset, insn] : it->second)
+    write32le(buf + offset, insn);
 }
 
 static std::optional<uint64_t> getControlTransferAddend(InputSection &is,

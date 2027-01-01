@@ -1244,7 +1244,7 @@ void InputSection::relocateNonAlloc(Ctx &ctx, uint8_t *buf) {
 template <class ELFT>
 void InputSection::relocate(Ctx &ctx, uint8_t *buf, uint8_t *bufEnd) {
   if ((flags & SHF_EXECINSTR) && LLVM_UNLIKELY(getFile()->splitStack))
-    adjustSplitStackFunctionPrologues<ELFT>(ctx, buf, bufEnd);
+    ctx.target->adjustSplitStackPrologues(*this, buf, bufEnd);
 
   if (flags & SHF_ALLOC) {
     ctx.target->relocateAlloc(*this, buf);
@@ -1270,88 +1270,20 @@ ArrayRef<uint8_t> elf::getMorestackNonSplitCode(Ctx &ctx) {
   return sec->content().drop_front(d->value).take_front(d->size);
 }
 
-// For each function-defining prologue, find any calls to __morestack,
-// and replace them with calls to __morestack_non_split.
-static void switchMorestackCallsToMorestackNonSplit(
-    Ctx &ctx, const InputSection &sec, const uint8_t *buf, const uint8_t *end,
-    DenseSet<Defined *> &prologues,
-    SmallVector<Relocation *, 0> &morestackCalls) {
-
-  // If the target adjusted a function's prologue, all calls to
-  // __morestack inside that function should be switched to
-  // __morestack_non_split.
-  Symbol *moreStackNonSplit = ctx.symtab->find("__morestack_non_split");
-  if (!moreStackNonSplit) {
-    ErrAlways(ctx) << "mixing split-stack objects requires a definition of "
-                      "__morestack_non_split";
-    return;
-  }
-
-  ArrayRef<uint8_t> nonSplitCode = getMorestackNonSplitCode(ctx);
-
-  // Sort both collections to compare addresses efficiently.
-  llvm::sort(morestackCalls, [](const Relocation *l, const Relocation *r) {
-    return l->offset < r->offset;
-  });
-  std::vector<Defined *> functions(prologues.begin(), prologues.end());
-  llvm::sort(functions, [](const Defined *l, const Defined *r) {
-    return l->value < r->value;
-  });
-
-  auto it = morestackCalls.begin();
-  for (Defined *f : functions) {
-    // Find the first call to __morestack within the function.
-    while (it != morestackCalls.end() && (*it)->offset < f->value)
-      ++it;
-    // Adjust all calls inside the function.
-    while (it != morestackCalls.end() && (*it)->offset < f->value + f->size) {
-      if (!ctx.target->supportsMorestackNonSplit(buf + (*it)->offset + 4, end,
-                                                 nonSplitCode))
-        Err(ctx) << &sec << ": " << f->getName()
-                 << " (with -fsplit-stack) calls code without -fsplit-stack, "
-                    "but __morestack_non_split does not support variadic "
-                    "functions with -fcf-protection=branch";
-      (*it)->sym = moreStackNonSplit;
-      ++it;
-    }
-  }
-}
-
-static bool enclosingPrologueAttempted(uint64_t offset,
-                                       const DenseSet<Defined *> &prologues) {
-  for (Defined *f : prologues)
-    if (f->value <= offset && offset < f->value + f->size)
-      return true;
-  return false;
-}
-
-// If a function compiled for split stack calls a function not
-// compiled for split stack, then the caller needs its prologue
-// adjusted to ensure that the called function will have enough stack
-// available. Find those functions, and adjust their prologues.
-template <class ELFT>
-void InputSection::adjustSplitStackFunctionPrologues(Ctx &ctx, uint8_t *buf,
-                                                     uint8_t *end) {
-  DenseSet<Defined *> prologues;
-  SmallVector<Relocation *, 0> morestackCalls;
-  SmallVector<std::pair<Defined *, Symbol *>, 0> failures;
-
-  for (Relocation &rel : relocs()) {
-    // Ignore calls into the split-stack api.
-    if (rel.sym->getName().starts_with("__morestack")) {
-      if (rel.sym->getName() == "__morestack")
-        morestackCalls.push_back(&rel);
-      continue;
-    }
-
-    // The call of __fentry__ precedes the stack check.
-    if (rel.sym->getName() == "__fentry__")
+InputSection::Calls InputSection::getOrdinaryCalls(Ctx &ctx) const {
+  Calls calls;
+  for (const Relocation &rel : relocs()) {
+    const Symbol &sym = *rel.sym;
+    // Ignore calls into the split-stack api. The call of __fentry__ precedes
+    // the stack check.
+    if (sym.getName().starts_with("__morestack") ||
+        sym.getName() == "__fentry__")
       continue;
 
     // A relocation to non-function isn't relevant. Sometimes
     // __morestack is not marked as a function, so this check comes
     // after the name check.
-    if (rel.sym->type != STT_FUNC)
+    if (sym.type != STT_FUNC)
       continue;
 
     // If the callee's-file was compiled with split stack, nothing to do.  In
@@ -1366,32 +1298,92 @@ void InputSection::adjustSplitStackFunctionPrologues(Ctx &ctx, uint8_t *buf,
             file && file->splitStack)
           continue;
 
-    if (enclosingPrologueAttempted(rel.offset, prologues))
+    calls.emplace_back(rel.offset, rel.sym);
+  }
+  return calls;
+}
+
+// If a function compiled for split stack calls a function not
+// compiled for split stack, then the caller needs its prologue
+// adjusted to ensure that the called function will have enough stack
+// available. Find those functions, and adjust their prologues.
+void InputSection::forEachSplitStackCaller(
+    Ctx &ctx, const Calls &ordinaryCalls,
+    function_ref<bool(Defined &, ArrayRef<Relocation *>)> adjust) {
+  if (ordinaryCalls.empty())
+    return;
+
+  // The functions to adjust, each with the first callee that needs it.
+  SmallVector<std::pair<Defined *, Symbol *>, 0> callers;
+  for (auto [offset, callee] : ordinaryCalls) {
+    // Start with the last caller, because it is usually the one.
+    if (any_of(reverse(callers), [offset = offset](const auto &caller) {
+          Defined *f = caller.first;
+          return f->value <= offset && offset < f->value + f->size;
+        }))
       continue;
 
-    if (Defined *f = getEnclosingFunction(rel.offset)) {
-      prologues.insert(f);
-      if (!ctx.target->adjustPrologueForCrossSplitStack(buf + f->value, end,
-                                                        f->stOther))
-        failures.emplace_back(f, rel.sym);
-    }
+    if (Defined *f = getEnclosingFunction(offset))
+      callers.emplace_back(f, callee);
   }
 
-  for (auto [f, callee] : failures) {
+  SmallVector<Relocation *, 0> morestackCalls;
+  for (Relocation &rel : relocs())
+    if (rel.sym->getName() == "__morestack")
+      morestackCalls.push_back(&rel);
+  llvm::sort(morestackCalls, [](const Relocation *l, const Relocation *r) {
+    return l->offset < r->offset;
+  });
+  auto firstCallFrom = [&](uint64_t offset) {
+    return partition_point(morestackCalls, [=](const Relocation *rel) {
+      return rel->offset < offset;
+    });
+  };
+  for (auto [f, callee] : callers) {
+    ArrayRef<Relocation *> calls(firstCallFrom(f->value),
+                                 firstCallFrom(f->value + f->size));
+    if (adjust(*f, calls))
+      continue;
     // An object with a .note.GNU-no-split-stack section has functions without a
     // stack check. A function that calls __morestack is not one of them.
-    bool hasCheck = any_of(morestackCalls, [f = f](const Relocation *rel) {
-      return f->value <= rel->offset && rel->offset < f->value + f->size;
-    });
-    if (hasCheck || !getFile()->someNoSplitStack)
+    if (!calls.empty() || !getFile()->someNoSplitStack)
       Err(ctx) << this << ": " << f->getName() << " (with -fsplit-stack) calls "
                << callee->getName()
                << " (without -fsplit-stack), but couldn't adjust its prologue";
   }
+}
 
-  if (ctx.target->needsMoreStackNonSplit)
-    switchMorestackCallsToMorestackNonSplit(ctx, *this, buf, end, prologues,
-                                            morestackCalls);
+void InputSection::adjustSplitStackFunctionPrologues(Ctx &ctx, uint8_t *buf,
+                                                     uint8_t *end) {
+  // If the target adjusts a function's prologue, all calls to
+  // __morestack inside that function should be switched to
+  // __morestack_non_split.
+  Symbol *moreStackNonSplit = nullptr;
+  ArrayRef<uint8_t> nonSplitCode;
+  if (ctx.target->needsMoreStackNonSplit) {
+    moreStackNonSplit = ctx.symtab->find("__morestack_non_split");
+    if (!moreStackNonSplit)
+      ErrAlways(ctx) << "mixing split-stack objects requires a definition of "
+                        "__morestack_non_split";
+    nonSplitCode = getMorestackNonSplitCode(ctx);
+  }
+
+  auto adjust = [&](Defined &f, ArrayRef<Relocation *> calls) {
+    if (moreStackNonSplit) {
+      for (Relocation *rel : calls) {
+        if (!ctx.target->supportsMorestackNonSplit(buf + rel->offset + 4, end,
+                                                   nonSplitCode))
+          Err(ctx) << this << ": " << f.getName()
+                   << " (with -fsplit-stack) calls code without -fsplit-stack, "
+                      "but __morestack_non_split does not support variadic "
+                      "functions with -fcf-protection=branch";
+        rel->sym = moreStackNonSplit;
+      }
+    }
+    return ctx.target->adjustPrologueForCrossSplitStack(buf + f.value, end,
+                                                        f.stOther);
+  };
+  forEachSplitStackCaller(ctx, getOrdinaryCalls(ctx), adjust);
 }
 
 template <class ELFT> void InputSection::writeTo(Ctx &ctx, uint8_t *buf) {

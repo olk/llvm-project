@@ -77,6 +77,12 @@ public:
   // a value of 0 means range extension thunks are not supported.
   virtual uint32_t getThunkSectionSpacing() const { return 0; }
 
+  // Adjust the prologues of the functions in sec that were compiled with
+  // -fsplit-stack and call functions compiled without. buf is the output of sec
+  // and not yet relocated.
+  virtual void adjustSplitStackPrologues(InputSection &sec, uint8_t *buf,
+                                         uint8_t *end) const;
+
   // The function with a prologue starting at Loc was compiled with
   // -fsplit-stack and it calls a function compiled without. Adjust the prologue
   // to do the right thing. See https://gcc.gnu.org/wiki/SplitStacks.
