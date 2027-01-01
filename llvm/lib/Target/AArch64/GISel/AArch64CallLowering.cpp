@@ -653,12 +653,13 @@ bool AArch64CallLowering::fallBackToDAGISel(const MachineFunction &MF) const {
       Attrs.hasStreamingCompatibleInterface())
     return true;
 
-  // Only SelectionDAG can lower the dynamic allocas of split-stack functions.
+  // Only SelectionDAG can lower va_start and the dynamic allocas of split-stack
+  // functions.
   if (MF.shouldSplitStack() &&
-      any_of(instructions(F), [](const Instruction &I) {
-        auto *Alloca = dyn_cast<AllocaInst>(&I);
-        return Alloca && !Alloca->isStaticAlloca();
-      }))
+      (F.isVarArg() || any_of(instructions(F), [](const Instruction &I) {
+         auto *Alloca = dyn_cast<AllocaInst>(&I);
+         return Alloca && !Alloca->isStaticAlloca();
+       })))
     return true;
 
   auto OptLevel = MF.getTarget().getOptLevel();

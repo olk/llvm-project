@@ -10089,6 +10089,19 @@ SDValue AArch64TargetLowering::LowerFormalArguments(
       FuncInfo->setVarArgsStackOffset(VarArgsOffset);
       FuncInfo->setVarArgsStackIndex(
           MFI.CreateFixedObject(4, VarArgsOffset, true));
+
+      // The prologue of a split-stack function leaves the address of the stack
+      // arguments in a register. If the function needs a new stack segment,
+      // __morestack only copies the fixed arguments to it.
+      if (MF.shouldSplitStack() && Subtarget->isTargetSplitStack()) {
+        Register LiveIn = MF.addLiveIn(AArch64FrameLowering::VarArgsReg,
+                                       &AArch64::GPR64RegClass);
+        Register Reg =
+            MF.getRegInfo().createVirtualRegister(&AArch64::GPR64RegClass);
+        SDValue Pointer = DAG.getCopyFromReg(Chain, DL, LiveIn, MVT::i64);
+        Chain = DAG.getCopyToReg(Pointer.getValue(1), DL, Reg, Pointer);
+        FuncInfo->setSplitStackVarArgsReg(Reg);
+      }
     }
 
     if (MFI.hasMustTailInVarArgFunc()) {
@@ -14163,7 +14176,13 @@ SDValue AArch64TargetLowering::LowerAAPCS_VASTART(SDValue Op,
 
   // void *__stack at offset 0
   unsigned Offset = 0;
-  SDValue Stack = DAG.getFrameIndex(FuncInfo->getVarArgsStackIndex(), PtrVT);
+  SDValue Stack;
+  if (Register StackArgs = FuncInfo->getSplitStackVarArgsReg())
+    Stack = DAG.getMemBasePlusOffset(
+        DAG.getCopyFromReg(Chain, DL, StackArgs, PtrVT),
+        TypeSize::getFixed(FuncInfo->getVarArgsStackOffset()), DL);
+  else
+    Stack = DAG.getFrameIndex(FuncInfo->getVarArgsStackIndex(), PtrVT);
   Stack = DAG.getZExtOrTrunc(Stack, DL, PtrMemVT);
   MemOps.push_back(DAG.getStore(Chain, DL, Stack, VAList,
                                 MachinePointerInfo(SV), Align(PtrSize)));

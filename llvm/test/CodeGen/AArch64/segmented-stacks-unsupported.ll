@@ -44,12 +44,14 @@ define void @ordinary() {
 ; CHECK: error: {{.*}}in function shared_za {{.*}}: segmented stacks do not support functions that use the ZA or ZT0 state of their callers
 ; CHECK: error: {{.*}}in function shared_zt0 {{.*}}: segmented stacks do not support functions that use the ZA or ZT0 state of their callers
 ; CHECK: error: {{.*}}in function agnostic_za {{.*}}: segmented stacks do not support functions that use the ZA or ZT0 state of their callers
+; CHECK: error: {{.*}}in function forward {{.*}}: segmented stacks do not support functions that forward variadic arguments and need {{[0-9]+}} bytes of stack
 ; CHECK: error: {{.*}}in function load_hardening {{.*}}: segmented stacks do not support speculative load hardening
 ; CHECK: error: {{.*}}in function shadow_call_stack {{.*}}: segmented stacks do not support a shadow call stack
 ; CHECK-NOT: error:
 
 declare void @dummy_use(ptr)
 declare { i64, i64, i64 } @three()
+declare void @variadic(ptr, ...)
 
 define preserve_mostcc void @preserve_most() "split-stack" {
   %mem = alloca i32
@@ -124,6 +126,13 @@ define void @agnostic_za() "split-stack" "aarch64_za_state_agnostic" {
   ret void
 }
 
+define void @forward(ptr %this, ...) "split-stack" {
+  %mem = alloca [1000 x i8]
+  call void @dummy_use(ptr %mem)
+  musttail call void (ptr, ...) @variadic(ptr %this, ...)
+  ret void
+}
+
 define void @load_hardening() "split-stack" speculative_load_hardening {
   %mem = alloca i32
   store volatile i32 0, ptr %mem
@@ -175,9 +184,25 @@ define void @call_saved() "split-stack" "target-features"="+call-saved-x9" {
 
 ;--- reserved.ll
 ; CHECK: error: {{.*}}in function reserved {{.*}}: segmented stacks need X11, but it is a reserved register
+; CHECK: error: {{.*}}in function reserved_varargs {{.*}}: segmented stacks need X9, but it is a reserved register
 ; CHECK-NOT: error:
 
+declare void @llvm.va_start.p0(ptr)
+
 define void @reserved() "split-stack" "target-features"="+reserve-x11" {
+  %mem = alloca i32
+  store volatile i32 0, ptr %mem
+  ret void
+}
+
+define void @reserved_varargs(...) "split-stack" "target-features"="+reserve-x9" {
+  %args = alloca [32 x i8], align 8
+  call void @llvm.va_start.p0(ptr %args)
+  ret void
+}
+
+; Only variadic functions use X9.
+define void @reserved_x9() "split-stack" "target-features"="+reserve-x9" {
   %mem = alloca i32
   store volatile i32 0, ptr %mem
   ret void

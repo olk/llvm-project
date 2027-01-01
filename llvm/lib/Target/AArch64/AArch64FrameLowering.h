@@ -13,6 +13,7 @@
 #ifndef LLVM_LIB_TARGET_AARCH64_AARCH64FRAMELOWERING_H
 #define LLVM_LIB_TARGET_AARCH64_AARCH64FRAMELOWERING_H
 
+#include "MCTargetDesc/AArch64MCTargetDesc.h"
 #include "llvm/CodeGen/MachineOptimizationRemarkEmitter.h"
 #include "llvm/CodeGen/TargetFrameLowering.h"
 #include "llvm/Support/TypeSize.h"
@@ -33,6 +34,10 @@ class AArch64FrameLowering : public TargetFrameLowering {
 public:
   /// The stack limit of segmented stacks is at this offset from TPIDR_EL0.
   static constexpr unsigned StackLimitOffset = 8;
+
+  /// The prologue of a split-stack function passes the address of the stack
+  /// arguments to va_start in this register.
+  static constexpr MCPhysReg VarArgsReg = AArch64::X9;
 
   explicit AArch64FrameLowering()
       : TargetFrameLowering(StackGrowsDown, Align(16), 0, Align(16),

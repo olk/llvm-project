@@ -920,9 +920,11 @@ AArch64FrameLowering::findScratchNonCalleeSaveRegister(MachineBasicBlock *MBB,
 
   // If MBB is an entry block, use X9 as the scratch register
   // preserve_none functions may be using X9 to pass arguments,
-  // so prefer to pick an available register below.
+  // so prefer to pick an available register below. The same applies to variadic
+  // split-stack functions, which find their stack arguments through X9.
   if (&MF->front() == MBB &&
-      MF->getFunction().getCallingConv() != CallingConv::PreserveNone)
+      MF->getFunction().getCallingConv() != CallingConv::PreserveNone &&
+      !MF->getInfo<AArch64FunctionInfo>()->getSplitStackVarArgsReg())
     return AArch64::X9;
 
   const AArch64Subtarget &Subtarget = MF->getSubtarget<AArch64Subtarget>();
@@ -1344,8 +1346,9 @@ static std::string getSplitStackError(const MachineFunction &MF) {
   }
   if (Subtarget.hasCustomCallingConv())
     return "segmented stacks do not support additional callee-saved registers";
-  for (unsigned Reg : {10, 11, 12})
-    if (Subtarget.isXRegisterReserved(Reg))
+  for (unsigned Reg : {9, 10, 11, 12})
+    if (Subtarget.isXRegisterReserved(Reg) &&
+        (Reg != 9 || AFI.getSplitStackVarArgsReg()))
       return "segmented stacks need X" + utostr(Reg) +
              ", but it is a reserved register";
 
@@ -1417,6 +1420,7 @@ AArch64FrameLowering::getMaxStackUse(const MachineFunction &MF) const {
 ///         sub   x10, sp, #stack size
 ///         mrs   x16, tpidr_el0
 ///         ldr   x16, [x16, #8]
+///         mov   x9, sp           // in variadic functions
 ///         cmp   x10, x16
 ///         b.lo  slow
 /// entry:  ...
@@ -1439,9 +1443,28 @@ void AArch64FrameLowering::adjustForSegmentedStacks(
 
   assert(MFI.getSavePoints().empty() && "Shrink-wrapping not supported yet");
 
+  // The prologue can have several blocks if it probes the stack.
+  MachineBasicBlock &EntryMBB = MF.front();
+
+  // A variadic function finds its stack arguments through this register. They
+  // are not at the stack pointer if __morestack calls the function.
+  const bool UsesVarArgsReg = AFI.getSplitStackVarArgsReg().isValid();
+  if (UsesVarArgsReg)
+    EntryMBB.removeLiveIn(VarArgsReg);
+  auto SetVarArgsReg = [&](MachineBasicBlock &MBB,
+                           MachineBasicBlock::iterator MBBI) {
+    if (UsesVarArgsReg)
+      BuildMI(MBB, MBBI, DebugLoc(), TII.get(AArch64::ADDXri), VarArgsReg)
+          .addReg(AArch64::SP)
+          .addImm(0)
+          .addImm(0)
+          .setMIFlag(MachineInstr::FrameSetup);
+  };
+
   auto DiagnoseUnsupported = [&](const Twine &Msg) {
     F.getContext().diagnose(
         DiagnosticInfoUnsupported(F, Msg, F.getSubprogram()));
+    SetVarArgsReg(EntryMBB, EntryMBB.begin());
   };
 
   if (!Subtarget.isTargetSplitStack())
@@ -1459,17 +1482,12 @@ void AArch64FrameLowering::adjustForSegmentedStacks(
                                  "that forward variadic arguments and need " +
                                  Twine(StackUse.getFixed()) +
                                  " bytes of stack");
-    return;
+    return SetVarArgsReg(EntryMBB, EntryMBB.begin());
   }
 
   if (std::string Error = getSplitStackError(MF); !Error.empty())
     return DiagnoseUnsupported(Error);
-  if (F.isVarArg())
-    return DiagnoseUnsupported(
-        "segmented stacks do not support variadic functions on this target");
 
-  // The prologue can have several blocks if it probes the stack.
-  MachineBasicBlock &EntryMBB = MF.front();
   MachineBasicBlock *MorestackMBB = MF.CreateMachineBasicBlock();
   MachineBasicBlock *CheckMBB = MF.CreateMachineBasicBlock();
   for (const auto &LI : EntryMBB.liveins()) {
@@ -1477,6 +1495,10 @@ void AArch64FrameLowering::adjustForSegmentedStacks(
     CheckMBB->addLiveIn(LI);
   }
   MorestackMBB->addLiveIn(AArch64::X10);
+  if (UsesVarArgsReg) {
+    MorestackMBB->addLiveIn(VarArgsReg);
+    EntryMBB.addLiveIn(VarArgsReg);
+  }
   MF.push_front(MorestackMBB);
   MF.push_front(CheckMBB);
 
@@ -1513,6 +1535,7 @@ void AArch64FrameLowering::adjustForSegmentedStacks(
       .addReg(AArch64::X16)
       .addImm(StackLimitOffset / 8)
       .setMIFlag(Flag);
+  SetVarArgsReg(*CheckMBB, CheckMBB->end());
   BuildMI(CheckMBB, DL, TII.get(AArch64::SUBSXrs), AArch64::XZR)
       .addReg(AArch64::X10)
       .addReg(AArch64::X16, RegState::Kill)

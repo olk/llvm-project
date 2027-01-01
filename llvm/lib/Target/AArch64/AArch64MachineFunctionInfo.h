@@ -115,6 +115,10 @@ class AArch64FunctionInfo final : public MachineFunctionInfo {
   /// registers.
   unsigned VarArgsFPRSize = 0;
 
+  /// If the function uses segmented stacks and va_start, this virtual register
+  /// holds the address of the arguments on the stack segment of the caller.
+  Register SplitStackVarArgsReg;
+
   /// The stack slots used to add space between FPR and GPR accesses when using
   /// hazard padding. StackHazardCSRSlotIndex is added between GPR and FPR CSRs.
   /// StackHazardSlotIndex is added between (sorted) stack objects.
@@ -495,6 +499,9 @@ public:
 
   unsigned getVarArgsFPRSize() const { return VarArgsFPRSize; }
   void setVarArgsFPRSize(unsigned Size) { VarArgsFPRSize = Size; }
+
+  Register getSplitStackVarArgsReg() const { return SplitStackVarArgsReg; }
+  void setSplitStackVarArgsReg(Register Reg) { SplitStackVarArgsReg = Reg; }
 
   bool hasStackHazardSlotIndex() const {
     return StackHazardSlotIndex != std::numeric_limits<int>::max();
