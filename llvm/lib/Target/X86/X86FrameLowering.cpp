@@ -735,13 +735,17 @@ bool X86FrameLowering::stackProbeFunctionModifiesSP() const {
 
 void X86FrameLowering::inlineStackProbe(MachineFunction &MF,
                                         MachineBasicBlock &PrologMBB) const {
-  auto Where = llvm::find_if(PrologMBB, [](MachineInstr &MI) {
-    return MI.getOpcode() == X86::STACKALLOC_W_PROBING;
-  });
-  if (Where != PrologMBB.end()) {
-    DebugLoc DL = PrologMBB.findDebugLoc(Where);
-    emitStackProbeInline(MF, PrologMBB, Where, DL, true);
-    Where->eraseFromParent();
+  // A probe loop splits the block, so find the instructions first.
+  SmallVector<MachineInstr *, 2> Allocs;
+  for (MachineInstr &MI : PrologMBB)
+    if (MI.getOpcode() == X86::STACKALLOC_W_PROBING)
+      Allocs.push_back(&MI);
+
+  for (MachineInstr *Alloc : Allocs) {
+    MachineBasicBlock &MBB = *Alloc->getParent();
+    DebugLoc DL = MBB.findDebugLoc(Alloc->getIterator());
+    emitStackProbeInline(MF, MBB, Alloc, DL, true);
+    Alloc->eraseFromParent();
   }
 }
 
@@ -755,6 +759,31 @@ void X86FrameLowering::emitStackProbeInline(MachineFunction &MF,
     emitStackProbeInlineWindowsCoreCLR64(MF, MBB, MBBI, DL, InProlog);
   else
     emitStackProbeInlineGeneric(MF, MBB, MBBI, DL, InProlog);
+}
+
+/// Returns a register for the bound of a loop that probes the stack in front of
+/// \p MBBI, or no register if the function still needs the values in all of
+/// them. They may hold arguments, and some functions preserve all registers.
+static MCRegister findProbeLoopRegister(const MachineBasicBlock &MBB,
+                                        MachineBasicBlock::const_iterator MBBI,
+                                        const X86Subtarget &STI) {
+  LivePhysRegs LiveRegs(*STI.getRegisterInfo());
+  LiveRegs.addLiveOuts(MBB);
+  for (const MachineInstr &MI : reverse(make_range(MBBI, MBB.end())))
+    if (!MI.isDebugInstr())
+      LiveRegs.stepBackward(MI);
+
+  // Do not use registers that functions usually preserve, even if the prologue
+  // has already saved them: the unwind information does not say so yet.
+  static constexpr MCPhysReg Regs64[] = {X86::R11, X86::R10, X86::RAX,
+                                         X86::RCX, X86::RDX, X86::RSI,
+                                         X86::RDI, X86::R8,  X86::R9};
+  static constexpr MCPhysReg Regs32[] = {X86::EAX, X86::ECX, X86::EDX};
+  const MachineRegisterInfo &MRI = MBB.getParent()->getRegInfo();
+  for (MCPhysReg Reg : STI.is64Bit() ? ArrayRef(Regs64) : ArrayRef(Regs32))
+    if (LiveRegs.available(MRI, Reg))
+      return getX86SubSuperRegister(Reg, STI.isTarget64BitLP64() ? 64 : 32);
+  return MCRegister();
 }
 
 void X86FrameLowering::emitStackProbeInlineGeneric(
@@ -774,12 +803,17 @@ void X86FrameLowering::emitStackProbeInlineGeneric(
   uint64_t MaxAlign =
       TRI->hasStackRealignment(MF) ? calculateMaxStackAlign(MF) : 0;
 
-  // Synthesize a loop or unroll it, depending on the number of iterations.
+  // Synthesize a loop or unroll it, depending on the number of iterations. Also
+  // unroll it if there is no register for the bound of the loop.
+  MCRegister FinalStackProbed;
+  if (Offset > ProbeChunk)
+    FinalStackProbed = findProbeLoopRegister(MBB, MBBI, STI);
+
   // BuildStackAlignAND ensures that only MaxAlign % StackProbeSize bits left
   // between the unaligned rsp and current rsp.
-  if (Offset > ProbeChunk) {
-    emitStackProbeInlineGenericLoop(MF, MBB, MBBI, DL, Offset,
-                                    MaxAlign % StackProbeSize);
+  if (FinalStackProbed) {
+    emitStackProbeInlineGenericLoop(
+        MF, MBB, MBBI, DL, Offset, MaxAlign % StackProbeSize, FinalStackProbed);
   } else {
     emitStackProbeInlineGenericBlock(MF, MBB, MBBI, DL, Offset,
                                      MaxAlign % StackProbeSize);
@@ -883,7 +917,7 @@ void X86FrameLowering::emitStackProbeInlineGenericBlock(
 void X86FrameLowering::emitStackProbeInlineGenericLoop(
     MachineFunction &MF, MachineBasicBlock &MBB,
     MachineBasicBlock::iterator MBBI, const DebugLoc &DL, uint64_t Offset,
-    uint64_t AlignOffset) const {
+    uint64_t AlignOffset, Register FinalStackProbed) const {
   assert(Offset && "null offset");
 
   assert(MBB.computeRegisterLiveness(TRI, X86::EFLAGS, MBBI) !=
@@ -923,10 +957,6 @@ void X86FrameLowering::emitStackProbeInlineGenericLoop(
   MachineFunction::iterator MBBIter = ++MBB.getIterator();
   MF.insert(MBBIter, testMBB);
   MF.insert(MBBIter, tailMBB);
-
-  Register FinalStackProbed = Uses64BitFramePtr ? X86::R11
-                              : Is64Bit         ? X86::R11D
-                                                : X86::EAX;
 
   // save loop bound
   {
@@ -1428,150 +1458,51 @@ void X86FrameLowering::BuildStackAlignAND(MachineBasicBlock &MBB,
                                           MachineBasicBlock::iterator MBBI,
                                           const DebugLoc &DL, Register Reg,
                                           uint64_t MaxAlign) const {
-  uint64_t Val = -MaxAlign;
-  unsigned AndOp = getANDriOpcode(Uses64BitFramePtr, Val);
+  auto BuildAND = [&](uint64_t Alignment) {
+    const uint64_t Val = -Alignment;
+    BuildMI(MBB, MBBI, DL, TII.get(getANDriOpcode(Uses64BitFramePtr, Val)), Reg)
+        .addReg(Reg)
+        .addImm(Val)
+        .setMIFlag(MachineInstr::FrameSetup)
+        .setOperandDead(3); // implicit-def $eflags
+  };
 
-  MachineFunction &MF = *MBB.getParent();
-  const X86Subtarget &STI = MF.getSubtarget<X86Subtarget>();
+  const MachineFunction &MF = *MBB.getParent();
   const X86TargetLowering &TLI = *STI.getTargetLowering();
   const uint64_t StackProbeSize = TLI.getStackProbeSize(MF);
-  const bool EmitInlineStackProbe = TLI.hasInlineStackProbe(MF);
 
   // We want to make sure that (in worst case) less than StackProbeSize bytes
   // are not probed after the AND. This assumption is used in
   // emitStackProbeInlineGeneric.
-  if (Reg == StackPtr && EmitInlineStackProbe && MaxAlign >= StackProbeSize) {
-    {
-      NumFrameLoopProbe++;
-      MachineBasicBlock *entryMBB =
-          MF.CreateMachineBasicBlock(MBB.getBasicBlock());
-      MachineBasicBlock *headMBB =
-          MF.CreateMachineBasicBlock(MBB.getBasicBlock());
-      MachineBasicBlock *bodyMBB =
-          MF.CreateMachineBasicBlock(MBB.getBasicBlock());
-      MachineBasicBlock *footMBB =
-          MF.CreateMachineBasicBlock(MBB.getBasicBlock());
+  if (Reg == StackPtr && TLI.hasInlineStackProbe(MF) &&
+      MaxAlign >= StackProbeSize) {
+    // Aligning to a page skips less than a page.
+    const uint64_t PageAlign = llvm::bit_floor(StackProbeSize);
+    BuildAND(PageAlign);
+    probeStackTop(MBB, MBBI, DL);
+    if (MaxAlign == PageAlign)
+      return;
 
-      MachineFunction::iterator MBBIter = MBB.getIterator();
-      MF.insert(MBBIter, entryMBB);
-      MF.insert(MBBIter, headMBB);
-      MF.insert(MBBIter, bodyMBB);
-      MF.insert(MBBIter, footMBB);
-      const unsigned MovMIOpc = Is64Bit ? X86::MOV64mi32 : X86::MOV32mi;
-      Register FinalStackProbed = Uses64BitFramePtr ? X86::R11
-                                  : Is64Bit         ? X86::R11D
-                                                    : X86::EAX;
-
-      // Setup entry block
-      {
-
-        entryMBB->splice(entryMBB->end(), &MBB, MBB.begin(), MBBI);
-        BuildMI(entryMBB, DL, TII.get(TargetOpcode::COPY), FinalStackProbed)
-            .addReg(StackPtr)
-            .setMIFlag(MachineInstr::FrameSetup);
-        MachineInstr *MI =
-            BuildMI(entryMBB, DL, TII.get(AndOp), FinalStackProbed)
-                .addReg(FinalStackProbed)
-                .addImm(Val)
-                .setMIFlag(MachineInstr::FrameSetup);
-
-        // The EFLAGS implicit def is dead.
-        MI->getOperand(3).setIsDead();
-
-        BuildMI(entryMBB, DL,
-                TII.get(Uses64BitFramePtr ? X86::CMP64rr : X86::CMP32rr))
-            .addReg(FinalStackProbed)
-            .addReg(StackPtr)
-            .setMIFlag(MachineInstr::FrameSetup);
-        BuildMI(entryMBB, DL, TII.get(X86::JCC_1))
-            .addMBB(&MBB)
-            .addImm(X86::COND_E)
-            .setMIFlag(MachineInstr::FrameSetup);
-        entryMBB->addSuccessor(headMBB);
-        entryMBB->addSuccessor(&MBB);
-      }
-
-      // Loop entry block
-
-      {
-        const unsigned SUBOpc = getSUBriOpcode(Uses64BitFramePtr);
-        BuildMI(headMBB, DL, TII.get(SUBOpc), StackPtr)
-            .addReg(StackPtr)
-            .addImm(StackProbeSize)
-            .setMIFlag(MachineInstr::FrameSetup)
-            .setOperandDead(3); // implicit-def $eflags
-
-        BuildMI(headMBB, DL,
-                TII.get(Uses64BitFramePtr ? X86::CMP64rr : X86::CMP32rr))
-            .addReg(StackPtr)
-            .addReg(FinalStackProbed)
-            .setMIFlag(MachineInstr::FrameSetup);
-
-        // jump to the footer if StackPtr < FinalStackProbed
-        BuildMI(headMBB, DL, TII.get(X86::JCC_1))
-            .addMBB(footMBB)
-            .addImm(X86::COND_B)
-            .setMIFlag(MachineInstr::FrameSetup);
-
-        headMBB->addSuccessor(bodyMBB);
-        headMBB->addSuccessor(footMBB);
-      }
-
-      // setup loop body
-      {
-        addRegOffset(BuildMI(bodyMBB, DL, TII.get(MovMIOpc))
-                         .setMIFlag(MachineInstr::FrameSetup),
-                     StackPtr, 0)
-            .addImm(0)
-            .setMIFlag(MachineInstr::FrameSetup);
-
-        const unsigned SUBOpc = getSUBriOpcode(Uses64BitFramePtr);
-        BuildMI(bodyMBB, DL, TII.get(SUBOpc), StackPtr)
-            .addReg(StackPtr)
-            .addImm(StackProbeSize)
-            .setMIFlag(MachineInstr::FrameSetup)
-            .setOperandDead(3); // implicit-def $eflags
-
-        // cmp with stack pointer bound
-        BuildMI(bodyMBB, DL,
-                TII.get(Uses64BitFramePtr ? X86::CMP64rr : X86::CMP32rr))
-            .addReg(FinalStackProbed)
-            .addReg(StackPtr)
-            .setMIFlag(MachineInstr::FrameSetup);
-
-        // jump back while FinalStackProbed < StackPtr
-        BuildMI(bodyMBB, DL, TII.get(X86::JCC_1))
-            .addMBB(bodyMBB)
-            .addImm(X86::COND_B)
-            .setMIFlag(MachineInstr::FrameSetup);
-        bodyMBB->addSuccessor(bodyMBB);
-        bodyMBB->addSuccessor(footMBB);
-      }
-
-      // setup loop footer
-      {
-        BuildMI(footMBB, DL, TII.get(TargetOpcode::COPY), StackPtr)
-            .addReg(FinalStackProbed)
-            .setMIFlag(MachineInstr::FrameSetup);
-        addRegOffset(BuildMI(footMBB, DL, TII.get(MovMIOpc))
-                         .setMIFlag(MachineInstr::FrameSetup),
-                     StackPtr, 0)
-            .addImm(0)
-            .setMIFlag(MachineInstr::FrameSetup);
-        footMBB->addSuccessor(&MBB);
-      }
-
-      fullyRecomputeLiveIns({footMBB, bodyMBB, headMBB, &MBB, entryMBB});
-    }
-  } else {
-    MachineInstr *MI = BuildMI(MBB, MBBI, DL, TII.get(AndOp), Reg)
-                           .addReg(Reg)
-                           .addImm(Val)
-                           .setMIFlag(MachineInstr::FrameSetup);
-
-    // The EFLAGS implicit def is dead.
-    MI->getOperand(3).setIsDead();
+    // Aligning to more than that can skip any number of pages up to this size,
+    // so probe all of them.
+    const uint64_t MaxSkipped = MaxAlign - PageAlign;
+    BuildMI(MBB, MBBI, DL, TII.get(X86::STACKALLOC_W_PROBING))
+        .addImm(MaxSkipped);
+    BuildStackAdjustment(MBB, MBBI, DL, MaxSkipped, /*InEpilogue=*/false)
+        .setMIFlag(MachineInstr::FrameSetup);
   }
+  BuildAND(MaxAlign);
+}
+
+void X86FrameLowering::probeStackTop(MachineBasicBlock &MBB,
+                                     MachineBasicBlock::iterator MBBI,
+                                     const DebugLoc &DL) const {
+  // Only read, because the top of the stack may hold a saved register.
+  addRegOffset(BuildMI(MBB, MBBI, DL, TII.get(X86::CMP32mi)), StackPtr, 0)
+      .addImm(0)
+      .setMIFlag(MachineInstr::FrameSetup)
+      .setOperandDead(6); // implicit-def $eflags
+  NumFrameExtraProbe++;
 }
 
 bool X86FrameLowering::has128ByteRedZone(const MachineFunction &MF) const {
@@ -1790,6 +1721,11 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
     // MI is lea instruction that created in X86ArgumentStackSlotPass.
     // Creat extra prolog for stack realignment.
     ArgBaseReg = MI->getOperand(0).getReg();
+    // MI also defines ArgBaseReg. Move it in front of the prologue, so that it
+    // does not hide that ArgBaseReg is live there.
+    if (MBBI == MI->getIterator())
+      ++MBBI;
+    MBB.splice(MBB.begin(), &MBB, MI->getIterator());
     // leal    4(%esp), %basereg
     // .cfi_def_cfa %basereg, 0
     // andl    $-128, %esp
@@ -3608,18 +3544,14 @@ void X86FrameLowering::adjustForSegmentedStacks(
 
   // To support shrink-wrapping we would need to insert the new blocks
   // at the right place and update the branches to PrologueMBB.
-  assert(MFI.getSavePoints().empty() && "Shrink-wrapping not supported yet");
-
-  // The prologue does not start in PrologueMBB if it probes a realigned stack.
-  // See BuildStackAlignAND.
-  MachineBasicBlock &EntryMBB = MF.front();
+  assert(&(*MF.begin()) == &PrologueMBB && "Shrink-wrapping not supported yet");
 
   // A variadic function finds its stack arguments through this register. They
   // are above the return address, unless __morestack calls the function.
   MCRegister VarArgsReg;
   if (X86FI->getSplitStackVarArgsReg()) {
     VarArgsReg = getSplitStackVarArgsReg();
-    EntryMBB.removeLiveIn(VarArgsReg);
+    PrologueMBB.removeLiveIn(VarArgsReg);
   }
   auto SetVarArgsReg = [&](MachineBasicBlock &MBB,
                            MachineBasicBlock::iterator MBBI) {
@@ -3636,7 +3568,7 @@ void X86FrameLowering::adjustForSegmentedStacks(
     const Function &F = MF.getFunction();
     F.getContext().diagnose(
         DiagnosticInfoUnsupported(F, Msg, F.getSubprogram()));
-    SetVarArgsReg(EntryMBB, EntryMBB.begin());
+    SetVarArgsReg(PrologueMBB, PrologueMBB.begin());
   };
 
   // Eventually StackSize will be calculated by a link-time pass; which will
@@ -3651,7 +3583,7 @@ void X86FrameLowering::adjustForSegmentedStacks(
       return DiagnoseUnsupported("segmented stacks do not support functions "
                                  "that forward variadic arguments and need " +
                                  Twine(StackSize) + " bytes of stack");
-    return SetVarArgsReg(EntryMBB, EntryMBB.begin());
+    return SetVarArgsReg(PrologueMBB, PrologueMBB.begin());
   }
 
   std::optional<SplitStackGuard> Guard = getSplitStackGuard();
@@ -3699,7 +3631,7 @@ void X86FrameLowering::adjustForSegmentedStacks(
   // The registers that the code in front of the prologue may overwrite.
   SmallVector<MCRegister, 3> FreeRegs;
   LivePhysRegs LiveRegs(*TRI);
-  LiveRegs.addLiveIns(EntryMBB);
+  LiveRegs.addLiveIns(PrologueMBB);
   auto AddIfFree = [&](MCRegister Reg) {
     if (LiveRegs.available(MF.getRegInfo(), Reg))
       FreeRegs.push_back(Reg);
@@ -3725,7 +3657,7 @@ void X86FrameLowering::adjustForSegmentedStacks(
   // The MOV R10, RAX needs to be in a different block, since the RET we emit in
   // allocMBB needs to be last (terminating) instruction.
 
-  for (const auto &LI : EntryMBB.liveins()) {
+  for (const auto &LI : PrologueMBB.liveins()) {
     allocMBB->addLiveIn(LI);
     checkMBB->addLiveIn(LI);
   }
@@ -3806,13 +3738,13 @@ void X86FrameLowering::adjustForSegmentedStacks(
   // This jump is taken if SP >= (Stacklet Limit + Stack Space required).
   // It jumps to normal execution of the function body.
   BuildMI(checkMBB, DL, TII.get(X86::JCC_1))
-      .addMBB(&EntryMBB)
+      .addMBB(&PrologueMBB)
       .addImm(X86::COND_A);
 
   // Linkers expect the check at the start of the function, so this comes later.
   SetVarArgsReg(*checkMBB, checkMBB->getFirstTerminator());
   if (VarArgsReg)
-    EntryMBB.addLiveIn(VarArgsReg);
+    PrologueMBB.addLiveIn(VarArgsReg);
 
   // __morestack copies the arguments to the start of the new stacklet, aligned
   // to 32 bytes. If a stacklet exists already, __morestack only compares its
@@ -3888,10 +3820,10 @@ void X86FrameLowering::adjustForSegmentedStacks(
   if (IsNested)
     BuildMI(allocMBB, DL, TII.get(X86::MOV64rr), X86::R10).addReg(X86::RAX);
 
-  allocMBB->addSuccessor(&EntryMBB);
+  allocMBB->addSuccessor(&PrologueMBB);
 
   checkMBB->addSuccessor(allocMBB, BranchProbability::getZero());
-  checkMBB->addSuccessor(&EntryMBB, BranchProbability::getOne());
+  checkMBB->addSuccessor(&PrologueMBB, BranchProbability::getOne());
 
   // With interprocedural register allocation, callers must not keep values in
   // the registers that __morestack changes.

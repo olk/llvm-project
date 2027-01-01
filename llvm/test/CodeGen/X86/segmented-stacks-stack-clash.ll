@@ -21,23 +21,12 @@ define void @realigned(i64 %a) "split-stack" "probe-stack"="inline-asm" {
 ; X64-NEXT:    .cfi_offset %rbp, -16
 ; X64-NEXT:    movq %rsp, %rbp
 ; X64-NEXT:    .cfi_def_cfa_register %rbp
-; X64-NEXT:    movq %rsp, %r11
-; X64-NEXT:    andq $-8192, %r11 # imm = 0xE000
-; X64-NEXT:    cmpq %rsp, %r11
-; X64-NEXT:    je .LBB0_6
-; X64-NEXT:  # %bb.3:
+; X64-NEXT:    andq $-4096, %rsp # imm = 0xF000
+; X64-NEXT:    cmpl $0, (%rsp)
 ; X64-NEXT:    subq $4096, %rsp # imm = 0x1000
-; X64-NEXT:    cmpq %r11, %rsp
-; X64-NEXT:    jb .LBB0_5
-; X64-NEXT:  .LBB0_4: # =>This Inner Loop Header: Depth=1
 ; X64-NEXT:    movq $0, (%rsp)
-; X64-NEXT:    subq $4096, %rsp # imm = 0x1000
-; X64-NEXT:    cmpq %rsp, %r11
-; X64-NEXT:    jb .LBB0_4
-; X64-NEXT:  .LBB0_5:
-; X64-NEXT:    movq %r11, %rsp
-; X64-NEXT:    movq $0, (%rsp)
-; X64-NEXT:  .LBB0_6:
+; X64-NEXT:    addq $4096, %rsp # imm = 0x1000
+; X64-NEXT:    andq $-8192, %rsp # imm = 0xE000
 ; X64-NEXT:    subq $4096, %rsp # imm = 0x1000
 ; X64-NEXT:    movq $0, (%rsp)
 ; X64-NEXT:    subq $4096, %rsp # imm = 0x1000
@@ -68,23 +57,12 @@ define void @realigned(i64 %a) "split-stack" "probe-stack"="inline-asm" {
 ; X86-NEXT:    .cfi_offset %ebp, -8
 ; X86-NEXT:    movl %esp, %ebp
 ; X86-NEXT:    .cfi_def_cfa_register %ebp
-; X86-NEXT:    movl %esp, %eax
-; X86-NEXT:    andl $-8192, %eax # imm = 0xE000
-; X86-NEXT:    cmpl %esp, %eax
-; X86-NEXT:    je .LBB0_6
-; X86-NEXT:  # %bb.3:
+; X86-NEXT:    andl $-4096, %esp # imm = 0xF000
+; X86-NEXT:    cmpl $0, (%esp)
 ; X86-NEXT:    subl $4096, %esp # imm = 0x1000
-; X86-NEXT:    cmpl %eax, %esp
-; X86-NEXT:    jb .LBB0_5
-; X86-NEXT:  .LBB0_4: # =>This Inner Loop Header: Depth=1
 ; X86-NEXT:    movl $0, (%esp)
-; X86-NEXT:    subl $4096, %esp # imm = 0x1000
-; X86-NEXT:    cmpl %esp, %eax
-; X86-NEXT:    jb .LBB0_4
-; X86-NEXT:  .LBB0_5:
-; X86-NEXT:    movl %eax, %esp
-; X86-NEXT:    movl $0, (%esp)
-; X86-NEXT:  .LBB0_6:
+; X86-NEXT:    addl $4096, %esp # imm = 0x1000
+; X86-NEXT:    andl $-8192, %esp # imm = 0xE000
 ; X86-NEXT:    subl $4096, %esp # imm = 0x1000
 ; X86-NEXT:    movl $0, (%esp)
 ; X86-NEXT:    subl $4096, %esp # imm = 0x1000
@@ -119,23 +97,12 @@ define void @realigned(i64 %a) "split-stack" "probe-stack"="inline-asm" {
 ; X32ABI-NEXT:    .cfi_offset %rbp, -16
 ; X32ABI-NEXT:    movl %esp, %ebp
 ; X32ABI-NEXT:    .cfi_def_cfa_register %rbp
-; X32ABI-NEXT:    movl %esp, %r11d
-; X32ABI-NEXT:    andl $-8192, %r11d # imm = 0xE000
-; X32ABI-NEXT:    cmpl %esp, %r11d
-; X32ABI-NEXT:    je .LBB0_6
-; X32ABI-NEXT:  # %bb.3:
+; X32ABI-NEXT:    andl $-4096, %esp # imm = 0xF000
+; X32ABI-NEXT:    cmpl $0, (%esp)
 ; X32ABI-NEXT:    subl $4096, %esp # imm = 0x1000
-; X32ABI-NEXT:    cmpl %r11d, %esp
-; X32ABI-NEXT:    jb .LBB0_5
-; X32ABI-NEXT:  .LBB0_4: # =>This Inner Loop Header: Depth=1
 ; X32ABI-NEXT:    movq $0, (%esp)
-; X32ABI-NEXT:    subl $4096, %esp # imm = 0x1000
-; X32ABI-NEXT:    cmpl %esp, %r11d
-; X32ABI-NEXT:    jb .LBB0_4
-; X32ABI-NEXT:  .LBB0_5:
-; X32ABI-NEXT:    movl %r11d, %esp
-; X32ABI-NEXT:    movq $0, (%esp)
-; X32ABI-NEXT:  .LBB0_6:
+; X32ABI-NEXT:    addl $4096, %esp # imm = 0x1000
+; X32ABI-NEXT:    andl $-8192, %esp # imm = 0xE000
 ; X32ABI-NEXT:    subl $4096, %esp # imm = 0x1000
 ; X32ABI-NEXT:    movq $0, (%esp)
 ; X32ABI-NEXT:    subl $4096, %esp # imm = 0x1000

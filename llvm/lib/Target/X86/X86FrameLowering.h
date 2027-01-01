@@ -294,7 +294,12 @@ private:
                                        MachineBasicBlock &MBB,
                                        MachineBasicBlock::iterator MBBI,
                                        const DebugLoc &DL, uint64_t Offset,
-                                       uint64_t Align) const;
+                                       uint64_t Align,
+                                       Register FinalStackProbed) const;
+
+  /// Probes the top of the stack without changing it.
+  void probeStackTop(MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI,
+                     const DebugLoc &DL) const;
 
   /// Emit target zero call-used regs.
   void emitZeroCallUsedRegs(BitVector RegsToZero, MachineBasicBlock &MBB,
@@ -302,7 +307,8 @@ private:
 
   void adjustFrameForMsvcCxxEh(MachineFunction &MF) const;
 
-  /// Aligns the stack pointer by ANDing it with -MaxAlign.
+  /// Aligns the stack pointer by ANDing it with -MaxAlign. Probes what this
+  /// skips if the function has inline stack probes.
   void BuildStackAlignAND(MachineBasicBlock &MBB,
                           MachineBasicBlock::iterator MBBI, const DebugLoc &DL,
                           Register Reg, uint64_t MaxAlign) const;

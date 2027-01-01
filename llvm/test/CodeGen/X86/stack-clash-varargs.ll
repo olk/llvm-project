@@ -116,31 +116,15 @@ define void @varargs_probe_align(ptr %fmt, ...) "probe-stack"="inline-asm" {
 ; CHECK-NEXT:    .cfi_offset %rbp, -16
 ; CHECK-NEXT:    movq %rsp, %rbp
 ; CHECK-NEXT:    .cfi_def_cfa_register %rbp
-; CHECK-NEXT:    movq %rsp, %r11
-; CHECK-NEXT:    andq $-4096, %r11 # imm = 0xF000
-; CHECK-NEXT:    cmpq %rsp, %r11
-; CHECK-NEXT:    je .LBB1_4
-; CHECK-NEXT:  # %bb.1: # %entry
-; CHECK-NEXT:    subq $4096, %rsp # imm = 0x1000
-; CHECK-NEXT:    cmpq %r11, %rsp
-; CHECK-NEXT:    jb .LBB1_3
-; CHECK-NEXT:  .LBB1_2: # %entry
-; CHECK-NEXT:    # =>This Inner Loop Header: Depth=1
-; CHECK-NEXT:    movq $0, (%rsp)
-; CHECK-NEXT:    subq $4096, %rsp # imm = 0x1000
-; CHECK-NEXT:    cmpq %rsp, %r11
-; CHECK-NEXT:    jb .LBB1_2
-; CHECK-NEXT:  .LBB1_3: # %entry
-; CHECK-NEXT:    movq %r11, %rsp
-; CHECK-NEXT:    movq $0, (%rsp)
-; CHECK-NEXT:  .LBB1_4: # %entry
+; CHECK-NEXT:    andq $-4096, %rsp # imm = 0xF000
+; CHECK-NEXT:    cmpl $0, (%rsp)
 ; CHECK-NEXT:    subq $4096, %rsp # imm = 0x1000
 ; CHECK-NEXT:    movq $0, (%rsp)
 ; CHECK-NEXT:    subq $4096, %rsp # imm = 0x1000
 ; CHECK-NEXT:    movq $0, (%rsp)
 ; CHECK-NEXT:    testb %al, %al
-; CHECK-NEXT:    je .LBB1_6
-; CHECK-NEXT:  # %bb.5: # %entry
+; CHECK-NEXT:    je .LBB1_2
+; CHECK-NEXT:  # %bb.1: # %entry
 ; CHECK-NEXT:    movaps %xmm0, 3968(%rsp)
 ; CHECK-NEXT:    movaps %xmm1, 3984(%rsp)
 ; CHECK-NEXT:    movaps %xmm2, 4000(%rsp)
@@ -149,7 +133,7 @@ define void @varargs_probe_align(ptr %fmt, ...) "probe-stack"="inline-asm" {
 ; CHECK-NEXT:    movaps %xmm5, 4048(%rsp)
 ; CHECK-NEXT:    movaps %xmm6, 4064(%rsp)
 ; CHECK-NEXT:    movaps %xmm7, 4080(%rsp)
-; CHECK-NEXT:  .LBB1_6: # %entry
+; CHECK-NEXT:  .LBB1_2: # %entry
 ; CHECK-NEXT:    movq %rsi, 3928(%rsp)
 ; CHECK-NEXT:    movq %rdx, 3936(%rsp)
 ; CHECK-NEXT:    movq %rcx, 3944(%rsp)
@@ -170,37 +154,21 @@ define void @varargs_probe_align(ptr %fmt, ...) "probe-stack"="inline-asm" {
 ; CHECK-NEXT:    retq
 ;
 ; CHECK-O0-LABEL: varargs_probe_align:
-; CHECK-O0:       # %bb.1: # %entry
+; CHECK-O0:       # %bb.0: # %entry
 ; CHECK-O0-NEXT:    pushq %rbp
 ; CHECK-O0-NEXT:    .cfi_def_cfa_offset 16
 ; CHECK-O0-NEXT:    .cfi_offset %rbp, -16
 ; CHECK-O0-NEXT:    movq %rsp, %rbp
 ; CHECK-O0-NEXT:    .cfi_def_cfa_register %rbp
-; CHECK-O0-NEXT:    movq %rsp, %r11
-; CHECK-O0-NEXT:    andq $-4096, %r11 # imm = 0xF000
-; CHECK-O0-NEXT:    cmpq %rsp, %r11
-; CHECK-O0-NEXT:    je .LBB1_0
-; CHECK-O0-NEXT:  # %bb.2: # %entry
-; CHECK-O0-NEXT:    subq $4096, %rsp # imm = 0x1000
-; CHECK-O0-NEXT:    cmpq %r11, %rsp
-; CHECK-O0-NEXT:    jb .LBB1_4
-; CHECK-O0-NEXT:  .LBB1_3: # %entry
-; CHECK-O0-NEXT:    # =>This Inner Loop Header: Depth=1
-; CHECK-O0-NEXT:    movq $0, (%rsp)
-; CHECK-O0-NEXT:    subq $4096, %rsp # imm = 0x1000
-; CHECK-O0-NEXT:    cmpq %rsp, %r11
-; CHECK-O0-NEXT:    jb .LBB1_3
-; CHECK-O0-NEXT:  .LBB1_4: # %entry
-; CHECK-O0-NEXT:    movq %r11, %rsp
-; CHECK-O0-NEXT:    movq $0, (%rsp)
-; CHECK-O0-NEXT:  .LBB1_0: # %entry
+; CHECK-O0-NEXT:    andq $-4096, %rsp # imm = 0xF000
+; CHECK-O0-NEXT:    cmpl $0, (%rsp)
 ; CHECK-O0-NEXT:    subq $4096, %rsp # imm = 0x1000
 ; CHECK-O0-NEXT:    movq $0, (%rsp)
 ; CHECK-O0-NEXT:    subq $4096, %rsp # imm = 0x1000
 ; CHECK-O0-NEXT:    movq $0, (%rsp)
 ; CHECK-O0-NEXT:    testb %al, %al
-; CHECK-O0-NEXT:    je .LBB1_6
-; CHECK-O0-NEXT:  # %bb.5: # %entry
+; CHECK-O0-NEXT:    je .LBB1_2
+; CHECK-O0-NEXT:  # %bb.1: # %entry
 ; CHECK-O0-NEXT:    movaps %xmm0, 3936(%rsp)
 ; CHECK-O0-NEXT:    movaps %xmm1, 3952(%rsp)
 ; CHECK-O0-NEXT:    movaps %xmm2, 3968(%rsp)
@@ -209,7 +177,7 @@ define void @varargs_probe_align(ptr %fmt, ...) "probe-stack"="inline-asm" {
 ; CHECK-O0-NEXT:    movaps %xmm5, 4016(%rsp)
 ; CHECK-O0-NEXT:    movaps %xmm6, 4032(%rsp)
 ; CHECK-O0-NEXT:    movaps %xmm7, 4048(%rsp)
-; CHECK-O0-NEXT:  .LBB1_6: # %entry
+; CHECK-O0-NEXT:  .LBB1_2: # %entry
 ; CHECK-O0-NEXT:    movq %r9, 3928(%rsp)
 ; CHECK-O0-NEXT:    movq %r8, 3920(%rsp)
 ; CHECK-O0-NEXT:    movq %rcx, 3912(%rsp)
