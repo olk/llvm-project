@@ -3109,6 +3109,9 @@ Keep these limitations in mind:
   or shared library that was itself linked with this option. This does not
   include `std::thread` from a shared libstdc++. `-static-libstdc++` solves this
   problem.
+- On x86, `-fstack-clash-protection` does not protect variable-length arrays and
+  `alloca` in threads whose stack does not grow. They can go beyond the guard
+  page.
 - `longjmp` must not leave a stack segment.
 - AddressSanitizer does not know the stack segments. When an exception has left
   one, other functions use its memory, and AddressSanitizer can report errors in

@@ -223,6 +223,9 @@ or an ifunc.
   speculative load hardening and the shadow call stack are errors, too, because
   they need such registers.
 - On x86, there is no support for the large code model.
+- On x86, a dynamic alloca gets no probes, so stack clash protection does not
+  work for it in threads that do not use segmented stacks. Their stack limit is
+  0, so the check always succeeds, and the memory can lie beyond the guard page.
 - The linker does not adjust the check of a dynamic alloca. Code without a stack
   check that is called afterwards can have only the space below the limit.
 - In a static program, glibc 2.43 and older versions call the resolvers of
