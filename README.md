@@ -89,19 +89,21 @@ with `-fsplit-stack`:
 | Windows         | all                           | x86_64-w64-mingw32      |       no        |       no        |                |
 
 GNU/Linux means Linux with glibc. Tested means that the tests of libc++ and
-libc++abi for fibers pass. For other processors than x86, they ran in the
-emulator QEMU. One of them, `library_stack.pass.cpp`, fails there, because QEMU
-ignores the memory limit that it sets. MIPS was tested with little and big
-endian. FreeBSD 14.5, OpenBSD 8.0 and NetBSD 11.1 ran in virtual machines. The
-tests for Android ran in a container with its C library, not on a device. Those
-for macOS did not run on a Mac, but on Linux: for x86-64 in
+libc++abi for fibers pass. On the three platforms with `-fsplit-stack`, those in
+`cross-project-tests/split-stack` pass, too. For other processors than x86, the
+tests ran in the emulator QEMU. One of them, `library_stack.pass.cpp`, fails
+there, because QEMU ignores the memory limit that it sets. MIPS was tested with
+little and big endian. FreeBSD 14.5, OpenBSD 8.0 and NetBSD 11.1 ran in virtual
+machines. The tests for Android ran in a container with its C library, not on a
+device. Those for macOS did not run on a Mac, but on Linux: for x86-64 in
 [Darling](https://www.darlinghq.org), for arm64 in QEMU.
 
 `-fsplit-stack` needs glibc, because the limit of the stack is in a field of
 glibc's data for each thread. Clang only supports the option for x86-64, i386
-and AArch64, and reports an error for all other targets. On AArch64, programs
-need libgcc from the [fork of GCC](https://github.com/olk/gcc), because that of
-GCC has no runtime for the option there. Big-endian AArch64 was not tested.
+and AArch64, and reports an error for all other targets. In released versions of
+Clang, it only works on x86. On AArch64, programs need libgcc from the
+[fork of GCC](https://github.com/olk/gcc), because that of GCC has no runtime
+for the option there. Big-endian AArch64 was not tested.
 
 Clang also accepts fibers for most other combinations of a processor with "yes"
 and a system with ELF files, such as AArch64 with musl or FreeBSD, and x86-64
