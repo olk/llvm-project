@@ -1135,6 +1135,324 @@ Ubuntu 22.04 and apt.llvm.org, with GCC 12.3 and glibc 2.35.
 
   </details>
 
+### Stack clash protection
+
+These bugs concern the option `-fstack-clash-protection` on x86-64 and i386.
+With this option, a function that allocates memory on the stack accesses each
+page of it. If the stack is full, the program then ends at the guard page below
+the stack and cannot write to other memory.
+
+Unless an entry says something else, all tested versions have the bug: Clang 13
+to 23 and trunk (commit [3a4efaefc258]). The tests used the packages of Ubuntu
+22.04 and apt.llvm.org, with GCC 11.4 and glibc 2.35.
+
+- Missing protection, fixed by commits [919716cd5974], [0a8abad4553f] and
+  [d065cb728d57]
+
+  In three cases, a function can write to memory behind the guard page although
+  it was compiled with `-fstack-clash-protection`:
+
+  - It passes a large structure by value, and its frame has no memory for
+    arguments. This is so if it uses `alloca` or a variable-length array
+    ([pull request 254169]), or if it stores the arguments of other calls with
+    `push` instructions. It then allocated the memory for the structure right
+    before the call, without an access to each page
+    (`eliminateCallFramePseudoInstr` in
+    `llvm/lib/Target/X86/X86FrameLowering.cpp`).
+  - It uses `alloca` or a variable-length array. The loop that accesses each
+    page did not access the end of the memory (`EmitLoweredProbedAlloca` in
+    `llvm/lib/Target/X86/X86ISelLowering.cpp`), and the function aligned the
+    stack pointer only after this loop (`LowerDYNAMIC_STACKALLOC`). So memory
+    with a large alignment ([pull request 257892]), and even the return address
+    of the next call, could be behind the guard page.
+  - It has more than a page of variables, but calls no other function. On
+    x86-64, up to 128 bytes of them were in the red zone below the stack
+    pointer, so that the first access could be too far away from the one before
+    (`emitPrologue` in `X86FrameLowering.cpp`).
+
+  The test program runs each case on a stack that is nearly full, and then looks
+  for changes in the memory behind the guard page.
+
+  <details>
+  <summary>Test program</summary>
+
+  ```c
+  /* gaps.c */
+  #include <alloca.h>
+  #include <pthread.h>
+  #include <stdio.h>
+  #include <sys/mman.h>
+  #include <sys/wait.h>
+  #include <unistd.h>
+
+  enum { page = 4096, size = 16 * page };
+
+  /* Below the stack of the thread are a guard page and other memory. */
+  static char *other, *stack;
+
+  struct large {
+    char data[3 * page];
+  } value = {"x"};
+
+  /* The compiler cannot know this length. */
+  int length = 2000;
+
+  #define USE(p) __asm__ volatile("" : : "r"(p) : "memory")
+  /* Use the stack except for its last n bytes. */
+  #define LEAVE(n) USE(alloca((char *)alloca(length) - stack - (n)))
+
+  __attribute__((noinline)) static void callee(struct large s) {
+    USE(&s);
+  }
+
+  static void *arguments(void *p) {
+    LEAVE(1000);
+    callee(value);
+    return p;
+  }
+
+  static void *alignment(void *p) {
+    LEAVE(1000);
+    char *buf = __builtin_alloca_with_align(length, 4 * page * 8);
+    buf[0] = 1;
+    USE(buf);
+    return p;
+  }
+
+  __attribute__((noinline)) static void leaf(void) {
+    char buf[page + 100];
+    buf[0] = 1;
+    USE(buf);
+  }
+
+  static void *leaf_function(void *p) {
+    LEAVE(64);
+    leaf();
+    return p;
+  }
+
+  int main(void) {
+    void *(*test[])(void *) = {arguments, alignment, leaf_function};
+    const char *name[] = {"arguments", "alignment", "leaf function"};
+    for (int i = 0; i < 3; ++i) {
+      char *p = mmap(0, 4 * size, PROT_READ | PROT_WRITE,
+                     MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+      other = p + (size - (unsigned long)p % size);
+      stack = other + size;
+      mprotect(stack - page, page, PROT_NONE);
+      if (fork() == 0) {
+        pthread_t thread;
+        pthread_attr_t attr;
+        pthread_attr_init(&attr);
+        pthread_attr_setstack(&attr, stack, 2 * size);
+        pthread_create(&thread, &attr, test[i], 0);
+        pthread_join(thread, 0);
+        _exit(0);
+      }
+      wait(0);
+      for (int j = 0; j < size - page; ++j)
+        if (other[j] != 0) {
+          printf("%s: other memory has changed\n", name[i]);
+          break;
+        }
+    }
+  }
+  ```
+
+  ```
+  $ clang -O2 -fstack-clash-protection gaps.c
+  $ ./a.out
+  arguments: other memory has changed
+  alignment: other memory has changed
+  leaf function: other memory has changed
+  ```
+
+  The program should print nothing.
+
+  </details>
+
+- Lost changes of variables, fixed by commit [383473dbb5f3]
+
+  If a function uses `alloca` or a variable-length array, changes that another
+  thread makes to its other variables can get lost, even if they are atomic
+  ([pull request 257888]).
+
+  The loop that accesses each page of the new memory started at the old top of
+  the stack. It wrote the value back that it had read there
+  (`EmitLoweredProbedAlloca` in `llvm/lib/Target/X86/X86ISelLowering.cpp`). If
+  this was a variable, and another thread changed it in the meantime, it got its
+  old value again.
+
+  <details>
+  <summary>Test program</summary>
+
+  ```c
+  /* lost.c */
+  #include <pthread.h>
+  #include <stdatomic.h>
+  #include <stdio.h>
+
+  static atomic_int finished;
+
+  static void *add(void *counter) {
+    for (int i = 0; i < 10000000; ++i)
+      atomic_fetch_add((atomic_int *)counter, 1);
+    finished = 1;
+    return 0;
+  }
+
+  __attribute__((noinline)) void run(int n) {
+    atomic_int counter[n];
+    counter[0] = 0;
+    pthread_t thread;
+    pthread_create(&thread, 0, add, counter);
+    while (!finished) {
+      char buf[n];
+      __asm__ volatile("" : : "r"(buf) : "memory");
+    }
+    pthread_join(thread, 0);
+    printf("%d\n", counter[0]);
+  }
+
+  int main(void) {
+    run(1);
+  }
+  ```
+
+  ```
+  $ clang -O2 -fstack-clash-protection lost.c
+  $ ./a.out
+  267120
+  ```
+
+  The program should print 10000000. The wrong number differs from run to run.
+
+  </details>
+
+- Overwritten registers, fixed by commit [269d39f98394]
+
+  A function with a large frame, or with a variable that needs an alignment of
+  4096 bytes or more, can overwrite a register that still has a value.
+
+  It allocates its frame in a loop, and the compiler always took the same
+  register for the end of this loop: `r11`, or `eax` on i386
+  (`emitStackProbeInlineGenericLoop` and `BuildStackAlignAND` in
+  `llvm/lib/Target/X86/X86FrameLowering.cpp`). But this register can have an
+  argument, for example with the attributes `regparm` and `preserve_none`
+  ([issue 239045]), or a value from code in front of the allocation
+  ([issue 237885]). Functions with the attributes `interrupt`
+  ([issue 247028]) and `no_caller_saved_registers` have to preserve it for their
+  callers.
+
+  Calls of a probe function with `-mcmodel=large` still overwrite `r11`, as
+  [issue 239045] also describes. `-fstack-clash-protection` does not use them.
+
+  <details>
+  <summary>Test program</summary>
+
+  ```c
+  /* eax.c */
+  #include <stdio.h>
+
+  __attribute__((regparm(1), noinline)) void f(int a) {
+    char buf[100000];
+    __asm__ volatile("" : : "r"(buf) : "memory");
+    printf("%d\n", a);
+  }
+
+  int main(void) {
+    f(1);
+  }
+  ```
+
+  ```
+  $ clang -m32 -O2 -fstack-clash-protection eax.c
+  $ ./a.out
+  -8024872
+  ```
+
+  The program should print 1.
+
+  </details>
+
+- Crash of functions that can return early, fixed by commit [269d39f98394]
+
+  A function can crash if it can return early, and has a variable that needs an
+  alignment of 4096 bytes or more ([pull request 257885]).
+
+  With optimization, such a function only allocates its frame if it does not
+  return early. The compiler put the loop that aligns the stack in front of this
+  code (`BuildStackAlignAND` in `llvm/lib/Target/X86/X86FrameLowering.cpp`), but
+  the jump to it still went behind the loop. So the function did not save its
+  frame pointer, and returned with a wrong stack pointer.
+
+  <details>
+  <summary>Test program</summary>
+
+  ```c
+  /* early.c */
+  #include <stdio.h>
+
+  __attribute__((noinline)) int f(int a) {
+    if (a == 0)
+      return 0;
+    _Alignas(4096) char buf[100];
+    __asm__ volatile("" : : "r"(buf) : "memory");
+    return a;
+  }
+
+  int main(void) {
+    printf("%d\n", f(1));
+  }
+  ```
+
+  ```
+  $ clang -O2 -fstack-clash-protection early.c
+  $ ./a.out
+  Segmentation fault (core dumped)
+  ```
+
+  The program should print 1.
+
+  </details>
+
+- Crash after inline assembly that changes the frame pointer, fixed by commit
+  [49ca4ff08295]
+
+  If inline assembly changes `rbp`, or `ebp` on i386, the function can return
+  with a wrong value in this register, and its caller crashes.
+
+  The function saves its frame pointer in front of such code and keeps the stack
+  aligned. The compiler used the same internal instruction for this as for the
+  allocation of a frame with `-fstack-clash-protection`, but did not replace it
+  by machine code (`emitSPUpdate` in
+  `llvm/lib/Target/X86/X86FrameLowering.cpp`). So the stack pointer did not
+  change, and the function took the frame pointer from the wrong address.
+
+  Clang 13 to 19 do not have the bug.
+
+  <details>
+  <summary>Test program</summary>
+
+  ```c
+  /* rbp.c */
+  void f(void) {
+    __asm__ volatile("" : : : "rbp");
+  }
+
+  int main(void) {
+    f();
+  }
+  ```
+
+  ```
+  $ clang -fstack-clash-protection rbp.c
+  $ ./a.out
+  Segmentation fault (core dumped)
+  ```
+
+  </details>
+
 ### Exceptions and unwinding
 
 These bugs concern programs that throw exceptions or walk the stack on
@@ -1566,6 +1884,12 @@ entry, but the program ran in QEMU, with GCC 14.2 and glibc 2.41.
 [a76e4dbfaee0]: https://github.com/olk/llvm-project/commit/a76e4dbfaee078d132e7f9f68ac841f79064d070
 [2787b7cab93]: https://github.com/olk/gcc/commit/2787b7cab93852f3c67b2de0e5c3b18eb083a241
 [c84252d9844]: https://github.com/olk/gcc/commit/c84252d984446cf46f4c484efa149780ef81d1bc
+[919716cd5974]: https://github.com/olk/llvm-project/commit/919716cd5974c36f791c0a05b0c55e811f084517
+[0a8abad4553f]: https://github.com/olk/llvm-project/commit/0a8abad4553f575c4df03443ae77b700bcb83125
+[d065cb728d57]: https://github.com/olk/llvm-project/commit/d065cb728d57cc7e1de41fc72acfd61b70687516
+[383473dbb5f3]: https://github.com/olk/llvm-project/commit/383473dbb5f3023ab1413de1e5839fd3c286c613
+[269d39f98394]: https://github.com/olk/llvm-project/commit/269d39f98394c9849e81b8ebb7693e1fa6bbe9c6
+[49ca4ff08295]: https://github.com/olk/llvm-project/commit/49ca4ff08295101d3eecd27a4f1bab1705fa9f49
 [3a4efaefc258]: https://github.com/llvm/llvm-project/commit/3a4efaefc258bc34e5b5915f71206e081297e733
 [a24e978b3904]: https://github.com/llvm/llvm-project/commit/a24e978b3904278cdbe16dfcc6da23f1658a04f4
 [6ed5180ed88b]: https://github.com/olk/llvm-project/commit/6ed5180ed88befb1df59978f44e6aac71785b128
@@ -1584,6 +1908,13 @@ entry, but the program ran in QEMU, with GCC 14.2 and glibc 2.41.
 [issue 243318]: https://github.com/llvm/llvm-project/issues/243318
 [issue 85616]: https://github.com/llvm/llvm-project/issues/85616
 [issue 225927]: https://github.com/llvm/llvm-project/issues/225927
+[pull request 254169]: https://github.com/llvm/llvm-project/pull/254169
+[pull request 257892]: https://github.com/llvm/llvm-project/pull/257892
+[pull request 257888]: https://github.com/llvm/llvm-project/pull/257888
+[pull request 257885]: https://github.com/llvm/llvm-project/pull/257885
+[issue 239045]: https://github.com/llvm/llvm-project/issues/239045
+[issue 237885]: https://github.com/llvm/llvm-project/issues/237885
+[issue 247028]: https://github.com/llvm/llvm-project/issues/247028
 
 ---
 
