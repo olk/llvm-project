@@ -702,6 +702,10 @@ Makes programs 10x faster by doing Special New Thing.
 
 ### Changes to the Debug Info
 
+* Entries for line 0 no longer refer to a file that does not exist if a function
+  starts with instructions that have no source location. Assemblers rejected
+  them. Functions with the `"split-stack"` attribute always started this way.
+
 ### Changes to the LLVM tools
 
 * `llvm-mc` now supports `--verify[=<prefixes>]` to check diagnostics against `<prefix>-<kind> {{...}}` comments in the input instead of printing them.

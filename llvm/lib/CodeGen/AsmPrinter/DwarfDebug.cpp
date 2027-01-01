@@ -2210,7 +2210,7 @@ void DwarfDebug::beginInstruction(const MachineInstr *MI) {
     // Preserve the file and column numbers, if we can, to save space in
     // the encoded line table.
     // Do not update PrevInstLoc, it remembers the last non-0 line.
-    const MDNode *Scope = nullptr;
+    const MDNode *Scope = SP;
     unsigned Column = 0;
     if (PrevInstLoc) {
       Scope = PrevInstLoc.getScope();
@@ -2231,7 +2231,10 @@ void DwarfDebug::beginInstruction(const MachineInstr *MI) {
     return;
   if (MI->getFlag(MachineInstr::FrameSetup)) {
     // Prevent a loc from the previous block leaking into frame setup instrs.
-    if (LastAsmLine && PrevInstBB && PrevInstBB != MI->getParent())
+    // Behind the check of a segmented stack, they keep the line of the
+    // function.
+    if (LastAsmLine && PrevInstBB && PrevInstBB != MI->getParent() &&
+        MI->getParent() != &getPrologueBlock(MF))
       RecordLineZero();
     return;
   }

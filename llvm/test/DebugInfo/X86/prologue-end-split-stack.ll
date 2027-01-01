@@ -5,16 +5,18 @@
 
 ; CHECK-LABEL: caller:
 ; CHECK:         .loc 0 2 0
-; CHECK-NOT:     prologue_end
+; CHECK-NOT:     .loc
 ; CHECK:         {{jbe|ja}}
-; CHECK-NOT:     prologue_end
+; CHECK-NOT:     .loc
 ; CHECK:         sub{{[lq]}} ${{[0-9]+}}, %{{[er]}}sp
+; CHECK-NOT:     .loc
 ; CHECK:         .loc 0 4 10 prologue_end
 ; CHECK-NOT:     prologue_end
 ; CHECK:         call{{[lq]}} func
 
 ; The check of the stack limit precedes the prologue. Debuggers use prologue_end
-; for breakpoints, so it must not be at the check.
+; for breakpoints, so it must not be at the check. Both belong to the line of the
+; function.
 
 ; int func(char *);
 ; int caller(int a) {
@@ -33,9 +35,9 @@ entry:
 
 ; LOOP-LABEL:  loop:
 ; LOOP:          .loc 0 12 0
-; LOOP-NOT:      prologue_end
+; LOOP-NOT:      .loc
 ; LOOP:          movl %edi, {{[0-9]+}}(%rsp)
-; LOOP-NOT:      prologue_end
+; LOOP-NOT:      .loc
 ; LOOP:          .loc 0 14 5 prologue_end
 ; LOOP-NEXT:     call{{[lq]}} next
 
