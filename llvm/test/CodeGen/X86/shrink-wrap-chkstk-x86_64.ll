@@ -21,9 +21,11 @@ define void @fn1() nounwind uwtable {
 ; CHECK-NEXT:    addl %ecx, %eax
 ; CHECK-NEXT:  .LBB0_2: # %select.end
 ; CHECK-NEXT:    pushq %rax
+; CHECK-NEXT:    .cfi_adjust_cfa_offset 8
 ; CHECK-NEXT:    movl $4128, %eax # imm = 0x1020
 ; CHECK-NEXT:    callq ___chkstk_ms
 ; CHECK-NEXT:    subq %rax, %rsp
+; CHECK-NEXT:    .cfi_adjust_cfa_offset 4128
 ; CHECK-NEXT:    movq (%rsp,%rax), %rax
 ; CHECK-NEXT:    .cfi_def_cfa_offset 4144
 ; CHECK-NEXT:    movl %eax, b(%rip)

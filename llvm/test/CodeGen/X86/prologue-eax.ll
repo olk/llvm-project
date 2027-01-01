@@ -14,9 +14,11 @@ define x86_regcallcc i32 @argument_huge(i32 %a) "probe-stack"="__probestack" {
 ; X64-LABEL: argument_huge:
 ; X64:       # %bb.0:
 ; X64-NEXT:    pushq %rax
+; X64-NEXT:    .cfi_adjust_cfa_offset 8
 ; X64-NEXT:    movl $3000000000, %eax # imm = 0xB2D05E00
 ; X64-NEXT:    callq __probestack
 ; X64-NEXT:    subq %rax, %rsp
+; X64-NEXT:    .cfi_adjust_cfa_offset 3000000000
 ; X64-NEXT:    movq (%rsp,%rax), %rax
 ; X64-NEXT:    .cfi_def_cfa_offset 3000000016
 ; X64-NEXT:    movb $0, {{[0-9]+}}(%rsp)
@@ -28,9 +30,11 @@ define x86_regcallcc i32 @argument_huge(i32 %a) "probe-stack"="__probestack" {
 ; X32-LABEL: argument_huge:
 ; X32:       # %bb.0:
 ; X32-NEXT:    pushq %rax
+; X32-NEXT:    .cfi_adjust_cfa_offset 8
 ; X32-NEXT:    movl $3000000000, %eax # imm = 0xB2D05E00
 ; X32-NEXT:    callq __probestack
 ; X32-NEXT:    subl %eax, %esp
+; X32-NEXT:    .cfi_adjust_cfa_offset 3000000000
 ; X32-NEXT:    movq (%esp,%eax), %rax
 ; X32-NEXT:    .cfi_def_cfa_offset 3000000016
 ; X32-NEXT:    movb $0, {{[0-9]+}}(%esp)
@@ -59,9 +63,11 @@ define x86_regcallcc i32 @argument_huge(i32 %a) "probe-stack"="__probestack" {
 ; X86-LABEL: argument_huge:
 ; X86:       # %bb.0:
 ; X86-NEXT:    pushl %eax
+; X86-NEXT:    .cfi_adjust_cfa_offset 4
 ; X86-NEXT:    movl $3000000000, %eax # imm = 0xB2D05E00
 ; X86-NEXT:    calll __probestack
 ; X86-NEXT:    subl %eax, %esp
+; X86-NEXT:    .cfi_adjust_cfa_offset 3000000000
 ; X86-NEXT:    movl -{{[0-9]+}}(%esp), %eax
 ; X86-NEXT:    .cfi_def_cfa_offset 3000000008
 ; X86-NEXT:    movb $0, {{[0-9]+}}(%esp)
@@ -73,8 +79,10 @@ define x86_regcallcc i32 @argument_huge(i32 %a) "probe-stack"="__probestack" {
 ; WIN32-LABEL: argument_huge:
 ; WIN32:       # %bb.0:
 ; WIN32-NEXT:    pushl %eax
+; WIN32-NEXT:    .cfi_adjust_cfa_offset 4
 ; WIN32-NEXT:    movl $3000000000, %eax # imm = 0xB2D05E00
 ; WIN32-NEXT:    calll ___probestack
+; WIN32-NEXT:    .cfi_adjust_cfa_offset 3000000000
 ; WIN32-NEXT:    movl -{{[0-9]+}}(%esp), %eax
 ; WIN32-NEXT:    .cfi_def_cfa_offset 3000000008
 ; WIN32-NEXT:    movb $0, {{[0-9]+}}(%esp)
@@ -84,4 +92,325 @@ define x86_regcallcc i32 @argument_huge(i32 %a) "probe-stack"="__probestack" {
   %buf = alloca [3000000000 x i8]
   store volatile i8 0, ptr %buf
   ret i32 %a
+}
+
+; These functions have to preserve RAX for their caller, and do not use it, so
+; that they do not save it.
+define preserve_mostcc void @preserve_most() "probe-stack"="__probestack" {
+; X64-LABEL: preserve_most:
+; X64:       # %bb.0:
+; X64-NEXT:    pushq %rax
+; X64-NEXT:    .cfi_adjust_cfa_offset 8
+; X64-NEXT:    movl $4992, %eax # imm = 0x1380
+; X64-NEXT:    callq __probestack
+; X64-NEXT:    subq %rax, %rsp
+; X64-NEXT:    .cfi_adjust_cfa_offset 4992
+; X64-NEXT:    movq (%rsp,%rax), %rax
+; X64-NEXT:    .cfi_def_cfa_offset 5008
+; X64-NEXT:    movb $0, (%rsp)
+; X64-NEXT:    addq $5000, %rsp # imm = 0x1388
+; X64-NEXT:    .cfi_def_cfa_offset 8
+; X64-NEXT:    retq
+;
+; X32-LABEL: preserve_most:
+; X32:       # %bb.0:
+; X32-NEXT:    pushq %rax
+; X32-NEXT:    .cfi_adjust_cfa_offset 8
+; X32-NEXT:    movl $4992, %eax # imm = 0x1380
+; X32-NEXT:    callq __probestack
+; X32-NEXT:    subl %eax, %esp
+; X32-NEXT:    .cfi_adjust_cfa_offset 4992
+; X32-NEXT:    movq (%esp,%eax), %rax
+; X32-NEXT:    .cfi_def_cfa_offset 5008
+; X32-NEXT:    movb $0, (%esp)
+; X32-NEXT:    addl $5000, %esp # imm = 0x1388
+; X32-NEXT:    .cfi_def_cfa_offset 8
+; X32-NEXT:    retq
+;
+; WIN64-LABEL: preserve_most:
+; WIN64:       # %bb.0:
+; WIN64-NEXT:    pushq %rax
+; WIN64-NEXT:    movl $4992, %eax # imm = 0x1380
+; WIN64-NEXT:    callq __probestack
+; WIN64-NEXT:    subq %rax, %rsp
+; WIN64-NEXT:    movq (%rsp,%rax), %rax
+; WIN64-NEXT:    .seh_stackalloc 5000
+; WIN64-NEXT:    .seh_endprologue
+; WIN64-NEXT:    movb $0, (%rsp)
+; WIN64-NEXT:    .seh_startepilogue
+; WIN64-NEXT:    addq $5000, %rsp # imm = 0x1388
+; WIN64-NEXT:    .seh_endepilogue
+; WIN64-NEXT:    retq
+; WIN64-NEXT:    .seh_endproc
+;
+; X86-LABEL: preserve_most:
+; X86:       # %bb.0:
+; X86-NEXT:    pushl %eax
+; X86-NEXT:    .cfi_adjust_cfa_offset 4
+; X86-NEXT:    movl $4996, %eax # imm = 0x1384
+; X86-NEXT:    calll __probestack
+; X86-NEXT:    subl %eax, %esp
+; X86-NEXT:    .cfi_adjust_cfa_offset 4996
+; X86-NEXT:    movl {{[0-9]+}}(%esp), %eax
+; X86-NEXT:    .cfi_def_cfa_offset 5004
+; X86-NEXT:    movb $0, (%esp)
+; X86-NEXT:    addl $5000, %esp # imm = 0x1388
+; X86-NEXT:    .cfi_def_cfa_offset 4
+; X86-NEXT:    retl
+;
+; WIN32-LABEL: preserve_most:
+; WIN32:       # %bb.0:
+; WIN32-NEXT:    pushl %eax
+; WIN32-NEXT:    .cfi_adjust_cfa_offset 4
+; WIN32-NEXT:    movl $4996, %eax # imm = 0x1384
+; WIN32-NEXT:    calll ___probestack
+; WIN32-NEXT:    .cfi_adjust_cfa_offset 4996
+; WIN32-NEXT:    movl {{[0-9]+}}(%esp), %eax
+; WIN32-NEXT:    .cfi_def_cfa_offset 5004
+; WIN32-NEXT:    movb $0, (%esp)
+; WIN32-NEXT:    addl $5000, %esp # imm = 0x1388
+; WIN32-NEXT:    retl
+  %buf = alloca [5000 x i8]
+  store volatile i8 0, ptr %buf
+  ret void
+}
+
+define void @no_caller_saved_registers() "probe-stack"="__probestack" "no_caller_saved_registers" {
+; X64-LABEL: no_caller_saved_registers:
+; X64:       # %bb.0:
+; X64-NEXT:    pushq %rax
+; X64-NEXT:    .cfi_adjust_cfa_offset 8
+; X64-NEXT:    movl $4992, %eax # imm = 0x1380
+; X64-NEXT:    callq __probestack
+; X64-NEXT:    subq %rax, %rsp
+; X64-NEXT:    .cfi_adjust_cfa_offset 4992
+; X64-NEXT:    movq (%rsp,%rax), %rax
+; X64-NEXT:    .cfi_def_cfa_offset 5008
+; X64-NEXT:    movb $0, (%rsp)
+; X64-NEXT:    addq $5000, %rsp # imm = 0x1388
+; X64-NEXT:    .cfi_def_cfa_offset 8
+; X64-NEXT:    retq
+;
+; X32-LABEL: no_caller_saved_registers:
+; X32:       # %bb.0:
+; X32-NEXT:    pushq %rax
+; X32-NEXT:    .cfi_adjust_cfa_offset 8
+; X32-NEXT:    movl $4992, %eax # imm = 0x1380
+; X32-NEXT:    callq __probestack
+; X32-NEXT:    subl %eax, %esp
+; X32-NEXT:    .cfi_adjust_cfa_offset 4992
+; X32-NEXT:    movq (%esp,%eax), %rax
+; X32-NEXT:    .cfi_def_cfa_offset 5008
+; X32-NEXT:    movb $0, (%esp)
+; X32-NEXT:    addl $5000, %esp # imm = 0x1388
+; X32-NEXT:    .cfi_def_cfa_offset 8
+; X32-NEXT:    retq
+;
+; WIN64-LABEL: no_caller_saved_registers:
+; WIN64:       # %bb.0:
+; WIN64-NEXT:    pushq %rax
+; WIN64-NEXT:    movl $4992, %eax # imm = 0x1380
+; WIN64-NEXT:    callq __probestack
+; WIN64-NEXT:    subq %rax, %rsp
+; WIN64-NEXT:    movq (%rsp,%rax), %rax
+; WIN64-NEXT:    .seh_stackalloc 5000
+; WIN64-NEXT:    .seh_endprologue
+; WIN64-NEXT:    movb $0, (%rsp)
+; WIN64-NEXT:    .seh_startepilogue
+; WIN64-NEXT:    addq $5000, %rsp # imm = 0x1388
+; WIN64-NEXT:    .seh_endepilogue
+; WIN64-NEXT:    retq
+; WIN64-NEXT:    .seh_endproc
+;
+; X86-LABEL: no_caller_saved_registers:
+; X86:       # %bb.0:
+; X86-NEXT:    pushl %eax
+; X86-NEXT:    .cfi_adjust_cfa_offset 4
+; X86-NEXT:    movl $4996, %eax # imm = 0x1384
+; X86-NEXT:    calll __probestack
+; X86-NEXT:    subl %eax, %esp
+; X86-NEXT:    .cfi_adjust_cfa_offset 4996
+; X86-NEXT:    movl {{[0-9]+}}(%esp), %eax
+; X86-NEXT:    .cfi_def_cfa_offset 5004
+; X86-NEXT:    movb $0, (%esp)
+; X86-NEXT:    addl $5000, %esp # imm = 0x1388
+; X86-NEXT:    .cfi_def_cfa_offset 4
+; X86-NEXT:    retl
+;
+; WIN32-LABEL: no_caller_saved_registers:
+; WIN32:       # %bb.0:
+; WIN32-NEXT:    pushl %eax
+; WIN32-NEXT:    .cfi_adjust_cfa_offset 4
+; WIN32-NEXT:    movl $4996, %eax # imm = 0x1384
+; WIN32-NEXT:    calll ___probestack
+; WIN32-NEXT:    .cfi_adjust_cfa_offset 4996
+; WIN32-NEXT:    movl {{[0-9]+}}(%esp), %eax
+; WIN32-NEXT:    .cfi_def_cfa_offset 5004
+; WIN32-NEXT:    movb $0, (%esp)
+; WIN32-NEXT:    addl $5000, %esp # imm = 0x1388
+; WIN32-NEXT:    retl
+  %buf = alloca [5000 x i8]
+  store volatile i8 0, ptr %buf
+  ret void
+}
+
+; Without a probe function, the prologue uses RAX only in huge frames.
+define void @no_caller_saved_registers_huge() "no-stack-arg-probe" "no_caller_saved_registers" {
+; X64-LABEL: no_caller_saved_registers_huge:
+; X64:       # %bb.0:
+; X64-NEXT:    subq $2147483647, %rsp # imm = 0x7FFFFFFF
+; X64-NEXT:    subq $852516233, %rsp # imm = 0x32D05D89
+; X64-NEXT:    .cfi_def_cfa_offset 2999999888
+; X64-NEXT:    movb $0, -{{[0-9]+}}(%rsp)
+; X64-NEXT:    addq $2147483647, %rsp # imm = 0x7FFFFFFF
+; X64-NEXT:    addq $852516233, %rsp # imm = 0x32D05D89
+; X64-NEXT:    .cfi_def_cfa_offset 8
+; X64-NEXT:    retq
+;
+; X32-LABEL: no_caller_saved_registers_huge:
+; X32:       # %bb.0:
+; X32-NEXT:    subl $2147483647, %esp # imm = 0x7FFFFFFF
+; X32-NEXT:    subl $852516233, %esp # imm = 0x32D05D89
+; X32-NEXT:    .cfi_def_cfa_offset 2999999888
+; X32-NEXT:    movb $0, -{{[0-9]+}}(%esp)
+; X32-NEXT:    addl $2147483647, %esp # imm = 0x7FFFFFFF
+; X32-NEXT:    addl $852516233, %esp # imm = 0x32D05D89
+; X32-NEXT:    .cfi_def_cfa_offset 8
+; X32-NEXT:    retq
+;
+; WIN64-LABEL: no_caller_saved_registers_huge:
+; WIN64:       # %bb.0:
+; WIN64-NEXT:    subq $2147483647, %rsp # imm = 0x7FFFFFFF
+; WIN64-NEXT:    subq $852516361, %rsp # imm = 0x32D05E09
+; WIN64-NEXT:    .seh_stackalloc 3000000008
+; WIN64-NEXT:    .seh_endprologue
+; WIN64-NEXT:    movb $0, {{[0-9]+}}(%rsp)
+; WIN64-NEXT:    addq $2147483647, %rsp # imm = 0x7FFFFFFF
+; WIN64-NEXT:    .seh_startepilogue
+; WIN64-NEXT:    addq $852516361, %rsp # imm = 0x32D05E09
+; WIN64-NEXT:    .seh_endepilogue
+; WIN64-NEXT:    retq
+; WIN64-NEXT:    .seh_endproc
+;
+; X86-LABEL: no_caller_saved_registers_huge:
+; X86:       # %bb.0:
+; X86-NEXT:    subl $2147483647, %esp # imm = 0x7FFFFFFF
+; X86-NEXT:    subl $852516357, %esp # imm = 0x32D05E05
+; X86-NEXT:    .cfi_def_cfa_offset 3000000008
+; X86-NEXT:    movb $0, {{[0-9]+}}(%esp)
+; X86-NEXT:    addl $2147483647, %esp # imm = 0x7FFFFFFF
+; X86-NEXT:    addl $852516357, %esp # imm = 0x32D05E05
+; X86-NEXT:    .cfi_def_cfa_offset 4
+; X86-NEXT:    retl
+;
+; WIN32-LABEL: no_caller_saved_registers_huge:
+; WIN32:       # %bb.0:
+; WIN32-NEXT:    subl $2147483647, %esp # imm = 0x7FFFFFFF
+; WIN32-NEXT:    subl $852516357, %esp # imm = 0x32D05E05
+; WIN32-NEXT:    .cfi_def_cfa_offset 3000000008
+; WIN32-NEXT:    movb $0, {{[0-9]+}}(%esp)
+; WIN32-NEXT:    addl $2147483647, %esp # imm = 0x7FFFFFFF
+; WIN32-NEXT:    addl $852516357, %esp # imm = 0x32D05E05
+; WIN32-NEXT:    retl
+  %buf = alloca [3000000000 x i8]
+  store volatile i8 0, ptr %buf
+  ret void
+}
+
+; With a frame pointer, the unwind information does not describe the changes of
+; the stack pointer.
+define preserve_mostcc void @frame_pointer() "probe-stack"="__probestack" "frame-pointer"="all" {
+; X64-LABEL: frame_pointer:
+; X64:       # %bb.0:
+; X64-NEXT:    pushq %rbp
+; X64-NEXT:    .cfi_def_cfa_offset 16
+; X64-NEXT:    .cfi_offset %rbp, -16
+; X64-NEXT:    movq %rsp, %rbp
+; X64-NEXT:    .cfi_def_cfa_register %rbp
+; X64-NEXT:    pushq %rax
+; X64-NEXT:    movl $4992, %eax # imm = 0x1380
+; X64-NEXT:    callq __probestack
+; X64-NEXT:    subq %rax, %rsp
+; X64-NEXT:    movq (%rsp,%rax), %rax
+; X64-NEXT:    movb $0, -5000(%rbp)
+; X64-NEXT:    addq $5000, %rsp # imm = 0x1388
+; X64-NEXT:    popq %rbp
+; X64-NEXT:    .cfi_def_cfa %rsp, 8
+; X64-NEXT:    retq
+;
+; X32-LABEL: frame_pointer:
+; X32:       # %bb.0:
+; X32-NEXT:    pushq %rbp
+; X32-NEXT:    .cfi_def_cfa_offset 16
+; X32-NEXT:    .cfi_offset %rbp, -16
+; X32-NEXT:    movl %esp, %ebp
+; X32-NEXT:    .cfi_def_cfa_register %rbp
+; X32-NEXT:    pushq %rax
+; X32-NEXT:    movl $4992, %eax # imm = 0x1380
+; X32-NEXT:    callq __probestack
+; X32-NEXT:    subl %eax, %esp
+; X32-NEXT:    movq (%esp,%eax), %rax
+; X32-NEXT:    movb $0, -5000(%ebp)
+; X32-NEXT:    addl $5000, %esp # imm = 0x1388
+; X32-NEXT:    popq %rbp
+; X32-NEXT:    .cfi_def_cfa %rsp, 8
+; X32-NEXT:    retq
+;
+; WIN64-LABEL: frame_pointer:
+; WIN64:       # %bb.0:
+; WIN64-NEXT:    pushq %rbp
+; WIN64-NEXT:    .seh_pushreg %rbp
+; WIN64-NEXT:    pushq %rax
+; WIN64-NEXT:    movl $4992, %eax # imm = 0x1380
+; WIN64-NEXT:    callq __probestack
+; WIN64-NEXT:    subq %rax, %rsp
+; WIN64-NEXT:    movq (%rsp,%rax), %rax
+; WIN64-NEXT:    .seh_stackalloc 5000
+; WIN64-NEXT:    leaq {{[0-9]+}}(%rsp), %rbp
+; WIN64-NEXT:    .seh_setframe %rbp, 128
+; WIN64-NEXT:    .seh_endprologue
+; WIN64-NEXT:    movb $0, -128(%rbp)
+; WIN64-NEXT:    .seh_startepilogue
+; WIN64-NEXT:    addq $5000, %rsp # imm = 0x1388
+; WIN64-NEXT:    popq %rbp
+; WIN64-NEXT:    .seh_endepilogue
+; WIN64-NEXT:    retq
+; WIN64-NEXT:    .seh_endproc
+;
+; X86-LABEL: frame_pointer:
+; X86:       # %bb.0:
+; X86-NEXT:    pushl %ebp
+; X86-NEXT:    .cfi_def_cfa_offset 8
+; X86-NEXT:    .cfi_offset %ebp, -8
+; X86-NEXT:    movl %esp, %ebp
+; X86-NEXT:    .cfi_def_cfa_register %ebp
+; X86-NEXT:    pushl %eax
+; X86-NEXT:    movl $4996, %eax # imm = 0x1384
+; X86-NEXT:    calll __probestack
+; X86-NEXT:    subl %eax, %esp
+; X86-NEXT:    movl {{[0-9]+}}(%esp), %eax
+; X86-NEXT:    movb $0, -5000(%ebp)
+; X86-NEXT:    addl $5000, %esp # imm = 0x1388
+; X86-NEXT:    popl %ebp
+; X86-NEXT:    .cfi_def_cfa %esp, 4
+; X86-NEXT:    retl
+;
+; WIN32-LABEL: frame_pointer:
+; WIN32:       # %bb.0:
+; WIN32-NEXT:    pushl %ebp
+; WIN32-NEXT:    .cfi_def_cfa_offset 8
+; WIN32-NEXT:    .cfi_offset %ebp, -8
+; WIN32-NEXT:    movl %esp, %ebp
+; WIN32-NEXT:    .cfi_def_cfa_register %ebp
+; WIN32-NEXT:    pushl %eax
+; WIN32-NEXT:    movl $4996, %eax # imm = 0x1384
+; WIN32-NEXT:    calll ___probestack
+; WIN32-NEXT:    movl {{[0-9]+}}(%esp), %eax
+; WIN32-NEXT:    movb $0, -5000(%ebp)
+; WIN32-NEXT:    addl $5000, %esp # imm = 0x1388
+; WIN32-NEXT:    popl %ebp
+; WIN32-NEXT:    retl
+  %buf = alloca [5000 x i8]
+  store volatile i8 0, ptr %buf
+  ret void
 }

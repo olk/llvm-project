@@ -190,7 +190,14 @@ static unsigned getPOP2Opcode(const X86Subtarget &ST) {
   return ST.hasPPX() ? X86::POP2P : X86::POP2;
 }
 
-static bool isEAXLiveIn(MachineBasicBlock &MBB) {
+/// Returns whether the prologue in \p MBB has to preserve EAX. The block can
+/// use its value, or the function has to preserve it and does not save it.
+static bool isEAXInUse(const MachineBasicBlock &MBB) {
+  const MachineFunction &MF = *MBB.getParent();
+  const BitVector Pristine = MF.getFrameInfo().getPristineRegs(MF);
+  if (Pristine.test(X86::RAX) || Pristine.test(X86::EAX))
+    return true;
+
   for (MachineBasicBlock::RegisterMaskPair RegMask : MBB.liveins()) {
     MCRegister Reg = RegMask.PhysReg;
 
@@ -268,7 +275,7 @@ void X86FrameLowering::emitSPUpdate(MachineBasicBlock &MBB,
     unsigned Reg = 0;
     unsigned Rax = (unsigned)(Uses64BitFramePtr ? X86::RAX : X86::EAX);
 
-    if (isSub && !isEAXLiveIn(MBB))
+    if (isSub && !isEAXInUse(MBB))
       Reg = Rax;
     else
       Reg = getX86SubSuperRegister(TRI->findDeadScratchReg(MBB, MBBI),
@@ -2233,8 +2240,13 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
     assert(!X86FI->getUsesRedZone() &&
            "The Red Zone is not accounted for in stack probes");
 
-    // Check whether EAX is livein for this block.
-    bool isEAXAlive = isEAXLiveIn(MBB);
+    bool isEAXAlive = isEAXInUse(MBB);
+    auto AdjustCfaOffset = [&](int64_t Adjustment) {
+      if (NeedsDwarfCFI && !HasFP)
+        BuildCFI(MBB, MBBI, DL,
+                 MCCFIInstruction::createAdjustCfaOffset(nullptr, Adjustment),
+                 MachineInstr::FrameSetup);
+    };
 
     if (isEAXAlive) {
       if (Is64Bit) {
@@ -2248,6 +2260,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
             .addReg(X86::EAX, RegState::Kill)
             .setMIFlag(MachineInstr::FrameSetup);
       }
+      AdjustCfaOffset(SlotSize);
     }
 
     if (Is64Bit) {
@@ -2270,6 +2283,8 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
     emitStackProbe(MF, MBB, MBBI, DL, true);
 
     if (isEAXAlive) {
+      AdjustCfaOffset(NumBytes - SlotSize);
+
       // Restore RAX/EAX
       MachineInstr *MI;
       if (Is64Bit)

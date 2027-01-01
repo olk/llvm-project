@@ -79,10 +79,12 @@ define x86_regcallcc i64 @regcall(i64 %a0, i64 %a1, i64 %a2, i64 %a3, i64 %a4, i
 ; LINUX-LABEL: regcall:
 ; LINUX:       # %bb.0:
 ; LINUX-NEXT:    pushq %rax
+; LINUX-NEXT:    .cfi_adjust_cfa_offset 8
 ; LINUX-NEXT:    movl $4992, %eax # imm = 0x1380
 ; LINUX-NEXT:    movabsq $__probestack, %r11
 ; LINUX-NEXT:    callq *%r11
 ; LINUX-NEXT:    subq %rax, %rsp
+; LINUX-NEXT:    .cfi_adjust_cfa_offset 4992
 ; LINUX-NEXT:    movq (%rsp,%rax), %rax
 ; LINUX-NEXT:    .cfi_def_cfa_offset 5008
 ; LINUX-NEXT:    movb $0, (%rsp)
