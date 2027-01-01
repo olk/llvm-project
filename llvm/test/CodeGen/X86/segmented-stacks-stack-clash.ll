@@ -155,8 +155,8 @@ define void @dynamic(i64 %n) "split-stack" "probe-stack"="inline-asm" nounwind {
 ; X64-NEXT:    .p2align 4
 ; X64-NEXT:  .LBB1_4: # in Loop: Header=BB1_3 Depth=1
 ; X64-NEXT:    movq %rax, %rsp
+; X64-NEXT:    movl $0, (%rsp)
 ; X64-NEXT:  .LBB1_3: # =>This Inner Loop Header: Depth=1
-; X64-NEXT:    cmpl $0, (%rsp)
 ; X64-NEXT:    leaq -4096(%rsp), %rax
 ; X64-NEXT:    cmpq %rdi, %rax
 ; X64-NEXT:    ja .LBB1_4
@@ -204,8 +204,8 @@ define void @dynamic(i64 %n) "split-stack" "probe-stack"="inline-asm" nounwind {
 ; X86-NEXT:    .p2align 4
 ; X86-NEXT:  .LBB1_4: # in Loop: Header=BB1_3 Depth=1
 ; X86-NEXT:    movl %ecx, %esp
+; X86-NEXT:    movl $0, (%esp)
 ; X86-NEXT:  .LBB1_3: # =>This Inner Loop Header: Depth=1
-; X86-NEXT:    cmpl $0, (%esp)
 ; X86-NEXT:    leal -4096(%esp), %ecx
 ; X86-NEXT:    cmpl %eax, %ecx
 ; X86-NEXT:    ja .LBB1_4
@@ -254,8 +254,8 @@ define void @dynamic(i64 %n) "split-stack" "probe-stack"="inline-asm" nounwind {
 ; X32ABI-NEXT:    .p2align 4
 ; X32ABI-NEXT:  .LBB1_4: # in Loop: Header=BB1_3 Depth=1
 ; X32ABI-NEXT:    movl %eax, %esp
+; X32ABI-NEXT:    movl $0, (%esp)
 ; X32ABI-NEXT:  .LBB1_3: # =>This Inner Loop Header: Depth=1
-; X32ABI-NEXT:    cmpl $0, (%esp)
 ; X32ABI-NEXT:    leal -4096(%rsp), %eax
 ; X32ABI-NEXT:    cmpl %edi, %eax
 ; X32ABI-NEXT:    ja .LBB1_4
@@ -305,8 +305,8 @@ define void @dynamic_large_probes(i64 %n) "split-stack" "probe-stack"="inline-as
 ; X64-NEXT:    .p2align 4
 ; X64-NEXT:  .LBB2_4: # in Loop: Header=BB2_3 Depth=1
 ; X64-NEXT:    movq %rax, %rsp
+; X64-NEXT:    movl $0, (%rsp)
 ; X64-NEXT:  .LBB2_3: # =>This Inner Loop Header: Depth=1
-; X64-NEXT:    cmpl $0, (%rsp)
 ; X64-NEXT:    leaq -65536(%rsp), %rax
 ; X64-NEXT:    cmpq %rdi, %rax
 ; X64-NEXT:    ja .LBB2_4
@@ -354,8 +354,8 @@ define void @dynamic_large_probes(i64 %n) "split-stack" "probe-stack"="inline-as
 ; X86-NEXT:    .p2align 4
 ; X86-NEXT:  .LBB2_4: # in Loop: Header=BB2_3 Depth=1
 ; X86-NEXT:    movl %ecx, %esp
+; X86-NEXT:    movl $0, (%esp)
 ; X86-NEXT:  .LBB2_3: # =>This Inner Loop Header: Depth=1
-; X86-NEXT:    cmpl $0, (%esp)
 ; X86-NEXT:    leal -65536(%esp), %ecx
 ; X86-NEXT:    cmpl %eax, %ecx
 ; X86-NEXT:    ja .LBB2_4
@@ -404,8 +404,8 @@ define void @dynamic_large_probes(i64 %n) "split-stack" "probe-stack"="inline-as
 ; X32ABI-NEXT:    .p2align 4
 ; X32ABI-NEXT:  .LBB2_4: # in Loop: Header=BB2_3 Depth=1
 ; X32ABI-NEXT:    movl %eax, %esp
+; X32ABI-NEXT:    movl $0, (%esp)
 ; X32ABI-NEXT:  .LBB2_3: # =>This Inner Loop Header: Depth=1
-; X32ABI-NEXT:    cmpl $0, (%esp)
 ; X32ABI-NEXT:    leal -65536(%rsp), %eax
 ; X32ABI-NEXT:    cmpl %edi, %eax
 ; X32ABI-NEXT:    ja .LBB2_4

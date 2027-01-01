@@ -38383,8 +38383,27 @@ X86TargetLowering::EmitLoweredProbedAlloca(MachineInstr &MI,
   const MIMetadata MIMD(MI);
   const BasicBlock *LLVM_BB = MBB->getBasicBlock();
 
-  const unsigned ProbeSize = getStackProbeSize(*MF);
+  const bool Is64Bit = Subtarget.is64Bit();
+  const int ProbeSize = getStackProbeSize(*MF);
 
+  // Move the stack pointer to its new value, and never leave more than
+  // ProbeSize bytes between two probes. The prologue and this code ensure that
+  // the top of the stack is always probed. So do not access the old top, which
+  // can hold a variable that another thread changes at the same time.
+  //
+  // testMBB:
+  //  If RSP - ProbeSize is not above the new top of the stack, jump to tailMBB
+  //
+  // blockMBB:
+  //  Subtract ProbeSize from RSP
+  //  Write to the top of the stack, which is not in use yet
+  //  Jump to testMBB
+  //
+  // tailMBB:
+  //  Set RSP to the new top of the stack
+  //  Read from the top of the stack
+  //  [rest of MBB]
+  //
   MachineBasicBlock *testMBB = MF->CreateMachineBasicBlock(LLVM_BB);
   MachineBasicBlock *tailMBB = MF->CreateMachineBasicBlock(LLVM_BB);
   MachineBasicBlock *blockMBB = MF->CreateMachineBasicBlock(LLVM_BB);
@@ -38394,61 +38413,45 @@ X86TargetLowering::EmitLoweredProbedAlloca(MachineInstr &MI,
   MF->insert(MBBIter, blockMBB);
   MF->insert(MBBIter, tailMBB);
 
-  Register FinalStackPtr = MI.getOperand(0).getReg();
-
-  Register physSPReg = TFI.Uses64BitFramePtr ? X86::RSP : X86::ESP;
-
-  // test rsp size
-
-  BuildMI(testMBB, MIMD,
-          TII->get(TFI.Uses64BitFramePtr ? X86::CMP64rr : X86::CMP32rr))
-      .addReg(FinalStackPtr)
-      .addReg(physSPReg);
-
-  BuildMI(testMBB, MIMD, TII->get(X86::JCC_1))
-      .addMBB(tailMBB)
-      .addImm(X86::COND_AE);
-  testMBB->addSuccessor(blockMBB);
-  testMBB->addSuccessor(tailMBB);
-
-  // Touch the block then extend it. This is done on the opposite side of
-  // static probe where we allocate then touch, to avoid the need of probing the
-  // tail of the static alloca. Possible scenarios are:
-  //
-  //       + ---- <- ------------ <- ------------- <- ------------ +
-  //       |                                                       |
-  // [free probe] -> [page alloc] -> [alloc probe] -> [tail alloc] + -> [dyn probe] -> [page alloc] -> [dyn probe] -> [tail alloc] +
-  //                                                               |                                                               |
-  //                                                               + <- ----------- <- ------------ <- ----------- <- ------------ +
-  //
-  // The property we want to enforce is to never have more than [page alloc] between two probes.
-
-  const unsigned XORMIOpc =
-      TFI.Uses64BitFramePtr ? X86::XOR64mi32 : X86::XOR32mi;
-  addRegOffset(BuildMI(blockMBB, MIMD, TII->get(XORMIOpc)), physSPReg, 0)
-      .addImm(0);
-
-  BuildMI(blockMBB, MIMD, TII->get(getSUBriOpcode(TFI.Uses64BitFramePtr)),
-          physSPReg)
-      .addReg(physSPReg)
-      .addImm(ProbeSize);
-
-  BuildMI(blockMBB, MIMD, TII->get(X86::JMP_1)).addMBB(testMBB);
-  blockMBB->addSuccessor(testMBB);
-
-  // Replace original instruction by the expected stack ptr, and probe it. A
-  // call behind it would be the next probe, but can be more than ProbeSize
-  // below the last one. If the size is 0, this is still the old top of the
-  // stack, so only read.
-  BuildMI(tailMBB, MIMD, TII->get(TargetOpcode::COPY), physSPReg)
-      .addReg(FinalStackPtr);
-  addRegOffset(BuildMI(tailMBB, MIMD, TII->get(X86::CMP32mi)), physSPReg, 0)
-      .addImm(0);
-
   tailMBB->splice(tailMBB->end(), MBB,
                   std::next(MachineBasicBlock::iterator(MI)), MBB->end());
   tailMBB->transferSuccessorsAndUpdatePHIs(MBB);
   MBB->addSuccessor(testMBB);
+
+  Register newSPReg = MI.getOperand(0).getReg();
+  Register physSPReg = TFI.Uses64BitFramePtr ? X86::RSP : X86::ESP;
+  Register nextSPReg = MF->getRegInfo().createVirtualRegister(
+      TFI.Uses64BitFramePtr ? &X86::GR64RegClass : &X86::GR32RegClass);
+
+  const unsigned LEAOpc = TFI.Uses64BitFramePtr ? X86::LEA64r
+                          : Is64Bit             ? X86::LEA64_32r
+                                                : X86::LEA32r;
+  addRegOffset(BuildMI(testMBB, MIMD, TII->get(LEAOpc), nextSPReg),
+               Is64Bit ? X86::RSP : X86::ESP, -ProbeSize);
+  BuildMI(testMBB, MIMD,
+          TII->get(TFI.Uses64BitFramePtr ? X86::CMP64rr : X86::CMP32rr))
+      .addReg(nextSPReg)
+      .addReg(newSPReg);
+  BuildMI(testMBB, MIMD, TII->get(X86::JCC_1))
+      .addMBB(tailMBB)
+      .addImm(X86::COND_BE);
+  testMBB->addSuccessor(blockMBB);
+  testMBB->addSuccessor(tailMBB);
+
+  BuildMI(blockMBB, MIMD, TII->get(TargetOpcode::COPY), physSPReg)
+      .addReg(nextSPReg);
+  addRegOffset(BuildMI(blockMBB, MIMD, TII->get(X86::MOV32mi)), physSPReg, 0)
+      .addImm(0);
+  BuildMI(blockMBB, MIMD, TII->get(X86::JMP_1)).addMBB(testMBB);
+  blockMBB->addSuccessor(testMBB);
+
+  // If the size is 0, this is still the old top of the stack, so only read.
+  MachineBasicBlock::iterator TailMBBI = tailMBB->begin();
+  BuildMI(*tailMBB, TailMBBI, MIMD, TII->get(TargetOpcode::COPY), physSPReg)
+      .addReg(newSPReg);
+  addRegOffset(BuildMI(*tailMBB, TailMBBI, MIMD, TII->get(X86::CMP32mi)),
+               physSPReg, 0)
+      .addImm(0);
 
   // Delete the original pseudo instruction.
   MI.eraseFromParent();
@@ -38488,7 +38491,6 @@ X86TargetLowering::EmitLoweredSegAlloca(MachineInstr &MI,
   //
   // bumpMBB:
   //  Allocate by subtracting from RSP
-  //  [Stack clash protection: read from the new top of the stack]
   //  Jump to continueMBB
   //
   // mallocMBB:
@@ -38541,67 +38543,25 @@ X86TargetLowering::EmitLoweredSegAlloca(MachineInstr &MI,
     .addReg(Guard->SegmentReg).addReg(MinSPVReg);
   BuildMI(BB, MIMD, TII->get(X86::JCC_1)).addMBB(mallocMBB).addImm(X86::COND_A);
 
-  // The check does not replace the probes of stack clash protection. A thread
-  // that does not use segmented stacks has the limit 0, so that the check
-  // always succeeds. In front of bumpMBB, add this loop:
-  //
-  // probeMBB:
-  //  Read from the top of the stack
-  //  If RSP - ProbeSize is not above the new top of the stack, jump to bumpMBB
-  //
-  // extendMBB:
-  //  Subtract ProbeSize from RSP
-  //  Jump to probeMBB
-  //
-  // The first read is at the old top of the stack, because the prologue does
-  // not probe the end of the frame. Unlike EmitLoweredProbedAlloca, do not
-  // write to the stack, because another thread can change what is already
-  // there.
-  MachineBasicBlock *stackMBB = bumpMBB;
-  const bool HasProbes = hasInlineStackProbe(*MF);
-  auto ReadTopOfStack = [&](MachineBasicBlock *MBB) {
-    addRegOffset(BuildMI(MBB, MIMD, TII->get(X86::CMP32mi)), physSPReg, 0)
-        .addImm(0);
-  };
-  if (HasProbes) {
-    MachineBasicBlock *probeMBB = MF->CreateMachineBasicBlock(LLVM_BB);
-    MachineBasicBlock *extendMBB = MF->CreateMachineBasicBlock(LLVM_BB);
-    MF->insert(bumpMBB->getIterator(), probeMBB);
-    MF->insert(bumpMBB->getIterator(), extendMBB);
-    stackMBB = probeMBB;
-
-    ReadTopOfStack(probeMBB);
-    const int ProbeSize = getStackProbeSize(*MF);
-    const unsigned LEAOpc = IsLP64    ? X86::LEA64r
-                            : Is64Bit ? X86::LEA64_32r
-                                      : X86::LEA32r;
-    Register nextSPVReg = MRI.createVirtualRegister(AddrRegClass);
-    addRegOffset(BuildMI(probeMBB, MIMD, TII->get(LEAOpc), nextSPVReg),
-                 Is64Bit ? X86::RSP : X86::ESP, -ProbeSize);
-    BuildMI(probeMBB, MIMD, TII->get(IsLP64 ? X86::CMP64rr : X86::CMP32rr))
-        .addReg(nextSPVReg)
-        .addReg(SPLimitVReg);
-    BuildMI(probeMBB, MIMD, TII->get(X86::JCC_1))
-        .addMBB(bumpMBB)
-        .addImm(X86::COND_BE);
-    probeMBB->addSuccessor(extendMBB);
-    probeMBB->addSuccessor(bumpMBB);
-
-    BuildMI(extendMBB, MIMD, TII->get(TargetOpcode::COPY), physSPReg)
-        .addReg(nextSPVReg);
-    BuildMI(extendMBB, MIMD, TII->get(X86::JMP_1)).addMBB(probeMBB);
-    extendMBB->addSuccessor(probeMBB);
-  }
-
   // bumpMBB simply decreases the stack pointer, since we know the current
-  // stacklet has enough space.
-  BuildMI(bumpMBB, MIMD, TII->get(TargetOpcode::COPY), physSPReg)
-    .addReg(SPLimitVReg);
-  if (HasProbes)
-    ReadTopOfStack(bumpMBB);
-  BuildMI(bumpMBB, MIMD, TII->get(TargetOpcode::COPY), bumpSPPtrVReg)
-    .addReg(SPLimitVReg);
-  BuildMI(bumpMBB, MIMD, TII->get(X86::JMP_1)).addMBB(continueMBB);
+  // stacklet has enough space. This does not replace the probes of stack clash
+  // protection: a thread that does not use segmented stacks has the limit 0, so
+  // that the check always succeeds.
+  MachineBasicBlock *bumpEndMBB = bumpMBB;
+  if (hasInlineStackProbe(*MF)) {
+    MachineInstr *ProbedAlloca =
+        BuildMI(
+            bumpMBB, MIMD,
+            TII->get(IsLP64 ? X86::PROBED_ALLOCA_64 : X86::PROBED_ALLOCA_32))
+            .addReg(SPLimitVReg);
+    bumpEndMBB = EmitLoweredProbedAlloca(*ProbedAlloca, bumpMBB);
+  } else {
+    BuildMI(bumpMBB, MIMD, TII->get(TargetOpcode::COPY), physSPReg)
+        .addReg(SPLimitVReg);
+  }
+  BuildMI(bumpEndMBB, MIMD, TII->get(TargetOpcode::COPY), bumpSPPtrVReg)
+      .addReg(SPLimitVReg);
+  BuildMI(bumpEndMBB, MIMD, TII->get(X86::JMP_1)).addMBB(continueMBB);
 
   // Calls into a routine in libgcc to allocate more space from the heap.
   const uint32_t *RegMask =
@@ -38641,10 +38601,10 @@ X86TargetLowering::EmitLoweredSegAlloca(MachineInstr &MI,
   BuildMI(mallocMBB, MIMD, TII->get(X86::JMP_1)).addMBB(continueMBB);
 
   // Set up the CFG correctly.
-  BB->addSuccessor(stackMBB);
+  BB->addSuccessor(bumpMBB);
   BB->addSuccessor(mallocMBB);
   mallocMBB->addSuccessor(continueMBB);
-  bumpMBB->addSuccessor(continueMBB);
+  bumpEndMBB->addSuccessor(continueMBB);
 
   // Take care of the PHI nodes.
   BuildMI(*continueMBB, continueMBB->begin(), MIMD, TII->get(X86::PHI),
@@ -38652,7 +38612,7 @@ X86TargetLowering::EmitLoweredSegAlloca(MachineInstr &MI,
       .addReg(mallocPtrVReg)
       .addMBB(mallocMBB)
       .addReg(bumpSPPtrVReg)
-      .addMBB(bumpMBB);
+      .addMBB(bumpEndMBB);
 
   // Delete the original pseudo instruction.
   MI.eraseFromParent();

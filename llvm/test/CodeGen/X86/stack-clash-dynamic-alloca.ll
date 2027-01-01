@@ -16,13 +16,14 @@ define i32 @foo(i32 %n) local_unnamed_addr #0 {
 ; CHECK-X86-64-NEXT:    andq $-16, %rcx
 ; CHECK-X86-64-NEXT:    movq %rax, %rdx
 ; CHECK-X86-64-NEXT:    subq %rcx, %rdx
-; CHECK-X86-64-NEXT:    cmpq %rsp, %rdx
-; CHECK-X86-64-NEXT:    jae .LBB0_3
-; CHECK-X86-64-NEXT:  .LBB0_2: # =>This Inner Loop Header: Depth=1
-; CHECK-X86-64-NEXT:    xorq $0, (%rsp)
-; CHECK-X86-64-NEXT:    subq $4096, %rsp # imm = 0x1000
-; CHECK-X86-64-NEXT:    cmpq %rsp, %rdx
-; CHECK-X86-64-NEXT:    jb .LBB0_2
+; CHECK-X86-64-NEXT:  .LBB0_1: # =>This Inner Loop Header: Depth=1
+; CHECK-X86-64-NEXT:    leaq -4096(%rsp), %rsi
+; CHECK-X86-64-NEXT:    cmpq %rdx, %rsi
+; CHECK-X86-64-NEXT:    jbe .LBB0_3
+; CHECK-X86-64-NEXT:  # %bb.2: # in Loop: Header=BB0_1 Depth=1
+; CHECK-X86-64-NEXT:    movq %rsi, %rsp
+; CHECK-X86-64-NEXT:    movl $0, (%rsp)
+; CHECK-X86-64-NEXT:    jmp .LBB0_1
 ; CHECK-X86-64-NEXT:  .LBB0_3:
 ; CHECK-X86-64-NEXT:    movq %rdx, %rsp
 ; CHECK-X86-64-NEXT:    cmpl $0, (%rsp)
@@ -41,27 +42,31 @@ define i32 @foo(i32 %n) local_unnamed_addr #0 {
 ; CHECK-X86-32-NEXT:    .cfi_offset %ebp, -8
 ; CHECK-X86-32-NEXT:    movl %esp, %ebp
 ; CHECK-X86-32-NEXT:    .cfi_def_cfa_register %ebp
-; CHECK-X86-32-NEXT:    subl $8, %esp
+; CHECK-X86-32-NEXT:    pushl %esi
+; CHECK-X86-32-NEXT:    pushl %eax
+; CHECK-X86-32-NEXT:    .cfi_offset %esi, -12
 ; CHECK-X86-32-NEXT:    movl 8(%ebp), %ecx
 ; CHECK-X86-32-NEXT:    movl %esp, %eax
 ; CHECK-X86-32-NEXT:    leal 15(,%ecx,4), %ecx
 ; CHECK-X86-32-NEXT:    andl $-16, %ecx
 ; CHECK-X86-32-NEXT:    movl %eax, %edx
 ; CHECK-X86-32-NEXT:    subl %ecx, %edx
-; CHECK-X86-32-NEXT:    cmpl %esp, %edx
-; CHECK-X86-32-NEXT:    jae .LBB0_3
-; CHECK-X86-32-NEXT:  .LBB0_2: # =>This Inner Loop Header: Depth=1
-; CHECK-X86-32-NEXT:    xorl $0, (%esp)
-; CHECK-X86-32-NEXT:    subl $4096, %esp # imm = 0x1000
-; CHECK-X86-32-NEXT:    cmpl %esp, %edx
-; CHECK-X86-32-NEXT:    jb .LBB0_2
+; CHECK-X86-32-NEXT:  .LBB0_1: # =>This Inner Loop Header: Depth=1
+; CHECK-X86-32-NEXT:    leal -4096(%esp), %esi
+; CHECK-X86-32-NEXT:    cmpl %edx, %esi
+; CHECK-X86-32-NEXT:    jbe .LBB0_3
+; CHECK-X86-32-NEXT:  # %bb.2: # in Loop: Header=BB0_1 Depth=1
+; CHECK-X86-32-NEXT:    movl %esi, %esp
+; CHECK-X86-32-NEXT:    movl $0, (%esp)
+; CHECK-X86-32-NEXT:    jmp .LBB0_1
 ; CHECK-X86-32-NEXT:  .LBB0_3:
 ; CHECK-X86-32-NEXT:    movl %edx, %esp
 ; CHECK-X86-32-NEXT:    cmpl $0, (%esp)
 ; CHECK-X86-32-NEXT:    negl %ecx
 ; CHECK-X86-32-NEXT:    movl $1, 4792(%edx)
 ; CHECK-X86-32-NEXT:    movl (%eax,%ecx), %eax
-; CHECK-X86-32-NEXT:    movl %ebp, %esp
+; CHECK-X86-32-NEXT:    leal -4(%ebp), %esp
+; CHECK-X86-32-NEXT:    popl %esi
 ; CHECK-X86-32-NEXT:    popl %ebp
 ; CHECK-X86-32-NEXT:    .cfi_def_cfa %esp, 4
 ; CHECK-X86-32-NEXT:    retl
@@ -105,13 +110,14 @@ define void @aligned(i64 %n) #0 {
 ; CHECK-X86-64-NEXT:    andq $-16, %r14
 ; CHECK-X86-64-NEXT:    subq %r14, %rdi
 ; CHECK-X86-64-NEXT:    andq $-8192, %rdi # imm = 0xE000
-; CHECK-X86-64-NEXT:    cmpq %rsp, %rdi
-; CHECK-X86-64-NEXT:    jae .LBB1_3
-; CHECK-X86-64-NEXT:  .LBB1_2: # =>This Inner Loop Header: Depth=1
-; CHECK-X86-64-NEXT:    xorq $0, (%rsp)
-; CHECK-X86-64-NEXT:    subq $4096, %rsp # imm = 0x1000
-; CHECK-X86-64-NEXT:    cmpq %rsp, %rdi
-; CHECK-X86-64-NEXT:    jb .LBB1_2
+; CHECK-X86-64-NEXT:  .LBB1_1: # =>This Inner Loop Header: Depth=1
+; CHECK-X86-64-NEXT:    leaq -4096(%rsp), %rax
+; CHECK-X86-64-NEXT:    cmpq %rdi, %rax
+; CHECK-X86-64-NEXT:    jbe .LBB1_3
+; CHECK-X86-64-NEXT:  # %bb.2: # in Loop: Header=BB1_1 Depth=1
+; CHECK-X86-64-NEXT:    movq %rax, %rsp
+; CHECK-X86-64-NEXT:    movl $0, (%rsp)
+; CHECK-X86-64-NEXT:    jmp .LBB1_1
 ; CHECK-X86-64-NEXT:  .LBB1_3:
 ; CHECK-X86-64-NEXT:    movq %rdi, %rsp
 ; CHECK-X86-64-NEXT:    cmpl $0, (%rsp)
@@ -156,13 +162,14 @@ define void @aligned(i64 %n) #0 {
 ; CHECK-X86-32-NEXT:    andl $-16, %edi
 ; CHECK-X86-32-NEXT:    subl %edi, %eax
 ; CHECK-X86-32-NEXT:    andl $-8192, %eax # imm = 0xE000
-; CHECK-X86-32-NEXT:    cmpl %esp, %eax
-; CHECK-X86-32-NEXT:    jae .LBB1_3
-; CHECK-X86-32-NEXT:  .LBB1_2: # =>This Inner Loop Header: Depth=1
-; CHECK-X86-32-NEXT:    xorl $0, (%esp)
-; CHECK-X86-32-NEXT:    subl $4096, %esp # imm = 0x1000
-; CHECK-X86-32-NEXT:    cmpl %esp, %eax
-; CHECK-X86-32-NEXT:    jb .LBB1_2
+; CHECK-X86-32-NEXT:  .LBB1_1: # =>This Inner Loop Header: Depth=1
+; CHECK-X86-32-NEXT:    leal -4096(%esp), %ecx
+; CHECK-X86-32-NEXT:    cmpl %eax, %ecx
+; CHECK-X86-32-NEXT:    jbe .LBB1_3
+; CHECK-X86-32-NEXT:  # %bb.2: # in Loop: Header=BB1_1 Depth=1
+; CHECK-X86-32-NEXT:    movl %ecx, %esp
+; CHECK-X86-32-NEXT:    movl $0, (%esp)
+; CHECK-X86-32-NEXT:    jmp .LBB1_1
 ; CHECK-X86-32-NEXT:  .LBB1_3:
 ; CHECK-X86-32-NEXT:    movl %eax, %esp
 ; CHECK-X86-32-NEXT:    cmpl $0, (%esp)

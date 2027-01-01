@@ -2451,6 +2451,20 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
     emitCalleeSavedFrameMoves(MBB, MBBI, DL, true);
   }
 
+  // The prologue does not probe the last bytes of the frame if they are less
+  // than a page. Dynamic allocas continue below them, and rely on a probe at
+  // the end of the frame. It can fault, so it has to come after the unwind
+  // information.
+  if (EmitInlineStackProbe && MFI.hasVarSizedObjects()) {
+    const uint64_t AlignOffset =
+        TRI->hasStackRealignment(MF) ? MaxAlign % StackProbeSize : 0;
+    const uint64_t Unprobed =
+        AlignOffset ? AlignOffset + NumBytes : NumBytes % StackProbeSize;
+    // A frame of one slot is allocated by a push, which is a probe.
+    if (Unprobed > SlotSize)
+      probeStackTop(MBB, MBBI, DL);
+  }
+
   // X86 Interrupt handling function cannot assume anything about the direction
   // flag (DF in EFLAGS register). Clear this flag by creating "cld" instruction
   // in each prologue of interrupt handler function.

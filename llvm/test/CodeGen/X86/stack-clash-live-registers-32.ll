@@ -187,6 +187,7 @@ define i32 @argument_base(i32 inreg %a, i32 inreg %b, i32 %c, i32 %n) "probe-sta
 ; CHECK-NEXT:    .cfi_escape 0x10, 0x06, 0x02, 0x75, 0x78 #
 ; CHECK-NEXT:    .cfi_escape 0x10, 0x07, 0x02, 0x75, 0x7c #
 ; CHECK-NEXT:    .cfi_escape 0x0f, 0x03, 0x75, 0x74, 0x06 #
+; CHECK-NEXT:    cmpl $0, (%esp)
 ; CHECK-NEXT:    movl 4(%ecx), %edi
 ; CHECK-NEXT:    leal -33784(%ebp), %esi
 ; CHECK-NEXT:    #APP
@@ -195,13 +196,14 @@ define i32 @argument_base(i32 inreg %a, i32 inreg %b, i32 %c, i32 %n) "probe-sta
 ; CHECK-NEXT:    addl $15, %edi
 ; CHECK-NEXT:    andl $-16, %edi
 ; CHECK-NEXT:    subl %edi, %esi
-; CHECK-NEXT:    cmpl %esp, %esi
-; CHECK-NEXT:    jae .LBB3_3
-; CHECK-NEXT:  .LBB3_2: # =>This Inner Loop Header: Depth=1
-; CHECK-NEXT:    xorl $0, (%esp)
-; CHECK-NEXT:    subl $4096, %esp # imm = 0x1000
-; CHECK-NEXT:    cmpl %esp, %esi
-; CHECK-NEXT:    jb .LBB3_2
+; CHECK-NEXT:  .LBB3_1: # =>This Inner Loop Header: Depth=1
+; CHECK-NEXT:    leal -4096(%esp), %edi
+; CHECK-NEXT:    cmpl %esi, %edi
+; CHECK-NEXT:    jbe .LBB3_3
+; CHECK-NEXT:  # %bb.2: # in Loop: Header=BB3_1 Depth=1
+; CHECK-NEXT:    movl %edi, %esp
+; CHECK-NEXT:    movl $0, (%esp)
+; CHECK-NEXT:    jmp .LBB3_1
 ; CHECK-NEXT:  .LBB3_3:
 ; CHECK-NEXT:    movl %esi, %esp
 ; CHECK-NEXT:    cmpl $0, (%esp)
