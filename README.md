@@ -1380,8 +1380,8 @@ to 23 and trunk (commit [3a4efaefc258]). The tests used the packages of Ubuntu
   ([issue 247028]) and `no_caller_saved_registers` have to preserve it for their
   callers.
 
-  Calls of a probe function with `-mcmodel=large` still overwrite `r11`, as
-  [issue 239045] also describes. `-fstack-clash-protection` does not use them.
+  On Windows, calls of `__chkstk` with `-mcmodel=large` overwrote `r11` as well.
+  See [Large stack frames](#large-stack-frames).
 
   <details>
   <summary>Test program</summary>
@@ -1486,6 +1486,148 @@ to 23 and trunk (commit [3a4efaefc258]). The tests used the packages of Ubuntu
   $ ./a.out
   Segmentation fault (core dumped)
   ```
+
+  </details>
+
+### Large stack frames
+
+These bugs concern functions with a large stack frame on x86-64 and i386. Such a
+function needs a register for the size of its frame. On Windows, it also calls a
+function that accesses each page of a frame of 4 KiB or more: `__chkstk`, or
+`___chkstk_ms` with MinGW.
+
+All tested versions have the bugs: Clang 13 to 23 and trunk (commit
+[3a4efaefc258]). The tests used the packages of Ubuntu 22.04 and apt.llvm.org,
+with the package `gcc-mingw-w64-x86-64` for Windows. Clang 13 to 17 only find
+its libraries with the option `-L`. The programs for Windows ran in Wine 10, not
+on Windows.
+
+- Overwritten `rax`, fixed by commit [914e8fb190ba]
+
+  A function can return with the size of its frame in `rax`, or `eax` on i386,
+  although it has to preserve this register for its caller
+  ([pull request 241621]). This happens if the frame has 4 KiB or more on
+  Windows, or more than 2 GiB on other systems.
+
+  The bug concerns functions with the attributes `preserve_most`,
+  `preserve_all`, `no_caller_saved_registers` and `interrupt`, unless they use
+  the register elsewhere and therefore save it. The compiler only checked
+  whether the register contains an argument (`isEAXLiveIn` in
+  `llvm/lib/Target/X86/X86FrameLowering.cpp`).
+
+  <details>
+  <summary>Test program</summary>
+
+  ```c
+  /* rax.c */
+  #include <stdio.h>
+
+  __attribute__((preserve_most, noinline)) void f(void) {
+    char buf[SIZE];
+    __asm__ volatile("" : : "r"(buf) : "memory");
+  }
+
+  int main(void) {
+    int rax;
+    __asm__ volatile("" : "=a"(rax) : "0"(1));
+    f();
+    __asm__ volatile("" : "+a"(rax));
+    printf("%d\n", rax);
+  }
+  ```
+
+  ```
+  $ clang --target=x86_64-w64-mingw32 -O2 -DSIZE=5000 rax.c
+  $ wine a.exe
+  5000
+  $ clang -O2 -DSIZE=3000000000 rax.c
+  $ ./a.out
+  -1294967400
+  ```
+
+  The program should print 1 in both cases.
+
+  </details>
+
+- Overwritten `r11` with `-mcmodel=large`, fixed by commit [dccfe253c0d5]
+
+  On Windows, a function with a frame of 4 KiB or more can overwrite `r11`
+  although this register still has a value, if it was compiled with
+  `-mcmodel=large` ([issue 239045]).
+
+  With this option, the function calls `__chkstk` through a register, and the
+  compiler always took `r11` (`emitStackProbeCall` in
+  `llvm/lib/Target/X86/X86FrameLowering.cpp`). But this register can contain an
+  argument of functions with the attributes `regcall` and `preserve_none`. And
+  functions with `regcall`, `no_caller_saved_registers` and `interrupt` have to
+  preserve it for their callers.
+
+  <details>
+  <summary>Test program</summary>
+
+  ```c
+  /* r11.c */
+  #include <stdio.h>
+
+  __attribute__((regcall, noinline)) void f(int a, int b, int c, int d, int e,
+                                            int f, int g, int h, int i) {
+    char buf[5000];
+    __asm__ volatile("" : : "r"(buf) : "memory");
+    printf("%d\n", i);
+  }
+
+  int main(void) {
+    f(1, 2, 3, 4, 5, 6, 7, 8, 9);
+  }
+  ```
+
+  ```
+  $ clang --target=x86_64-w64-mingw32 -O2 -mcmodel=large r11.c
+  $ wine a.exe
+  1073751776
+  ```
+
+  The program should print 9.
+
+  </details>
+
+- Wrong argument with a frame of more than 2 GiB, fixed by commit
+  [1b92292ee0b3]
+
+  On Windows, a function with more than 2 GiB of variables can lose its first
+  argument, or crash, if this argument is in `rax`, as with the attribute
+  `regcall` ([pull request 241621]).
+
+  The function saves `rax` before it calls `__chkstk`, and restores it
+  afterwards. The offset of the saved value did not fit into the 32 bits of the
+  instruction and became negative (`emitPrologue` in
+  `llvm/lib/Target/X86/X86FrameLowering.cpp`).
+
+  <details>
+  <summary>Test program</summary>
+
+  ```c
+  /* huge.c */
+  #include <stdio.h>
+
+  __attribute__((regcall, noinline)) void f(int a) {
+    char buf[3000000000];
+    __asm__ volatile("" : : "r"(buf) : "memory");
+    printf("%d\n", a);
+  }
+
+  int main(void) {
+    f(1);
+  }
+  ```
+
+  ```
+  $ clang --target=x86_64-w64-mingw32 -O2 -Wl,--stack,0x100000000 huge.c
+  $ wine a.exe
+  589505315
+  ```
+
+  The program should print 1.
 
   </details>
 
@@ -1927,6 +2069,9 @@ entry, but the program ran in QEMU, with GCC 14.2 and glibc 2.41.
 [383473dbb5f3]: https://github.com/olk/llvm-project/commit/383473dbb5f3023ab1413de1e5839fd3c286c613
 [269d39f98394]: https://github.com/olk/llvm-project/commit/269d39f98394c9849e81b8ebb7693e1fa6bbe9c6
 [49ca4ff08295]: https://github.com/olk/llvm-project/commit/49ca4ff08295101d3eecd27a4f1bab1705fa9f49
+[914e8fb190ba]: https://github.com/olk/llvm-project/commit/914e8fb190baee384a220259aadc4baf72935eb9
+[dccfe253c0d5]: https://github.com/olk/llvm-project/commit/dccfe253c0d50153f720a1a6ed71f45db7261682
+[1b92292ee0b3]: https://github.com/olk/llvm-project/commit/1b92292ee0b30309257a02c30852b48cb624a79c
 [3a4efaefc258]: https://github.com/llvm/llvm-project/commit/3a4efaefc258bc34e5b5915f71206e081297e733
 [a24e978b3904]: https://github.com/llvm/llvm-project/commit/a24e978b3904278cdbe16dfcc6da23f1658a04f4
 [6ed5180ed88b]: https://github.com/olk/llvm-project/commit/6ed5180ed88befb1df59978f44e6aac71785b128
@@ -1949,6 +2094,7 @@ entry, but the program ran in QEMU, with GCC 14.2 and glibc 2.41.
 [pull request 257892]: https://github.com/llvm/llvm-project/pull/257892
 [pull request 257888]: https://github.com/llvm/llvm-project/pull/257888
 [pull request 257885]: https://github.com/llvm/llvm-project/pull/257885
+[pull request 241621]: https://github.com/llvm/llvm-project/pull/241621
 [issue 239045]: https://github.com/llvm/llvm-project/issues/239045
 [issue 237885]: https://github.com/llvm/llvm-project/issues/237885
 [issue 247028]: https://github.com/llvm/llvm-project/issues/247028
