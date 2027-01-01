@@ -37,3 +37,35 @@ define i64 @call_ordinary(i64 %x) nounwind {
   %s = add i64 %r, %x
   ret i64 %s
 }
+
+; A function that only known callers call does not have to keep callee-saved
+; registers for them, but __morestack can call this one.
+
+; CHECK-LABEL: split_norecurse:
+; CHECK:         b.lo
+; CHECK:         stp x29, x28, [sp
+; CHECK:         ldp x29, x28, [sp
+define internal i64 @split_norecurse(i64 %x) noinline nounwind norecurse "split-stack" {
+  %mem = alloca [10 x i64]
+  store volatile i64 %x, ptr %mem
+  call void asm sideeffect "", "~{x28},~{x29}"()
+  %r = load volatile i64, ptr %mem
+  ret i64 %r
+}
+
+; CHECK-LABEL: ordinary_norecurse:
+; CHECK-NOT:     x28
+; CHECK:         ret
+define internal i64 @ordinary_norecurse(i64 %x) noinline nounwind norecurse {
+  %mem = alloca [10 x i64]
+  store volatile i64 %x, ptr %mem
+  call void asm sideeffect "", "~{x28},~{x29}"()
+  %r = load volatile i64, ptr %mem
+  ret i64 %r
+}
+
+define i64 @call_norecurse(i64 %x) nounwind {
+  %r = call i64 @split_norecurse(i64 %x)
+  %s = call i64 @ordinary_norecurse(i64 %r)
+  ret i64 %s
+}

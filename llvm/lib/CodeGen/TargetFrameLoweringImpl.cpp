@@ -194,6 +194,10 @@ bool TargetFrameLowering::isSafeForNoCSROpt(const Function &F) {
   if (!F.hasLocalLinkage() || F.hasAddressTaken() ||
       !F.hasFnAttribute(Attribute::NoRecurse))
     return false;
+  // __morestack can call a function that checks the stack limit. It expects
+  // that the function keeps the callee saved registers.
+  if (F.hasFnAttribute("split-stack"))
+    return false;
   // Function should not be optimized as tail call.
   for (const User *U : F.users())
     if (auto *CB = dyn_cast<CallBase>(U))

@@ -3899,6 +3899,11 @@ void X86FrameLowering::adjustForSegmentedStacks(
   checkMBB->addSuccessor(allocMBB, BranchProbability::getZero());
   checkMBB->addSuccessor(&EntryMBB, BranchProbability::getOne());
 
+  // With interprocedural register allocation, callers must not keep values in
+  // the registers that __morestack changes.
+  MF.getRegInfo().addPhysRegsUsedFromRegMask(
+      TRI->getCallPreservedMask(MF, CallingConv::C));
+
 #ifdef EXPENSIVE_CHECKS
   MF.verify();
 #endif
