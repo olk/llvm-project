@@ -12,10 +12,15 @@ enabled with the `"split-stack"` attribute on LLVM functions.
 
 The runtime functionality is [already there in libgcc](http://gcc.gnu.org/wiki/SplitStacks).
 
-LLVM supports segmented stacks on x86-64 and i386 Linux with glibc. The X86
-backend can also emit the stack check for some other operating systems, and the
-ARM backend for Linux and Android, but there is no runtime for them in libgcc.
-All other targets report an error for a function with the attribute.
+LLVM supports segmented stacks on x86-64, i386 and AArch64 Linux with glibc. The
+runtime for AArch64 is not in the `libgcc` of GCC, but in that of a
+[fork of GCC](https://github.com/olk/gcc). The X86 backend can also emit the
+stack check for some other operating systems, and the ARM backend for Linux and
+Android, but there is no runtime for them in libgcc. All other targets report an
+error for a function with the attribute.
+
+The next sections describe the code for x86. For the differences on AArch64, see
+[below](#aarch64).
 
 ## Implementation Details
 
@@ -123,11 +128,11 @@ object with stack checks, and calls into other objects count as calls of other
 code. The linker makes the check ask for 1 MiB more, and redirects the call of
 `__morestack` to `__morestack_non_split`, which looks for the same amount.
 
-lld does this for x86-64, i386 and PowerPC64. gold does it, too, but only if the
-function begins with the check. GNU ld does not adjust any code. The option
-`--split-stack-adjust-size` changes the size. For lld, calls of ifuncs from other
-objects also count, and in a shared library those of functions that no input
-file defines.
+lld does this for x86-64, i386, AArch64 and PowerPC64. gold does it, too, but
+only if the function begins with the check. GNU ld does not adjust any code. The
+option `--split-stack-adjust-size` changes the size. For lld, calls of ifuncs
+from other objects also count, and in a shared library those of functions that
+no input file defines.
 
 lld recognizes the check at the start of the function, or behind an `endbr64`,
 the call of `__fentry__`, NOPs, or an XRay sled. It reports an error if a
@@ -153,6 +158,55 @@ unless `__morestack_non_split` reads the shadow stack pointer with `rdssp`. The
 program is then not marked either and runs without a shadow stack.
 `-z cet-report` reports the reason.
 
+### AArch64
+
+On AArch64, the stack limit is 8 bytes behind the address in TPIDR_EL0, and
+`libgcc` keeps 9216 bytes below it. The generated assembly looks like this:
+
+```text
+  mrs      x16, TPIDR_EL0
+  sub      x10, sp, #336       # The lowest address that the function needs
+  ldr      x16, [x16, #8]
+  cmp      x10, x16
+  b.lo     .LBB0_2
+.LBB0_1:
+  # Usual prologue continues here
+  ...
+
+.LBB0_2:
+  # More stack space needs to be allocated
+  mov      w11, #0             # The total size of arguments passed on stack
+  adr      x12, .Lmorestack_resume0
+  b        __morestack
+.Lmorestack_resume0:
+  b        .LBB0_1
+```
+
+The function branches to `__morestack`, because a call would overwrite its
+return address in X30. `__morestack` switches to another stacklet and calls the
+address in X12. When the function returns, `__morestack` switches back and
+returns to the caller. With branch target enforcement, the code at the address
+in X12 begins with a `bti c`. The return address is signed after the check,
+because the signature depends on the stack pointer.
+
+Variadic functions copy the stack pointer to X9 before the comparison. They find
+their variadic arguments through this register, which `__morestack` preserves.
+
+All functions calculate X10, also those that need little stack, because the
+linker changes the size there if the function calls code without a stack check.
+GCC omits this calculation in functions with a small frame. lld replaces the
+comparison in them, so that they always branch to `__morestack_non_split`. lld
+also does this if the changed size does not fit into the instruction. `libgcc`
+has no `__morestack_non_split` for AArch64, so lld creates this function. It
+continues at the address in X12 if the current stacklet has enough space for
+1 MiB more, and branches to `__morestack` otherwise. It has no unwind
+information, so a debugger that stops in it cannot show the callers.
+
+GCC also omits the check in a function without a frame that ends with a jump to
+another function. If that one has no stack check, lld handles the calls of the
+first function like calls of ordinary code, except for calls through a pointer
+or an ifunc.
+
 ## Limitations
 
 - An indirect call gets no additional space. The same holds for a call within an
@@ -161,22 +215,30 @@ program is then not marked either and runs without a shadow stack.
 - A function without a stack check that is called with little space left
   overflows the stack. This includes functions in assembly, and `naked`
   functions.
-- The X86 backend reports an error for functions that `__morestack` cannot call,
+- The backends report an error for functions that `__morestack` cannot call,
   because they pass arguments or return values in registers that it changes.
-  This concerns some calling conventions, and functions with many register
-  arguments on i386.
-- There is no support for the large code model.
-- A shadow stack does not grow. The kernel makes it as large as the stack with
-  which the thread was created. For a context of `makecontext`, glibc only uses
-  about 1/32 of the stack size.
+  This concerns some calling conventions, functions with many register arguments
+  on i386, and functions on AArch64 with SVE registers as arguments, with a
+  streaming interface, or that share ZA or ZT0 with their callers. On AArch64,
+  speculative load hardening and the shadow call stack are errors, too, because
+  they need such registers.
+- On x86, there is no support for the large code model.
+- The linker does not adjust the check of a dynamic alloca. Code without a stack
+  check that is called afterwards can have only the space below the limit.
+- In a static program, glibc 2.43 and older versions call the resolvers of
+  ifuncs before they have set the thread pointer, which the check needs. The
+  resolvers and the functions that they call must not have the attribute.
+- A shadow stack does not grow. On x86-64, the kernel makes it as large as the
+  stack with which the thread was created. For a context of `makecontext`, glibc
+  only uses about 1/32 of the stack size.
 - A `longjmp` out of a stacklet does not restore the stack limit. Exceptions do,
   but current versions of `libgcc` can set a wrong limit afterwards, so that the
   stack overflows instead of growing. This happens if the exception is caught on
   the initial stack of a thread, which with lld is only possible in code without
   stack checks. On x86-64, it can also happen if the first function on a stacklet
   has a very small frame.
-- The unwind information of the instructions between the call of `__morestack`
-  and the prologue is not correct
+- On x86, the unwind information of the instructions between the call of
+  `__morestack` and the prologue is not correct
   ([issue 42350](https://github.com/llvm/llvm-project/issues/42350)).
 - JIT-compiled code is not supported.
 - lld rejects relocatable links (`-r`) of objects with stack checks.

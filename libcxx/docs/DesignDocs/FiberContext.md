@@ -237,8 +237,10 @@ With `-fsplit-stack`, the stack of a fiber grows, also if the program provides i
 first segment. libgcc stores the segments for each thread, so that a switch also has to exchange this information.
 This takes about 20 ns. The class is in another inline namespace, like for the sanitizers. If the program runs with a
 shadow stack, that of a fiber has at least 8 MiB, because it cannot grow. AddressSanitizer does not know the segments of
-a stack, so that it can report errors that do not exist after a fiber has ended. On AArch64, RISC-V, LoongArch, s390x,
-PowerPC, MIPS and SPARC, `-fsplit-stack` is not supported yet, so fibers there always use fixed stacks.
+a stack, so that it can report errors that do not exist after a fiber has ended.
+
+Clang supports `-fsplit-stack` on GNU/Linux for x86-64, i386 and AArch64. On AArch64, programs need the libgcc of the
+[fork of GCC](https://github.com/olk/gcc). On all other targets, fibers always use fixed stacks.
 
 ### Unwinder
 

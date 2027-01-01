@@ -352,6 +352,10 @@ Makes programs 10x faster by doing Special New Thing.
   state are rejected. They are available for ELF and for arm64 on macOS, but not
   for arm64e.
 
+* Functions with the `"split-stack"` attribute are supported on Linux with
+  glibc. The code is compatible with that of the [fork of
+  GCC](https://github.com/olk/gcc), whose libgcc contains the runtime.
+
 * Added support for C2-Pro, C2-Ultra and Neoverse N4 CPUs.
 
 * Added support for hardening return address signing against PACMAN attacks.
@@ -583,7 +587,8 @@ Makes programs 10x faster by doing Special New Thing.
   check covers the padding of over-aligned frames and the stack arguments of
   calls, and no longer overwrites arguments in registers. Dynamic allocas are
   aligned. Functions that cannot use segmented stacks lead to an error instead
-  of a crash of the compiler or of the program.
+  of a crash of the compiler or of the program. With `-enable-ipra`, callers no
+  longer keep values in registers that `__morestack` changes.
 
 * Non-temporal stores (`!nontemporal` metadata) now have the same
   memory-ordering semantics as normal stores, as is required by the LLVM IR
@@ -702,6 +707,9 @@ Makes programs 10x faster by doing Special New Thing.
 
 ### Changes to the Debug Info
 
+* In functions with the `"split-stack"` attribute, the line table marks the end
+  of the prologue behind the check of the stack limit, so that debuggers show
+  the right arguments there.
 * Entries for line 0 no longer refer to a file that does not exist if a function
   starts with instructions that have no source location. Assemblers rejected
   them. Functions with the `"split-stack"` attribute always started this way.

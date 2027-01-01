@@ -34,9 +34,10 @@ from the [LLVM releases web site](https://llvm.org/releases/).
   They now mean what they say again; the default behavior is unchanged.
 * `--split-stack-adjust-size` now defaults to 1 MiB, as in gold, instead of
   16 KiB. x86-64 respects the option.
-* Calls from `-fsplit-stack` code to code without it are supported on i386. On
-  x86, the calling function may begin with an `endbr` instruction, a call of
-  `__fentry__`, patchable NOPs, or an XRay sled.
+* Calls from `-fsplit-stack` code to code without it are supported on i386 and
+  AArch64. On x86, the calling function may begin with an `endbr` instruction, a
+  call of `__fentry__`, patchable NOPs, or an XRay sled. On AArch64, lld
+  provides `__morestack_non_split`, which libgcc does not have there.
 * A `-fsplit-stack` function now also gets more stack if it calls an ifunc, or in
   a shared library a function that no input file defines.
 * A program with `-fsplit-stack` code is only marked as compatible with shadow

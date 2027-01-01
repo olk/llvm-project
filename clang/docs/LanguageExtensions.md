@@ -4694,9 +4694,9 @@ control stacks (GCS) when the program is compiled with `-mbranch-protection=gcs`
 (which defines `__ARM_FEATURE_GCS_DEFAULT`): the program has to store the
 address of a restore token in `state[5]`, and the switch checks with `CHKFEAT`
 whether GCS is enabled at run time and saves and restores the token.
-With `-fsplit-stack` on x86-64 and i386, the program has to switch the
-split-stack context. AddressSanitizer, HardwareAddressSanitizer, MemorySanitizer
-and ThreadSanitizer have functions that have to be called for each switch.
+With `-fsplit-stack`, the program has to switch the split-stack context, too.
+AddressSanitizer, HardwareAddressSanitizer, MemorySanitizer and ThreadSanitizer
+have functions that have to be called for each switch.
 
 On AArch64, `state[0]`, `state[1]`, `state[2]` and `state[5]` hold the stack
 pointer, the frame pointer `x29`, the address at which the fiber continues and

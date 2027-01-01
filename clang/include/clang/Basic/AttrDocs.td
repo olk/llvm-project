@@ -2170,11 +2170,11 @@ preamble for a particular function. It has no effect if `-fsplit-stack`
 is not specified.
 
 Such a function runs on the stack segment of its caller, and the stack does not
-grow if the segment has too little space left. Only 3584 bytes are always
-available on x86-64, and 1024 bytes on i386, minus up to 256 bytes for the frame
-of the caller. The linker does not give the caller more stack if both functions
-are in the same object file. The function should need little stack, and it
-should not call functions that need more.
+grow if the segment has too little space left. Only 9216 bytes are always
+available on AArch64, 3584 bytes on x86-64, and 1024 bytes on i386, minus up to
+256 bytes for the frame of the caller. The linker does not give the caller more
+stack if both functions are in the same object file. The function should need
+little stack, and it should not call functions that need more.
   }];
 }
 

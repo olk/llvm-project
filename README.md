@@ -61,7 +61,7 @@ with `-fsplit-stack`:
 | GNU/Linux       | x86-64                        | x86_64-linux-gnu        |       yes       |       yes       | yes            |
 | GNU/Linux       | x86-64, x32 ABI               | x86_64-linux-gnux32     |       no        |       no        |                |
 | GNU/Linux       | i386                          | i686-linux-gnu          |       yes       |       yes       | yes            |
-| GNU/Linux       | AArch64                       | aarch64-linux-gnu       |       yes       |       no        | in QEMU        |
+| GNU/Linux       | AArch64                       | aarch64-linux-gnu       |       yes       |       yes       | in QEMU        |
 | GNU/Linux       | 32-bit Arm                    | arm-linux-gnueabihf     |       no        |       no        |                |
 | GNU/Linux       | 64-bit LoongArch              | loongarch64-linux-gnu   |       yes       |       no        | in QEMU        |
 | GNU/Linux       | MIPS, o32 ABI                 | mipsel-linux-gnu        |       yes       |       no        | in QEMU        |
@@ -98,8 +98,10 @@ for macOS did not run on a Mac, but on Linux: for x86-64 in
 [Darling](https://www.darlinghq.org), for arm64 in QEMU.
 
 `-fsplit-stack` needs glibc, because the limit of the stack is in a field of
-glibc's data for each thread. Clang only supports the option for x86-64 and
-i386, and reports an error for all other targets.
+glibc's data for each thread. Clang only supports the option for x86-64, i386
+and AArch64, and reports an error for all other targets. On AArch64, programs
+need libgcc from the [fork of GCC](https://github.com/olk/gcc), because that of
+GCC has no runtime for the option there. Big-endian AArch64 was not tested.
 
 Clang also accepts fibers for most other combinations of a processor with "yes"
 and a system with ELF files, such as AArch64 with musl or FreeBSD, and x86-64
@@ -109,8 +111,7 @@ and in arm64e programs for macOS. A program can check the macro
 `__cpp_lib_experimental_fiber_context`, which the header only defines if the
 target supports fibers.
 
-The [fork of GCC](https://github.com/olk/gcc) supports more processors, also
-with `-fsplit-stack`.
+The fork of GCC supports more processors, also with `-fsplit-stack`.
 
 ## Performance
 
@@ -547,9 +548,9 @@ Ubuntu 22.04 and apt.llvm.org, with GCC 12.3 and glibc 2.35.
   and ARM generate the stack check. For all other targets, Clang ignores the
   option without a message, and the stack does not grow.
 
-  Clang now reports an error for all targets except x86-64 and i386 Linux with
-  glibc. Other C libraries do not reserve memory for the stack limit, and libgcc
-  has no `__morestack` for ARM.
+  Clang now reports an error for all targets except x86-64, i386 and AArch64
+  Linux with glibc. Other C libraries do not reserve memory for the stack limit,
+  and libgcc has no `__morestack` for ARM.
 
   <details>
   <summary>Test program</summary>
@@ -569,8 +570,8 @@ Ubuntu 22.04 and apt.llvm.org, with GCC 12.3 and glibc 2.35.
   ```
 
   ```
-  $ clang --target=aarch64-linux-gnu -fsplit-stack deep.c
-  $ qemu-aarch64 -L /usr/aarch64-linux-gnu a.out
+  $ clang --target=riscv64-linux-gnu -fsplit-stack deep.c
+  $ qemu-riscv64 -L /usr/riscv64-linux-gnu a.out
   Segmentation fault (core dumped)
   ```
 

@@ -3073,10 +3073,15 @@ for deep recursion and for many threads or fibers with small stacks.
 
 :::{option} -fsplit-stack, -fno-split-stack
 
-Use segmented stacks. The option is only available for x86-64 and i386 Linux
-with glibc. It needs libgcc, which contains the runtime, and cannot be combined
-with `--rtlib=compiler-rt` or `--unwindlib=libunwind`. Pass it when compiling
-and when linking.
+Use segmented stacks. The option is only available for x86-64, i386 and AArch64
+Linux with glibc. It needs libgcc, which contains the runtime, and cannot be
+combined with `--rtlib=compiler-rt` or `--unwindlib=libunwind`. Pass it when
+compiling and when linking.
+
+For AArch64, the libgcc of GCC does not contain the runtime. Use the one of the
+[fork of GCC](https://github.com/olk/gcc). Otherwise, the linker reports that
+`__morestack` is undefined. AArch64 was only tested in QEMU, and only with
+little endian.
 
 The option defines the macro `__SPLIT_STACK__`. The attribute `no_split_stack`
 disables the check for a function. The objects are compatible with those of
@@ -3085,16 +3090,20 @@ GCC's `-fsplit-stack`.
 Code that is compiled without this option, such as the C library, does not check
 the stack. If a function with a check calls such code directly, lld makes the
 function ask for at least 1 MiB of stack. Clang therefore uses lld for this
-option unless you choose a linker. With GNU ld, only about 3.5 KiB (x86-64) or
-1 KiB (i386) are available to such code, and it can overflow the stack. gold has
-the same problem, or reports an error, if another option puts code in front of
-the check. These options are `-fcf-protection=branch`, `-fcf-protection=full`,
-`-mfentry`, `-fpatchable-function-entry=` and `-fxray-instrument`.
+option unless you choose a linker. With GNU ld, only about 9 KiB (AArch64),
+3.5 KiB (x86-64) or 1 KiB (i386) are available to such code, and it can overflow
+the stack. On x86, gold has the same problem, or reports an error, if another
+option puts code in front of the check. These options are
+`-fcf-protection=branch`, `-fcf-protection=full`, `-mfentry`,
+`-fpatchable-function-entry=` and `-fxray-instrument`.
 
 Keep these limitations in mind:
 
 - A call through a function pointer to code without a check gets no additional
   stack.
+- Variable-length arrays and `alloca` use the additional stack, too. Code
+  without a check that is called after this can have as little stack as with GNU
+  ld.
 - With full LTO, compile all code that takes part in it with `-fsplit-stack`.
 - The stack only grows in threads that are created by code linked into a program
   or shared library that was itself linked with this option. This does not
@@ -3106,9 +3115,13 @@ Keep these limitations in mind:
   them that do not exist.
 - Signal handlers need a stack of their own, see `sigaltstack`. The kernel does
   not check the stack limit when it stores the registers for a handler, which
-  takes several KiB on CPUs with AVX-512. Block all other signals in the handler
-  (`sa_mask`). With a stack check, it can continue on a stack segment, and
-  another signal would then overwrite the alternate stack.
+  takes several KiB on CPUs with AVX-512, SVE or SME. Block all other signals in
+  the handler (`sa_mask`). With a stack check, it can continue on a stack
+  segment, and another signal would then overwrite the alternate stack.
+- In a program that is linked with `-static`, glibc 2.43 and older versions call
+  ifunc resolvers before they have set up the thread, so that a check can crash.
+  Clang does not generate one for a resolver. The functions that it calls need
+  the attribute `no_split_stack`.
 - After an exception has left a stack segment, current versions of libgcc can
   set a wrong stack limit, so that the stack overflows instead of growing. To
   avoid this, compile the code that catches the exception with this option, too,
@@ -3128,16 +3141,19 @@ Keep these limitations in mind:
   not have. lld then does not mark the program as compatible with shadow stacks,
   so that it runs without one. With GNU ld, the program crashes if it uses a
   shadow stack and an exception leaves a stack segment.
-- The shadow stack does not grow, so a small stack still limits the number of
-  nested calls. The shadow stack of a thread is as large as the stack with which
-  the thread was created. For a context of `makecontext`, glibc only uses about
-  1/32 of the stack size. With 64 KiB, 200 nested calls can be too many.
+- The shadow stack, or the guarded control stack on AArch64, does not grow, so a
+  small stack still limits the number of nested calls. On x86-64, the shadow
+  stack of a thread is as large as the stack with which the thread was created.
+  For a context of `makecontext`, glibc only uses about 1/32 of the stack size.
+  With 64 KiB, 200 nested calls can be too many.
 - On i386, current versions of libgcc keep too little stack for some functions
   of the C library. Shared libraries compiled with this option can therefore
   crash.
 
-`-fsplit-stack` cannot be combined with `-fsanitize=safe-stack` or
-`-mcmodel=large`. For the implementation, see [Segmented Stacks in
+`-fsplit-stack` cannot be combined with `-fsanitize=safe-stack`. On x86, the
+same holds for `-mcmodel=large`, and on AArch64 for
+`-fsanitize=shadow-call-stack` and `-mspeculative-load-hardening`. For the
+implementation, see [Segmented Stacks in
 LLVM](https://llvm.org/docs/SegmentedStacks.html).
 :::
 

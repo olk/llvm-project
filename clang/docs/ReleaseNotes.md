@@ -277,11 +277,11 @@ features cannot lower the translation-unit ABI level;
   `-Wgcc-install-dir-libstdcxx` is deprecated and will be removed in a future
   version of Clang.
 
-- `-fsplit-stack` is now an error for targets other than x86-64 and i386 Linux
-  with glibc. Most of these targets ignored the option silently. It is also an
-  error in combination with options that let the program crash:
-  `-fsanitize=safe-stack`, `-mcmodel=large`, `--rtlib=compiler-rt` and
-  `--unwindlib=libunwind`.
+- `-fsplit-stack` is now an error for targets other than x86-64, i386 and
+  AArch64 Linux with glibc. Most of these targets ignored the option silently.
+  It is also an error in combination with options that let the program crash:
+  `-fsanitize=safe-stack`, `--rtlib=compiler-rt`, `--unwindlib=libunwind`, and
+  `-mcmodel=large` on x86.
 
 ### Clang Python Bindings Potentially Breaking Changes
 
@@ -607,8 +607,9 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
   in registers or structures as return values (#GH243318). Clang now links with
   lld if the option is used, unless you choose another linker, because GNU ld
   does not provide enough stack for libraries. The option defines the macro
-  `__SPLIT_STACK__`, and `-fno-split-stack` now also affects the link step. See
-  the User's Manual for the requirements and limitations.
+  `__SPLIT_STACK__`, and `-fno-split-stack` now also affects the link step.
+  Resolvers of ifuncs no longer check the stack, because this crashed in static
+  programs. See the User's Manual for the requirements and limitations.
 
 ### Removed Compiler Flags
 
@@ -1790,6 +1791,12 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
   for arm64e, simulators and Mac Catalyst. They call `__arm_za_disable` there
   only in code that is compiled for SME. The port was tested with a loader for
   macOS programs in QEMU, not on a Mac.
+
+- Added support for `-fsplit-stack` on AArch64 Linux with glibc. The option
+  needs libgcc from the [fork of GCC](https://github.com/olk/gcc), because that
+  of GCC has no runtime for AArch64. It cannot be combined with
+  `-fsanitize=shadow-call-stack` or `-mspeculative-load-hardening`. The port was
+  tested in QEMU.
 
 - Added support for the following Arm processors (command-line identifiers in
   parentheses):
