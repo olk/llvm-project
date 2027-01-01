@@ -14,18 +14,21 @@ define i32 @foo(i32 %n) local_unnamed_addr #0 {
 ; CHECK-X86-64-NEXT:    movl %edi, %ecx
 ; CHECK-X86-64-NEXT:    leaq 15(,%rcx,4), %rcx
 ; CHECK-X86-64-NEXT:    andq $-16, %rcx
-; CHECK-X86-64-NEXT:    subq %rcx, %rax
-; CHECK-X86-64-NEXT:    cmpq %rsp, %rax
+; CHECK-X86-64-NEXT:    movq %rax, %rdx
+; CHECK-X86-64-NEXT:    subq %rcx, %rdx
+; CHECK-X86-64-NEXT:    cmpq %rsp, %rdx
 ; CHECK-X86-64-NEXT:    jae .LBB0_3
 ; CHECK-X86-64-NEXT:  .LBB0_2: # =>This Inner Loop Header: Depth=1
 ; CHECK-X86-64-NEXT:    xorq $0, (%rsp)
 ; CHECK-X86-64-NEXT:    subq $4096, %rsp # imm = 0x1000
-; CHECK-X86-64-NEXT:    cmpq %rsp, %rax
+; CHECK-X86-64-NEXT:    cmpq %rsp, %rdx
 ; CHECK-X86-64-NEXT:    jb .LBB0_2
 ; CHECK-X86-64-NEXT:  .LBB0_3:
-; CHECK-X86-64-NEXT:    movq %rax, %rsp
-; CHECK-X86-64-NEXT:    movl $1, 4792(%rax)
-; CHECK-X86-64-NEXT:    movl (%rax), %eax
+; CHECK-X86-64-NEXT:    movq %rdx, %rsp
+; CHECK-X86-64-NEXT:    cmpl $0, (%rsp)
+; CHECK-X86-64-NEXT:    negq %rcx
+; CHECK-X86-64-NEXT:    movl $1, 4792(%rdx)
+; CHECK-X86-64-NEXT:    movl (%rax,%rcx), %eax
 ; CHECK-X86-64-NEXT:    movq %rbp, %rsp
 ; CHECK-X86-64-NEXT:    popq %rbp
 ; CHECK-X86-64-NEXT:    .cfi_def_cfa %rsp, 8
@@ -43,18 +46,21 @@ define i32 @foo(i32 %n) local_unnamed_addr #0 {
 ; CHECK-X86-32-NEXT:    movl %esp, %eax
 ; CHECK-X86-32-NEXT:    leal 15(,%ecx,4), %ecx
 ; CHECK-X86-32-NEXT:    andl $-16, %ecx
-; CHECK-X86-32-NEXT:    subl %ecx, %eax
-; CHECK-X86-32-NEXT:    cmpl %esp, %eax
+; CHECK-X86-32-NEXT:    movl %eax, %edx
+; CHECK-X86-32-NEXT:    subl %ecx, %edx
+; CHECK-X86-32-NEXT:    cmpl %esp, %edx
 ; CHECK-X86-32-NEXT:    jae .LBB0_3
 ; CHECK-X86-32-NEXT:  .LBB0_2: # =>This Inner Loop Header: Depth=1
 ; CHECK-X86-32-NEXT:    xorl $0, (%esp)
 ; CHECK-X86-32-NEXT:    subl $4096, %esp # imm = 0x1000
-; CHECK-X86-32-NEXT:    cmpl %esp, %eax
+; CHECK-X86-32-NEXT:    cmpl %esp, %edx
 ; CHECK-X86-32-NEXT:    jb .LBB0_2
 ; CHECK-X86-32-NEXT:  .LBB0_3:
-; CHECK-X86-32-NEXT:    movl %eax, %esp
-; CHECK-X86-32-NEXT:    movl $1, 4792(%eax)
-; CHECK-X86-32-NEXT:    movl (%eax), %eax
+; CHECK-X86-32-NEXT:    movl %edx, %esp
+; CHECK-X86-32-NEXT:    cmpl $0, (%esp)
+; CHECK-X86-32-NEXT:    negl %ecx
+; CHECK-X86-32-NEXT:    movl $1, 4792(%edx)
+; CHECK-X86-32-NEXT:    movl (%eax,%ecx), %eax
 ; CHECK-X86-32-NEXT:    movl %ebp, %esp
 ; CHECK-X86-32-NEXT:    popl %ebp
 ; CHECK-X86-32-NEXT:    .cfi_def_cfa %esp, 4
@@ -65,5 +71,117 @@ define i32 @foo(i32 %n) local_unnamed_addr #0 {
   %c = load volatile i32, ptr %a
   ret i32 %c
 }
+
+; Probe the padding for the alignment, too. The prologue has to probe the end of
+; the frame, because the dynamic alloca does not touch what is above it.
+define void @aligned(i64 %n) #0 {
+; CHECK-X86-64-LABEL: aligned:
+; CHECK-X86-64:       # %bb.0:
+; CHECK-X86-64-NEXT:    pushq %rbp
+; CHECK-X86-64-NEXT:    .cfi_def_cfa_offset 16
+; CHECK-X86-64-NEXT:    .cfi_offset %rbp, -16
+; CHECK-X86-64-NEXT:    movq %rsp, %rbp
+; CHECK-X86-64-NEXT:    .cfi_def_cfa_register %rbp
+; CHECK-X86-64-NEXT:    pushq %r14
+; CHECK-X86-64-NEXT:    pushq %rbx
+; CHECK-X86-64-NEXT:    andq $-4096, %rsp # imm = 0xF000
+; CHECK-X86-64-NEXT:    cmpl $0, (%rsp)
+; CHECK-X86-64-NEXT:    subq $4096, %rsp # imm = 0x1000
+; CHECK-X86-64-NEXT:    movq $0, (%rsp)
+; CHECK-X86-64-NEXT:    addq $4096, %rsp # imm = 0x1000
+; CHECK-X86-64-NEXT:    andq $-8192, %rsp # imm = 0xE000
+; CHECK-X86-64-NEXT:    subq $4096, %rsp # imm = 0x1000
+; CHECK-X86-64-NEXT:    movq $0, (%rsp)
+; CHECK-X86-64-NEXT:    subq $4096, %rsp # imm = 0x1000
+; CHECK-X86-64-NEXT:    movq $0, (%rsp)
+; CHECK-X86-64-NEXT:    movq %rsp, %rbx
+; CHECK-X86-64-NEXT:    .cfi_offset %rbx, -32
+; CHECK-X86-64-NEXT:    .cfi_offset %r14, -24
+; CHECK-X86-64-NEXT:    movq %rdi, %r14
+; CHECK-X86-64-NEXT:    leaq 8092(%rbx), %rdi
+; CHECK-X86-64-NEXT:    callq use@PLT
+; CHECK-X86-64-NEXT:    movq %rsp, %rdi
+; CHECK-X86-64-NEXT:    addq $15, %r14
+; CHECK-X86-64-NEXT:    andq $-16, %r14
+; CHECK-X86-64-NEXT:    subq %r14, %rdi
+; CHECK-X86-64-NEXT:    andq $-8192, %rdi # imm = 0xE000
+; CHECK-X86-64-NEXT:    cmpq %rsp, %rdi
+; CHECK-X86-64-NEXT:    jae .LBB1_3
+; CHECK-X86-64-NEXT:  .LBB1_2: # =>This Inner Loop Header: Depth=1
+; CHECK-X86-64-NEXT:    xorq $0, (%rsp)
+; CHECK-X86-64-NEXT:    subq $4096, %rsp # imm = 0x1000
+; CHECK-X86-64-NEXT:    cmpq %rsp, %rdi
+; CHECK-X86-64-NEXT:    jb .LBB1_2
+; CHECK-X86-64-NEXT:  .LBB1_3:
+; CHECK-X86-64-NEXT:    movq %rdi, %rsp
+; CHECK-X86-64-NEXT:    cmpl $0, (%rsp)
+; CHECK-X86-64-NEXT:    callq use@PLT
+; CHECK-X86-64-NEXT:    leaq -16(%rbp), %rsp
+; CHECK-X86-64-NEXT:    popq %rbx
+; CHECK-X86-64-NEXT:    popq %r14
+; CHECK-X86-64-NEXT:    popq %rbp
+; CHECK-X86-64-NEXT:    .cfi_def_cfa %rsp, 8
+; CHECK-X86-64-NEXT:    retq
+;
+; CHECK-X86-32-LABEL: aligned:
+; CHECK-X86-32:       # %bb.0:
+; CHECK-X86-32-NEXT:    pushl %ebp
+; CHECK-X86-32-NEXT:    .cfi_def_cfa_offset 8
+; CHECK-X86-32-NEXT:    .cfi_offset %ebp, -8
+; CHECK-X86-32-NEXT:    movl %esp, %ebp
+; CHECK-X86-32-NEXT:    .cfi_def_cfa_register %ebp
+; CHECK-X86-32-NEXT:    pushl %edi
+; CHECK-X86-32-NEXT:    pushl %esi
+; CHECK-X86-32-NEXT:    andl $-4096, %esp # imm = 0xF000
+; CHECK-X86-32-NEXT:    cmpl $0, (%esp)
+; CHECK-X86-32-NEXT:    subl $4096, %esp # imm = 0x1000
+; CHECK-X86-32-NEXT:    movl $0, (%esp)
+; CHECK-X86-32-NEXT:    addl $4096, %esp # imm = 0x1000
+; CHECK-X86-32-NEXT:    andl $-8192, %esp # imm = 0xE000
+; CHECK-X86-32-NEXT:    subl $4096, %esp # imm = 0x1000
+; CHECK-X86-32-NEXT:    movl $0, (%esp)
+; CHECK-X86-32-NEXT:    subl $4096, %esp # imm = 0x1000
+; CHECK-X86-32-NEXT:    movl $0, (%esp)
+; CHECK-X86-32-NEXT:    movl %esp, %esi
+; CHECK-X86-32-NEXT:    .cfi_offset %esi, -16
+; CHECK-X86-32-NEXT:    .cfi_offset %edi, -12
+; CHECK-X86-32-NEXT:    movl 8(%ebp), %edi
+; CHECK-X86-32-NEXT:    subl $16, %esp
+; CHECK-X86-32-NEXT:    leal 8092(%esi), %eax
+; CHECK-X86-32-NEXT:    movl %eax, (%esp)
+; CHECK-X86-32-NEXT:    calll use@PLT
+; CHECK-X86-32-NEXT:    addl $16, %esp
+; CHECK-X86-32-NEXT:    movl %esp, %eax
+; CHECK-X86-32-NEXT:    addl $15, %edi
+; CHECK-X86-32-NEXT:    andl $-16, %edi
+; CHECK-X86-32-NEXT:    subl %edi, %eax
+; CHECK-X86-32-NEXT:    andl $-8192, %eax # imm = 0xE000
+; CHECK-X86-32-NEXT:    cmpl %esp, %eax
+; CHECK-X86-32-NEXT:    jae .LBB1_3
+; CHECK-X86-32-NEXT:  .LBB1_2: # =>This Inner Loop Header: Depth=1
+; CHECK-X86-32-NEXT:    xorl $0, (%esp)
+; CHECK-X86-32-NEXT:    subl $4096, %esp # imm = 0x1000
+; CHECK-X86-32-NEXT:    cmpl %esp, %eax
+; CHECK-X86-32-NEXT:    jb .LBB1_2
+; CHECK-X86-32-NEXT:  .LBB1_3:
+; CHECK-X86-32-NEXT:    movl %eax, %esp
+; CHECK-X86-32-NEXT:    cmpl $0, (%esp)
+; CHECK-X86-32-NEXT:    subl $16, %esp
+; CHECK-X86-32-NEXT:    movl %eax, (%esp)
+; CHECK-X86-32-NEXT:    calll use@PLT
+; CHECK-X86-32-NEXT:    leal -8(%ebp), %esp
+; CHECK-X86-32-NEXT:    popl %esi
+; CHECK-X86-32-NEXT:    popl %edi
+; CHECK-X86-32-NEXT:    popl %ebp
+; CHECK-X86-32-NEXT:    .cfi_def_cfa %esp, 4
+; CHECK-X86-32-NEXT:    retl
+  %s = alloca [100 x i8]
+  call void @use(ptr %s)
+  %a = alloca i8, i64 %n, align 8192
+  call void @use(ptr %a)
+  ret void
+}
+
+declare void @use(ptr)
 
 attributes #0 =  {"probe-stack"="inline-asm"}

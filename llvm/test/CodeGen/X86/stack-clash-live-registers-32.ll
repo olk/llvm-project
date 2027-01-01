@@ -204,6 +204,7 @@ define i32 @argument_base(i32 inreg %a, i32 inreg %b, i32 %c, i32 %n) "probe-sta
 ; CHECK-NEXT:    jb .LBB3_2
 ; CHECK-NEXT:  .LBB3_3:
 ; CHECK-NEXT:    movl %esi, %esp
+; CHECK-NEXT:    cmpl $0, (%esp)
 ; CHECK-NEXT:    #APP
 ; CHECK-NEXT:    #NO_APP
 ; CHECK-NEXT:    #APP
