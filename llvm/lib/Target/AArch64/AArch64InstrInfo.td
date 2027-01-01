@@ -1260,6 +1260,13 @@ def AArch64probedalloca
              SDTypeProfile<0, 1, [SDTCisPtrTy<0>]>,
              [SDNPHasChain, SDNPMayStore]>;
 
+// Allocates memory for a dynamic alloca of a split-stack function, on the stack
+// or on the heap.
+def AArch64segalloca
+    : SDNode<"AArch64ISD::SEG_ALLOCA",
+             SDTypeProfile<1, 1, [SDTCisVT<0, i64>, SDTCisVT<1, i64>]>,
+             [SDNPHasChain, SDNPSideEffect]>;
+
 // MRS, also sets the flags.
 def AArch64mrs : SDNode<"AArch64ISD::MRS",
                         SDTypeProfile<2, 1, [SDTCisVT<0, i64>,
@@ -1473,6 +1480,12 @@ def PROBED_STACKALLOC_DYN : Pseudo<(outs),
                                    (ins GPR64common:$target),
                                    [(AArch64probedalloca GPR64common:$target)]>,
                                    Sched<[]>;
+
+// Dynamic alloca of a split-stack function.
+let usesCustomInserter = 1 in
+def SEG_ALLOCA : Pseudo<(outs GPR64:$dst), (ins GPR64:$size),
+                        [(set GPR64:$dst, (AArch64segalloca GPR64:$size))]>,
+                        Sched<[]>;
 
 } // Defs = [SP, NZCV], Uses = [SP] in
 } // hasSideEffects = 1, isCodeGenOnly = 1

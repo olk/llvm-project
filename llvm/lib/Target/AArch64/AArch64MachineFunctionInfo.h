@@ -255,6 +255,10 @@ class AArch64FunctionInfo final : public MachineFunctionInfo {
   // support).
   Register EarlyAllocSMESaveBuffer = Register();
 
+  /// Whether MachineSMEABIPass allocates a buffer of SVL * SVL bytes on the
+  /// stack, in which other functions can save ZA.
+  bool HasZASaveBuffer = false;
+
 public:
   AArch64FunctionInfo(const Function &F, const AArch64Subtarget *STI);
 
@@ -270,6 +274,9 @@ public:
   Register getEarlyAllocSMESaveBuffer() const {
     return EarlyAllocSMESaveBuffer;
   }
+
+  bool hasZASaveBuffer() const { return HasZASaveBuffer; }
+  void setHasZASaveBuffer(bool Value) { HasZASaveBuffer = Value; }
 
   void setPredicateRegForFillSpill(unsigned Reg) {
     PredicateRegForFillSpill = Reg;

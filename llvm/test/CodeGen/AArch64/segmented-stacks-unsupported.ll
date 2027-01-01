@@ -9,9 +9,11 @@
 ; RUN: not llc < %t/functions.ll -mtriple=aarch64-linux-gnu -filetype=null 2>&1 | FileCheck %t/functions.ll
 ; RUN: not llc < %t/call-saved.ll -mtriple=aarch64-linux-gnu -filetype=null 2>&1 | FileCheck %t/call-saved.ll
 ; RUN: not llc < %t/reserved.ll -mtriple=aarch64-linux-gnu -filetype=null 2>&1 | FileCheck %t/reserved.ll
+; RUN: not llc < %t/streaming-alloca.ll -mtriple=aarch64-linux-gnu -filetype=null 2>&1 | FileCheck %t/streaming-alloca.ll
 ; RUN: not llc < %t/pop.ll -mtriple=aarch64-linux-gnu -tailcallopt -filetype=null 2>&1 | FileCheck %t/pop.ll
 
-; Functions that __morestack cannot call are errors.
+; Functions that __morestack cannot call are errors, and so are dynamic allocas
+; that would call libgcc in streaming mode.
 
 ;--- platform.ll
 ; CHECK: error: {{.*}}in function split {{.*}}: segmented stacks are not supported on this platform
@@ -182,6 +184,22 @@ define void @reserved() "split-stack" "target-features"="+reserve-x11" {
 }
 
 define void @unrelated() "split-stack" "target-features"="+reserve-x13" {
+  %mem = alloca i32
+  store volatile i32 0, ptr %mem
+  ret void
+}
+
+;--- streaming-alloca.ll
+; CHECK: error: {{.*}}in function locally_streaming {{.*}}: segmented stacks do not support dynamic allocas in streaming mode
+; CHECK-NOT: error:
+
+define void @locally_streaming(i64 %n) "split-stack" "aarch64_pstate_sm_body" "target-features"="+sme" {
+  %mem = alloca i8, i64 %n
+  store volatile i8 0, ptr %mem
+  ret void
+}
+
+define void @locally_streaming_fixed() "split-stack" "aarch64_pstate_sm_body" "target-features"="+sme" {
   %mem = alloca i32
   store volatile i32 0, ptr %mem
   ret void

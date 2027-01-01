@@ -1397,8 +1397,9 @@ AArch64FrameLowering::getMaxStackUse(const MachineFunction &MF) const {
   const bool HasProbes = MF.getSubtarget<AArch64Subtarget>()
                              .getTargetLowering()
                              ->hasInlineStackProbe(MF);
-  if (HasProbes && (Realigns || ScalableSize) &&
-      Size + 16 * ScalableSize.getScalable() > ProbeSize)
+  if (HasProbes && (AFI.hasZASaveBuffer() ||
+                    ((Realigns || ScalableSize) &&
+                     Size + 16 * ScalableSize.getScalable() > ProbeSize)))
     Size += ProbeSize;
 
   // Without a reserved call frame, the arguments of calls are not part of the
@@ -1463,9 +1464,6 @@ void AArch64FrameLowering::adjustForSegmentedStacks(
 
   if (std::string Error = getSplitStackError(MF); !Error.empty())
     return DiagnoseUnsupported(Error);
-  if (MFI.hasVarSizedObjects())
-    return DiagnoseUnsupported(
-        "segmented stacks do not support dynamic allocas on this target");
   if (F.isVarArg())
     return DiagnoseUnsupported(
         "segmented stacks do not support variadic functions on this target");
@@ -1497,11 +1495,23 @@ void AArch64FrameLowering::adjustForSegmentedStacks(
     emitFrameOffset(*CheckMBB, CheckMBB->end(), DL, AArch64::X10, AArch64::X10,
                     StackOffset::getScalable(-StackUse.getScalable()), &TII,
                     Flag);
+  if (AFI.hasZASaveBuffer()) {
+    // The buffer has SVL * SVL bytes, and this function allocates it without a
+    // further check.
+    BuildMI(CheckMBB, DL, TII.get(AArch64::RDSVLI_XI), AArch64::X16)
+        .addImm(1)
+        .setMIFlag(Flag);
+    BuildMI(CheckMBB, DL, TII.get(AArch64::MSUBXrrr), AArch64::X10)
+        .addReg(AArch64::X16)
+        .addReg(AArch64::X16)
+        .addReg(AArch64::X10)
+        .setMIFlag(Flag);
+  }
   BuildMI(CheckMBB, DL, TII.get(AArch64::MOVbaseTLS), AArch64::X16)
       .setMIFlag(Flag);
   BuildMI(CheckMBB, DL, TII.get(AArch64::LDRXui), AArch64::X16)
       .addReg(AArch64::X16)
-      .addImm(1)
+      .addImm(StackLimitOffset / 8)
       .setMIFlag(Flag);
   BuildMI(CheckMBB, DL, TII.get(AArch64::SUBSXrs), AArch64::XZR)
       .addReg(AArch64::X10)

@@ -31,6 +31,9 @@ struct SVEStackSizes {
 
 class AArch64FrameLowering : public TargetFrameLowering {
 public:
+  /// The stack limit of segmented stacks is at this offset from TPIDR_EL0.
+  static constexpr unsigned StackLimitOffset = 8;
+
   explicit AArch64FrameLowering()
       : TargetFrameLowering(StackGrowsDown, Align(16), 0, Align(16),
                             true /*StackRealignable*/) {}

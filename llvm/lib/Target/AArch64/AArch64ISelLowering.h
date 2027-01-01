@@ -181,6 +181,9 @@ public:
   MachineBasicBlock *EmitDynamicProbedAlloc(MachineInstr &MI,
                                             MachineBasicBlock *MBB) const;
 
+  MachineBasicBlock *EmitSegAlloca(MachineInstr &MI,
+                                   MachineBasicBlock *MBB) const;
+
   MachineBasicBlock *EmitCheckMatchingVL(MachineInstr &MI,
                                          MachineBasicBlock *MBB) const;
 
@@ -814,6 +817,8 @@ private:
   SDValue LowerVECREDUCE_MUL(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerWindowsDYNAMIC_STACKALLOC(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerInlineDYNAMIC_STACKALLOC(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerSplitStackDYNAMIC_STACKALLOC(SDValue Op,
+                                            SelectionDAG &DAG) const;
   SDValue LowerDYNAMIC_STACKALLOC(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerMSTORE(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerFCANONICALIZE(SDValue Op, SelectionDAG &DAG) const;

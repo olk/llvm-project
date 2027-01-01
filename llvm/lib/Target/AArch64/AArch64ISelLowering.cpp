@@ -3405,6 +3405,151 @@ AArch64TargetLowering::EmitDynamicProbedAlloc(MachineInstr &MI,
   return NextInst->getParent();
 }
 
+/// Allocates the memory for a dynamic alloca of a split-stack function. If the
+/// stack segment is too small, the memory comes from the heap, and libgcc frees
+/// it when the function returns or an exception leaves it.
+MachineBasicBlock *
+AArch64TargetLowering::EmitSegAlloca(MachineInstr &MI,
+                                     MachineBasicBlock *MBB) const {
+  MachineFunction &MF = *MBB->getParent();
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+  MachineRegisterInfo &MRI = MF.getRegInfo();
+  const AArch64InstrInfo &TII = *Subtarget->getInstrInfo();
+  const MIMetadata MIMD(MI);
+  const Register DstReg = MI.getOperand(0).getReg();
+  const Register SizeReg = MI.getOperand(1).getReg();
+
+  // Calls allocate the space for their stack arguments below the alloca, so the
+  // segment needs room for them, too. A loop that probes the stack can set SP
+  // too low by nearly one probe.
+  if (!MFI.isMaxCallFrameSizeComputed())
+    MFI.computeMaxCallFrameSize(MF);
+  uint64_t SpaceBelow = alignTo(MFI.getMaxCallFrameSize(),
+                                Subtarget->getFrameLowering()->getStackAlign());
+  const bool HasProbes = hasInlineStackProbe(MF);
+  if (HasProbes)
+    SpaceBelow = std::max<uint64_t>(
+        SpaceBelow, MF.getInfo<AArch64FunctionInfo>()->getStackProbeSize());
+
+  //   MBB:
+  //     ...
+  //     if (sp - size - SpaceBelow < limit) goto HeapMBB
+  //   StackMBB:
+  //     sp -= size
+  //     goto ContinueMBB
+  //   HeapMBB:
+  //     call __morestack_allocate_stack_space(size)
+  //   ContinueMBB:
+  //     ...
+  const BasicBlock *BB = MBB->getBasicBlock();
+  MachineBasicBlock *StackMBB = MF.CreateMachineBasicBlock(BB);
+  MachineBasicBlock *HeapMBB = MF.CreateMachineBasicBlock(BB);
+  MachineBasicBlock *ContinueMBB = MF.CreateMachineBasicBlock(BB);
+  MachineFunction::iterator InsertPt = std::next(MBB->getIterator());
+  MF.insert(InsertPt, StackMBB);
+  MF.insert(InsertPt, HeapMBB);
+  MF.insert(InsertPt, ContinueMBB);
+  ContinueMBB->splice(ContinueMBB->begin(), MBB,
+                      std::next(MachineBasicBlock::iterator(MI)), MBB->end());
+  ContinueMBB->transferSuccessorsAndUpdatePHIs(MBB);
+
+  // The registers of this class can be operands like SP and like XZR.
+  auto CreateReg = [&]() {
+    return MRI.createVirtualRegister(&AArch64::GPR64commonRegClass);
+  };
+  Register NewSPReg = CreateReg();
+  BuildMI(MBB, MIMD, TII.get(AArch64::SUBXrx64), NewSPReg)
+      .addReg(AArch64::SP)
+      .addReg(SizeReg)
+      .addImm(AArch64_AM::getArithExtendImm(AArch64_AM::UXTX, 0));
+  Register MinSPReg = NewSPReg;
+  if (SpaceBelow > 0xfff000) {
+    Register SpaceReg = CreateReg();
+    BuildMI(MBB, MIMD, TII.get(AArch64::MOVi64imm), SpaceReg)
+        .addImm(SpaceBelow);
+    MinSPReg = CreateReg();
+    BuildMI(MBB, MIMD, TII.get(AArch64::SUBXrr), MinSPReg)
+        .addReg(NewSPReg)
+        .addReg(SpaceReg);
+  } else if (SpaceBelow) {
+    // Round up to a size that fits into one instruction.
+    const unsigned Shift = isUInt<12>(SpaceBelow) ? 0 : 12;
+    MinSPReg = CreateReg();
+    BuildMI(MBB, MIMD, TII.get(AArch64::SUBXri), MinSPReg)
+        .addReg(NewSPReg)
+        .addImm(divideCeil(SpaceBelow, 1 << Shift))
+        .addImm(AArch64_AM::getShifterImm(AArch64_AM::LSL, Shift));
+  }
+  Register TCBReg = CreateReg();
+  Register LimitReg = CreateReg();
+  BuildMI(MBB, MIMD, TII.get(AArch64::MOVbaseTLS), TCBReg);
+  BuildMI(MBB, MIMD, TII.get(AArch64::LDRXui), LimitReg)
+      .addReg(TCBReg)
+      .addImm(AArch64FrameLowering::StackLimitOffset / 8);
+  BuildMI(MBB, MIMD, TII.get(AArch64::SUBSXrr), AArch64::XZR)
+      .addReg(MinSPReg)
+      .addReg(LimitReg);
+  BuildMI(MBB, MIMD, TII.get(AArch64::Bcc))
+      .addImm(AArch64CC::LO)
+      .addMBB(HeapMBB);
+
+  Register StackMemReg = MRI.createVirtualRegister(&AArch64::GPR64RegClass);
+  if (!HasProbes)
+    BuildMI(StackMBB, MIMD, TII.get(TargetOpcode::COPY), AArch64::SP)
+        .addReg(NewSPReg);
+  MachineInstr *CopyToStackMem =
+      BuildMI(StackMBB, MIMD, TII.get(TargetOpcode::COPY), StackMemReg)
+          .addReg(NewSPReg);
+  BuildMI(StackMBB, MIMD, TII.get(AArch64::B)).addMBB(ContinueMBB);
+
+  // __morestack_allocate_stack_space does not preserve the ZA and ZT0 state.
+  const SMEAttrs &Attrs = MF.getInfo<AArch64FunctionInfo>()->getSMEFnAttrs();
+  Register HeapMemReg = MRI.createVirtualRegister(&AArch64::GPR64RegClass);
+  BuildMI(HeapMBB, MIMD, TII.get(TII.getCallFrameSetupOpcode()))
+      .addImm(0)
+      .addImm(0);
+  if (Attrs.hasZAState())
+    BuildMI(HeapMBB, MIMD, TII.get(AArch64::RequiresZASavePseudo));
+  else if (Attrs.hasZT0State())
+    BuildMI(HeapMBB, MIMD, TII.get(AArch64::RequiresZT0SavePseudo));
+  BuildMI(HeapMBB, MIMD, TII.get(TargetOpcode::COPY), AArch64::X0)
+      .addReg(SizeReg);
+  BuildMI(HeapMBB, MIMD, TII.get(AArch64::BL))
+      .addExternalSymbol("__morestack_allocate_stack_space")
+      .addRegMask(Subtarget->getRegisterInfo()->getCallPreservedMask(
+          MF, CallingConv::C))
+      .addReg(AArch64::X0, RegState::Implicit)
+      .addReg(AArch64::X0, RegState::ImplicitDefine);
+  BuildMI(HeapMBB, MIMD, TII.get(TII.getCallFrameDestroyOpcode()))
+      .addImm(0)
+      .addImm(0);
+  BuildMI(HeapMBB, MIMD, TII.get(TargetOpcode::COPY), HeapMemReg)
+      .addReg(AArch64::X0);
+  BuildMI(HeapMBB, MIMD, TII.get(AArch64::B)).addMBB(ContinueMBB);
+  MFI.setAdjustsStack(true);
+  MFI.setHasCalls(true);
+
+  MBB->addSuccessor(StackMBB);
+  MBB->addSuccessor(HeapMBB);
+  StackMBB->addSuccessor(ContinueMBB);
+  HeapMBB->addSuccessor(ContinueMBB);
+
+  BuildMI(*ContinueMBB, ContinueMBB->begin(), MIMD, TII.get(TargetOpcode::PHI),
+          DstReg)
+      .addReg(StackMemReg)
+      .addMBB(StackMBB)
+      .addReg(HeapMemReg)
+      .addMBB(HeapMBB);
+
+  // The check does not replace the probes. A thread that does not use segmented
+  // stacks has the limit 0, so that the check always succeeds.
+  if (HasProbes)
+    TII.probedStackAlloc(CopyToStackMem->getIterator(), NewSPReg, false);
+
+  MI.eraseFromParent();
+  return ContinueMBB;
+}
+
 MachineBasicBlock *
 AArch64TargetLowering::EmitCheckMatchingVL(MachineInstr &MI,
                                            MachineBasicBlock *MBB) const {
@@ -3732,6 +3877,9 @@ MachineBasicBlock *AArch64TargetLowering::EmitInstrWithCustomInserter(
 
   case AArch64::PROBED_STACKALLOC_DYN:
     return EmitDynamicProbedAlloc(MI, BB);
+
+  case AArch64::SEG_ALLOCA:
+    return EmitSegAlloca(MI, BB);
 
   case AArch64::CHECK_MATCHING_VL_PSEUDO:
     return EmitCheckMatchingVL(MI, BB);
@@ -10029,6 +10177,12 @@ SDValue AArch64TargetLowering::LowerFormalArguments(
       SDValue Buffer = DAG.getNode(
           ISD::DYNAMIC_STACKALLOC, DL, DAG.getVTList(MVT::i64, MVT::Other),
           {Chain, Size, DAG.getConstant(1, DL, MVT::i64)});
+      // The stack check at the start of a split-stack function covers the ZA
+      // save buffer, so that it only needs probes.
+      if (MF.shouldSplitStack() && !Subtarget->isTargetWindowsOrUEFI()) {
+        Buffer = LowerInlineDYNAMIC_STACKALLOC(Buffer, DAG);
+        FuncInfo->setHasZASaveBuffer(true);
+      }
       Chain = Buffer.getValue(1);
 
       Register BufferPtr =
@@ -18942,11 +19096,57 @@ AArch64TargetLowering::LowerInlineDYNAMIC_STACKALLOC(SDValue Op,
   return DAG.getMergeValues(Ops, DL);
 }
 
+SDValue AArch64TargetLowering::LowerSplitStackDYNAMIC_STACKALLOC(
+    SDValue Op, SelectionDAG &DAG) const {
+  MachineFunction &MF = DAG.getMachineFunction();
+  SDLoc DL(Op);
+  SDValue Chain = Op.getOperand(0);
+  SDValue Size = Op.getOperand(1);
+
+  // __morestack_allocate_stack_space is not a streaming function.
+  if (MF.getInfo<AArch64FunctionInfo>()->getSMEFnAttrs().hasStreamingBody()) {
+    DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
+        MF.getFunction(),
+        "segmented stacks do not support dynamic allocas in streaming mode",
+        DL.getDebugLoc()));
+    return DAG.getMergeValues({DAG.getPOISON(MVT::i64), Chain}, DL);
+  }
+
+  // The memory comes from the stack or from malloc, which both align to 16
+  // bytes. Allocate enough to round the address up if that is not sufficient.
+  const Align BaseAlign = Subtarget->getFrameLowering()->getStackAlign();
+  const Align ResultAlign =
+      std::max(BaseAlign, cast<ConstantSDNode>(Op.getOperand(2))
+                              ->getMaybeAlignValue()
+                              .valueOrOne());
+  const uint64_t Padding = ResultAlign.value() - BaseAlign.value();
+  if (Padding)
+    Size = DAG.getNode(ISD::ADD, DL, MVT::i64, Size,
+                       DAG.getConstant(Padding, DL, MVT::i64));
+  SDValue Result =
+      DAG.getNode(AArch64ISD::SEG_ALLOCA, DL,
+                  DAG.getVTList(MVT::i64, MVT::Other), {Chain, Size});
+  Chain = Result.getValue(1);
+  if (Padding) {
+    Result =
+        DAG.getNode(ISD::ADD, DL, MVT::i64, Result,
+                    DAG.getConstant(ResultAlign.value() - 1, DL, MVT::i64));
+    Result =
+        DAG.getNode(ISD::AND, DL, MVT::i64, Result,
+                    DAG.getSignedConstant(-ResultAlign.value(), DL, MVT::i64));
+  }
+  return DAG.getMergeValues({Result, Chain}, DL);
+}
+
 SDValue
 AArch64TargetLowering::LowerDYNAMIC_STACKALLOC(SDValue Op,
                                                SelectionDAG &DAG) const {
   MachineFunction &MF = DAG.getMachineFunction();
 
+  // AArch64FrameLowering reports an error if the target system does not support
+  // segmented stacks.
+  if (MF.shouldSplitStack() && Subtarget->isTargetSplitStack())
+    return LowerSplitStackDYNAMIC_STACKALLOC(Op, DAG);
   if (Subtarget->isTargetWindowsOrUEFI())
     return LowerWindowsDYNAMIC_STACKALLOC(Op, DAG);
   else if (hasInlineStackProbe(MF))

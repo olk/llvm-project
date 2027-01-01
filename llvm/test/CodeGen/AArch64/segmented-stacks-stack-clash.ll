@@ -7,6 +7,8 @@
 ; check asks for 4096 bytes more.
 
 declare void @dummy_use(ptr)
+declare void @private_za()
+declare void @llvm.aarch64.sme.zero(i32)
 
 define void @fixed() "split-stack" "probe-stack"="inline-asm" nounwind {
 ; CHECK-LABEL: fixed:
@@ -202,5 +204,165 @@ define void @scalable_loop() "split-stack" "probe-stack"="inline-asm" "target-fe
   call void @dummy_use(ptr %mem1)
   call void @dummy_use(ptr %mem2)
   call void @dummy_use(ptr %mem3)
+  ret void
+}
+
+; A thread can have no stack limit, and the check of a dynamic alloca then
+; always succeeds. So the check does not replace the probes.
+define void @dynamic(i64 %n) "split-stack" "probe-stack"="inline-asm" nounwind {
+; CHECK-LABEL: dynamic:
+; CHECK:       // %bb.0:
+; CHECK-NEXT:    mrs x16, TPIDR_EL0
+; CHECK-NEXT:    sub x10, sp, #16
+; CHECK-NEXT:    ldr x16, [x16, #8]
+; CHECK-NEXT:    cmp x10, x16
+; CHECK-NEXT:    b.lo .LBB5_7
+; CHECK-NEXT:  .LBB5_1:
+; CHECK-NEXT:    stp x29, x30, [sp, #-16]! // 16-byte Folded Spill
+; CHECK-NEXT:    add x8, x0, #15
+; CHECK-NEXT:    mrs x9, TPIDR_EL0
+; CHECK-NEXT:    mov x29, sp
+; CHECK-NEXT:    and x8, x8, #0xfffffffffffffff0
+; CHECK-NEXT:    ldr x9, [x9, #8]
+; CHECK-NEXT:    sub x0, sp, x8
+; CHECK-NEXT:    sub x10, x0, #1, lsl #12 // =4096
+; CHECK-NEXT:    cmp x10, x9
+; CHECK-NEXT:    b.lo .LBB5_4
+; CHECK-NEXT:  .LBB5_2: // =>This Inner Loop Header: Depth=1
+; CHECK-NEXT:    sub sp, sp, #1, lsl #12 // =4096
+; CHECK-NEXT:    cmp sp, x0
+; CHECK-NEXT:    b.le .LBB5_5
+; CHECK-NEXT:  // %bb.3: // in Loop: Header=BB5_2 Depth=1
+; CHECK-NEXT:    ldr xzr, [sp]
+; CHECK-NEXT:    b .LBB5_2
+; CHECK-NEXT:  .LBB5_4:
+; CHECK-NEXT:    mov x0, x8
+; CHECK-NEXT:    bl __morestack_allocate_stack_space
+; CHECK-NEXT:    b .LBB5_6
+; CHECK-NEXT:  .LBB5_5:
+; CHECK-NEXT:    mov sp, x0
+; CHECK-NEXT:    ldr xzr, [sp]
+; CHECK-NEXT:  .LBB5_6:
+; CHECK-NEXT:    bl dummy_use
+; CHECK-NEXT:    mov sp, x29
+; CHECK-NEXT:    ldp x29, x30, [sp], #16 // 16-byte Folded Reload
+; CHECK-NEXT:    ret
+; CHECK-NEXT:  .LBB5_7:
+; CHECK-NEXT:    mov w11, #0 // =0x0
+; CHECK-NEXT:    adr x12, .Lmorestack_resume5
+; CHECK-NEXT:    b __morestack
+; CHECK-NEXT:  .Lmorestack_resume5:
+; CHECK-NEXT:    b .LBB5_1
+  %mem = alloca i8, i64 %n
+  call void @dummy_use(ptr %mem)
+  ret void
+}
+
+define void @dynamic_large_probes(i64 %n) "split-stack" "probe-stack"="inline-asm" "stack-probe-size"="16777216" nounwind {
+; CHECK-LABEL: dynamic_large_probes:
+; CHECK:       // %bb.0:
+; CHECK-NEXT:    mrs x16, TPIDR_EL0
+; CHECK-NEXT:    sub x10, sp, #16
+; CHECK-NEXT:    ldr x16, [x16, #8]
+; CHECK-NEXT:    cmp x10, x16
+; CHECK-NEXT:    b.lo .LBB6_7
+; CHECK-NEXT:  .LBB6_1:
+; CHECK-NEXT:    stp x29, x30, [sp, #-16]! // 16-byte Folded Spill
+; CHECK-NEXT:    add x8, x0, #15
+; CHECK-NEXT:    mrs x9, TPIDR_EL0
+; CHECK-NEXT:    mov x10, #16777216 // =0x1000000
+; CHECK-NEXT:    and x8, x8, #0xfffffffffffffff0
+; CHECK-NEXT:    ldr x9, [x9, #8]
+; CHECK-NEXT:    mov x29, sp
+; CHECK-NEXT:    sub x0, sp, x8
+; CHECK-NEXT:    sub x10, x0, x10
+; CHECK-NEXT:    cmp x10, x9
+; CHECK-NEXT:    b.lo .LBB6_4
+; CHECK-NEXT:  .LBB6_2: // =>This Inner Loop Header: Depth=1
+; CHECK-NEXT:    sub sp, sp, #4095, lsl #12 // =16773120
+; CHECK-NEXT:    sub sp, sp, #1, lsl #12 // =4096
+; CHECK-NEXT:    cmp sp, x0
+; CHECK-NEXT:    b.le .LBB6_5
+; CHECK-NEXT:  // %bb.3: // in Loop: Header=BB6_2 Depth=1
+; CHECK-NEXT:    ldr xzr, [sp]
+; CHECK-NEXT:    b .LBB6_2
+; CHECK-NEXT:  .LBB6_4:
+; CHECK-NEXT:    mov x0, x8
+; CHECK-NEXT:    bl __morestack_allocate_stack_space
+; CHECK-NEXT:    b .LBB6_6
+; CHECK-NEXT:  .LBB6_5:
+; CHECK-NEXT:    mov sp, x0
+; CHECK-NEXT:    ldr xzr, [sp]
+; CHECK-NEXT:  .LBB6_6:
+; CHECK-NEXT:    bl dummy_use
+; CHECK-NEXT:    mov sp, x29
+; CHECK-NEXT:    ldp x29, x30, [sp], #16 // 16-byte Folded Reload
+; CHECK-NEXT:    ret
+; CHECK-NEXT:  .LBB6_7:
+; CHECK-NEXT:    mov w11, #0 // =0x0
+; CHECK-NEXT:    adr x12, .Lmorestack_resume6
+; CHECK-NEXT:    b __morestack
+; CHECK-NEXT:  .Lmorestack_resume6:
+; CHECK-NEXT:    b .LBB6_1
+  %mem = alloca i8, i64 %n
+  call void @dummy_use(ptr %mem)
+  ret void
+}
+
+; The check in the prologue covers the buffer for ZA, which needs probes, too.
+define void @za_save_buffer() "split-stack" "probe-stack"="inline-asm" "aarch64_new_za" "target-features"="+sme" nounwind {
+; CHECK-LABEL: za_save_buffer:
+; CHECK:       // %bb.0:
+; CHECK-NEXT:    sub x10, sp, #1, lsl #12 // =4096
+; CHECK-NEXT:    rdsvl x16, #1
+; CHECK-NEXT:    sub x10, x10, #32
+; CHECK-NEXT:    msub x10, x16, x16, x10
+; CHECK-NEXT:    mrs x16, TPIDR_EL0
+; CHECK-NEXT:    ldr x16, [x16, #8]
+; CHECK-NEXT:    cmp x10, x16
+; CHECK-NEXT:    b.lo .LBB7_7
+; CHECK-NEXT:  .LBB7_1:
+; CHECK-NEXT:    stp x29, x30, [sp, #-16]! // 16-byte Folded Spill
+; CHECK-NEXT:    mov x29, sp
+; CHECK-NEXT:    ldr xzr, [sp, #-16]!
+; CHECK-NEXT:    mrs x8, TPIDR2_EL0
+; CHECK-NEXT:    cbz x8, .LBB7_3
+; CHECK-NEXT:  // %bb.2:
+; CHECK-NEXT:    bl __arm_tpidr2_save
+; CHECK-NEXT:    msr TPIDR2_EL0, xzr
+; CHECK-NEXT:    zero {za}
+; CHECK-NEXT:  .LBB7_3:
+; CHECK-NEXT:    smstart za
+; CHECK-NEXT:    rdsvl x8, #1
+; CHECK-NEXT:    mov x9, sp
+; CHECK-NEXT:    msub x9, x8, x8, x9
+; CHECK-NEXT:  .LBB7_4: // =>This Inner Loop Header: Depth=1
+; CHECK-NEXT:    sub sp, sp, #1, lsl #12 // =4096
+; CHECK-NEXT:    cmp sp, x9
+; CHECK-NEXT:    b.le .LBB7_6
+; CHECK-NEXT:  // %bb.5: // in Loop: Header=BB7_4 Depth=1
+; CHECK-NEXT:    ldr xzr, [sp]
+; CHECK-NEXT:    b .LBB7_4
+; CHECK-NEXT:  .LBB7_6:
+; CHECK-NEXT:    mov sp, x9
+; CHECK-NEXT:    ldr xzr, [sp]
+; CHECK-NEXT:    sub x10, x29, #16
+; CHECK-NEXT:    stp x9, x8, [x29, #-16]
+; CHECK-NEXT:    zero {za}
+; CHECK-NEXT:    msr TPIDR2_EL0, x10
+; CHECK-NEXT:    bl private_za
+; CHECK-NEXT:    msr TPIDR2_EL0, xzr
+; CHECK-NEXT:    smstop za
+; CHECK-NEXT:    mov sp, x29
+; CHECK-NEXT:    ldp x29, x30, [sp], #16 // 16-byte Folded Reload
+; CHECK-NEXT:    ret
+; CHECK-NEXT:  .LBB7_7:
+; CHECK-NEXT:    mov w11, #0 // =0x0
+; CHECK-NEXT:    adr x12, .Lmorestack_resume7
+; CHECK-NEXT:    b __morestack
+; CHECK-NEXT:  .Lmorestack_resume7:
+; CHECK-NEXT:    b .LBB7_1
+  call void @llvm.aarch64.sme.zero(i32 255)
+  call void @private_za()
   ret void
 }

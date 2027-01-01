@@ -46,6 +46,8 @@
 #include "llvm/IR/Argument.h"
 #include "llvm/IR/Attributes.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/InstIterator.h"
+#include "llvm/IR/Instructions.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Value.h"
 #include <algorithm>
@@ -649,6 +651,14 @@ bool AArch64CallLowering::fallBackToDAGISel(const MachineFunction &MF) const {
   if (Attrs.hasZAState() || Attrs.hasZT0State() ||
       Attrs.hasStreamingInterfaceOrBody() ||
       Attrs.hasStreamingCompatibleInterface())
+    return true;
+
+  // Only SelectionDAG can lower the dynamic allocas of split-stack functions.
+  if (MF.shouldSplitStack() &&
+      any_of(instructions(F), [](const Instruction &I) {
+        auto *Alloca = dyn_cast<AllocaInst>(&I);
+        return Alloca && !Alloca->isStaticAlloca();
+      }))
     return true;
 
   auto OptLevel = MF.getTarget().getOptLevel();

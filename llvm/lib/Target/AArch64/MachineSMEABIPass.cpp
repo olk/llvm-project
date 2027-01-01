@@ -892,6 +892,7 @@ void MachineSMEABI::emitAllocateLazySaveBuffer(
         .addReg(Buffer);
     // We have just allocated a variable sized object, tell this to PEI.
     MFI.CreateVariableSizedObject(Align(16), nullptr);
+    MF->getInfo<AArch64FunctionInfo>()->setHasZASaveBuffer(true);
   }
 
   // 2. Setup the TPIDR2 block.
