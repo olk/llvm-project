@@ -83,7 +83,7 @@ define x86_regcallcc i64 @regcall(i64 %a0, i64 %a1, i64 %a2, i64 %a3, i64 %a4, i
 ; LINUX-NEXT:    movabsq $__probestack, %r11
 ; LINUX-NEXT:    callq *%r11
 ; LINUX-NEXT:    subq %rax, %rsp
-; LINUX-NEXT:    movq {{[0-9]+}}(%rsp), %rax
+; LINUX-NEXT:    movq (%rsp,%rax), %rax
 ; LINUX-NEXT:    .cfi_def_cfa_offset 5008
 ; LINUX-NEXT:    movb $0, (%rsp)
 ; LINUX-NEXT:    addq %rcx, %rax
@@ -107,7 +107,7 @@ define x86_regcallcc i64 @regcall(i64 %a0, i64 %a1, i64 %a2, i64 %a3, i64 %a4, i
 ; WINDOWS-NEXT:    callq *%r11
 ; WINDOWS-NEXT:    popq %r11
 ; WINDOWS-NEXT:    subq %rax, %rsp
-; WINDOWS-NEXT:    movq {{[0-9]+}}(%rsp), %rax
+; WINDOWS-NEXT:    movq (%rsp,%rax), %rax
 ; WINDOWS-NEXT:    .seh_stackalloc 5000
 ; WINDOWS-NEXT:    .seh_endprologue
 ; WINDOWS-NEXT:    movb $0, (%rsp)

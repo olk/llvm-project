@@ -2273,8 +2273,14 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
       // Restore RAX/EAX
       MachineInstr *MI;
       if (Is64Bit)
-        MI = addRegOffset(BuildMI(MF, DL, TII.get(X86::MOV64rm), X86::RAX),
-                          StackPtr, NumBytes - 8);
+        // RAX still is the distance to the saved value. It may not fit into a
+        // displacement.
+        MI = BuildMI(MF, DL, TII.get(X86::MOV64rm), X86::RAX)
+                 .addReg(StackPtr)
+                 .addImm(1)
+                 .addReg(Uses64BitFramePtr ? X86::RAX : X86::EAX)
+                 .addImm(0)
+                 .addReg(0);
       else
         MI = addRegOffset(BuildMI(MF, DL, TII.get(X86::MOV32rm), X86::EAX),
                           StackPtr, NumBytes - 4);
