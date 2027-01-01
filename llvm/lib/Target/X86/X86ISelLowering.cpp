@@ -38502,6 +38502,7 @@ X86TargetLowering::EmitLoweredSegAlloca(MachineInstr &MI,
   //
   // bumpMBB:
   //  Allocate by subtracting from RSP
+  //  [Stack clash protection: read from the new top of the stack]
   //  Jump to continueMBB
   //
   // mallocMBB:
@@ -38554,10 +38555,64 @@ X86TargetLowering::EmitLoweredSegAlloca(MachineInstr &MI,
     .addReg(Guard->SegmentReg).addReg(MinSPVReg);
   BuildMI(BB, MIMD, TII->get(X86::JCC_1)).addMBB(mallocMBB).addImm(X86::COND_A);
 
+  // The check does not replace the probes of stack clash protection. A thread
+  // that does not use segmented stacks has the limit 0, so that the check
+  // always succeeds. In front of bumpMBB, add this loop:
+  //
+  // probeMBB:
+  //  Read from the top of the stack
+  //  If RSP - ProbeSize is not above the new top of the stack, jump to bumpMBB
+  //
+  // extendMBB:
+  //  Subtract ProbeSize from RSP
+  //  Jump to probeMBB
+  //
+  // The first read is at the old top of the stack, because the prologue does
+  // not probe the end of the frame. Unlike EmitLoweredProbedAlloca, do not
+  // write to the stack, because another thread can change what is already
+  // there.
+  MachineBasicBlock *stackMBB = bumpMBB;
+  const bool HasProbes = hasInlineStackProbe(*MF);
+  auto ReadTopOfStack = [&](MachineBasicBlock *MBB) {
+    addRegOffset(BuildMI(MBB, MIMD, TII->get(X86::CMP32mi)), physSPReg, 0)
+        .addImm(0);
+  };
+  if (HasProbes) {
+    MachineBasicBlock *probeMBB = MF->CreateMachineBasicBlock(LLVM_BB);
+    MachineBasicBlock *extendMBB = MF->CreateMachineBasicBlock(LLVM_BB);
+    MF->insert(bumpMBB->getIterator(), probeMBB);
+    MF->insert(bumpMBB->getIterator(), extendMBB);
+    stackMBB = probeMBB;
+
+    ReadTopOfStack(probeMBB);
+    const int ProbeSize = getStackProbeSize(*MF);
+    const unsigned LEAOpc = IsLP64    ? X86::LEA64r
+                            : Is64Bit ? X86::LEA64_32r
+                                      : X86::LEA32r;
+    Register nextSPVReg = MRI.createVirtualRegister(AddrRegClass);
+    addRegOffset(BuildMI(probeMBB, MIMD, TII->get(LEAOpc), nextSPVReg),
+                 Is64Bit ? X86::RSP : X86::ESP, -ProbeSize);
+    BuildMI(probeMBB, MIMD, TII->get(IsLP64 ? X86::CMP64rr : X86::CMP32rr))
+        .addReg(nextSPVReg)
+        .addReg(SPLimitVReg);
+    BuildMI(probeMBB, MIMD, TII->get(X86::JCC_1))
+        .addMBB(bumpMBB)
+        .addImm(X86::COND_BE);
+    probeMBB->addSuccessor(extendMBB);
+    probeMBB->addSuccessor(bumpMBB);
+
+    BuildMI(extendMBB, MIMD, TII->get(TargetOpcode::COPY), physSPReg)
+        .addReg(nextSPVReg);
+    BuildMI(extendMBB, MIMD, TII->get(X86::JMP_1)).addMBB(probeMBB);
+    extendMBB->addSuccessor(probeMBB);
+  }
+
   // bumpMBB simply decreases the stack pointer, since we know the current
   // stacklet has enough space.
   BuildMI(bumpMBB, MIMD, TII->get(TargetOpcode::COPY), physSPReg)
     .addReg(SPLimitVReg);
+  if (HasProbes)
+    ReadTopOfStack(bumpMBB);
   BuildMI(bumpMBB, MIMD, TII->get(TargetOpcode::COPY), bumpSPPtrVReg)
     .addReg(SPLimitVReg);
   BuildMI(bumpMBB, MIMD, TII->get(X86::JMP_1)).addMBB(continueMBB);
@@ -38600,7 +38655,7 @@ X86TargetLowering::EmitLoweredSegAlloca(MachineInstr &MI,
   BuildMI(mallocMBB, MIMD, TII->get(X86::JMP_1)).addMBB(continueMBB);
 
   // Set up the CFG correctly.
-  BB->addSuccessor(bumpMBB);
+  BB->addSuccessor(stackMBB);
   BB->addSuccessor(mallocMBB);
   mallocMBB->addSuccessor(continueMBB);
   bumpMBB->addSuccessor(continueMBB);

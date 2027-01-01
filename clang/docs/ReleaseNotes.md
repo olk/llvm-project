@@ -609,7 +609,9 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
   does not provide enough stack for libraries. The option defines the macro
   `__SPLIT_STACK__`, and `-fno-split-stack` now also affects the link step.
   Resolvers of ifuncs no longer check the stack, because this crashed in static
-  programs. See the User's Manual for the requirements and limitations.
+  programs. `-fstack-clash-protection` now also protects `alloca` and
+  variable-length arrays in threads whose stack does not grow. See the User's
+  Manual for the requirements and limitations.
 
 ### Removed Compiler Flags
 

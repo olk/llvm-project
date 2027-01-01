@@ -112,6 +112,10 @@ faced with such a variable-sized alloca, code is generated to:
 - If not, generate a call to `libgcc`, which allocates the memory from the
   heap.
 
+The check does not replace the probes of stack clash protection
+(`"probe-stack"="inline-asm"`). In a thread that does not use segmented stacks,
+the limit is 0, and the check always succeeds.
+
 The memory allocated from the heap is linked into a list in the current
 stacklet, and freed along with the same. This prevents a memory leak.
 
@@ -223,9 +227,6 @@ or an ifunc.
   speculative load hardening and the shadow call stack are errors, too, because
   they need such registers.
 - On x86, there is no support for the large code model.
-- On x86, a dynamic alloca gets no probes, so stack clash protection does not
-  work for it in threads that do not use segmented stacks. Their stack limit is
-  0, so the check always succeeds, and the memory can lie beyond the guard page.
 - The linker does not adjust the check of a dynamic alloca. Code without a stack
   check that is called afterwards can have only the space below the limit.
 - In a static program, glibc 2.43 and older versions call the resolvers of

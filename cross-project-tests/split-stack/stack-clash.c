@@ -1,6 +1,5 @@
 // The entry check goes before the probes of -fstack-clash-protection, also if
-// they form a loop that realigns the stack. On AArch64, dynamic allocas have
-// probes, too.
+// they form a loop that realigns the stack. Dynamic allocas have probes, too.
 
 // RUN: %if split-stack-x64 %{ %clang_x64 -fstack-clash-protection -O0 %s -o %t && %t %}
 // RUN: %if split-stack-x64 %{ %clang_x64 -fstack-clash-protection -O2 %s -o %t && %t %}
@@ -10,6 +9,10 @@
 // RUN: %if split-stack-aarch64 %{ %clang_aarch64 -fstack-clash-protection -O2 %s -o %t && %t %}
 
 #include "Inputs/split-stack.h"
+#include <pthread.h>
+#include <setjmp.h>
+#include <signal.h>
+#include <sys/mman.h>
 
 static volatile int Zero;
 
@@ -41,12 +44,6 @@ NOSPLIT static void callRealigned(void) {
   int Z = Zero;
   CHECK(realigned(Z + 1, Z + 2, Z + 3, Z + 4, Z + 5, Z + 6) == 7);
 }
-
-#ifdef __aarch64__
-#include <pthread.h>
-#include <setjmp.h>
-#include <signal.h>
-#include <sys/mman.h>
 
 enum { OtherSize = 1 << 20, GuardSize = 1 << 16, StackSize = 1 << 18 };
 
@@ -109,14 +106,11 @@ static void testThreadWithoutLimit(void) {
   pthread_join(Thread, 0);
   signal(SIGSEGV, SIG_DFL);
 }
-#endif
 
 int main(void) {
   sweep(callSmall, 1024);
   sweep(callLarge, 32768);
   sweep(callRealigned, 65536);
-#ifdef __aarch64__
   testThreadWithoutLimit();
-#endif
   return report();
 }
