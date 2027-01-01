@@ -596,6 +596,12 @@ Makes programs 10x faster by doing Special New Thing.
   prologue is not at their start. They now also cover the arguments of calls if
   these are not part of the frame, the alignment of dynamic allocas, and the red
   zone.
+* Prologues no longer overwrite `EAX` in functions that have to preserve it if
+  they call a function that probes the stack, such as `__chkstk`, or allocate
+  more than 2 GiB. With the large code model, this call no longer overwrites
+  `R11` if the register is in use. In frames of more than 2 GiB, `RAX` is
+  restored from the right address after the call. The unwind information now
+  describes that `EAX` is saved.
 
 * Non-temporal stores (`!nontemporal` metadata) now have the same
   memory-ordering semantics as normal stores, as is required by the LLVM IR

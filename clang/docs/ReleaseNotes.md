@@ -1785,12 +1785,19 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
 - `-fstack-clash-protection` no longer overwrites registers that have a value,
   for example an argument of a function with the attribute `regparm` or
   `preserve_none`, or a register that an `interrupt` handler has to preserve
-  (#GH237885, #GH247028 and a part of #GH239045). Functions no longer crash if
+  (#GH237885, #GH247028 and #GH239045). Functions no longer crash if
   they can return early and align a variable to 4096 bytes or more, or if inline
   assembly changes the frame pointer. In functions with `alloca` or a
   variable-length array, changes of variables by other threads no longer get
   lost. The protection now also covers large arguments of calls, the alignment
   of `alloca` and variable-length arrays, and the red zone.
+- Functions with a large stack frame no longer overwrite `rax` or `eax` if they
+  have to preserve it, as with the attributes `preserve_most`, `preserve_all`,
+  `no_caller_saved_registers` and `interrupt`. This concerned frames of 4 KiB or
+  more on Windows, and of more than 2 GiB on other systems. On Windows, calls of
+  `__chkstk` with `-mcmodel=large` no longer overwrite `r11` if it has a value
+  (#GH239045), and functions with a frame of more than 2 GiB no longer lose an
+  argument in `rax`.
 
 #### Arm and AArch64 Support
 
