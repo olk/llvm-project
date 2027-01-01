@@ -761,29 +761,61 @@ void X86FrameLowering::emitStackProbeInline(MachineFunction &MF,
     emitStackProbeInlineGeneric(MF, MBB, MBBI, DL, InProlog);
 }
 
-/// Returns a register for the bound of a loop that probes the stack in front of
-/// \p MBBI, or no register if the function still needs the values in all of
-/// them. They may hold arguments, and some functions preserve all registers.
-static MCRegister findProbeLoopRegister(const MachineBasicBlock &MBB,
-                                        MachineBasicBlock::const_iterator MBBI,
-                                        const X86Subtarget &STI) {
-  LivePhysRegs LiveRegs(*STI.getRegisterInfo());
+/// Returns the first of \p Regs that code in front of \p MBBI can overwrite, or
+/// no register if the function still needs the values in all of them. They may
+/// hold arguments, and some functions preserve all registers.
+static MCRegister findFreeRegister(const MachineBasicBlock &MBB,
+                                   MachineBasicBlock::const_iterator MBBI,
+                                   ArrayRef<MCPhysReg> Regs) {
+  const MachineFunction &MF = *MBB.getParent();
+  LivePhysRegs LiveRegs(*MF.getSubtarget().getRegisterInfo());
   LiveRegs.addLiveOuts(MBB);
   for (const MachineInstr &MI : reverse(make_range(MBBI, MBB.end())))
     if (!MI.isDebugInstr())
       LiveRegs.stepBackward(MI);
 
+  for (MCPhysReg Reg : Regs)
+    if (LiveRegs.available(MF.getRegInfo(), Reg))
+      return Reg;
+  return MCRegister();
+}
+
+/// Returns a register for the bound of a loop that probes the stack in front of
+/// \p MBBI, or no register if all of them are in use.
+static MCRegister findProbeLoopRegister(const MachineBasicBlock &MBB,
+                                        MachineBasicBlock::const_iterator MBBI,
+                                        const X86Subtarget &STI) {
   // Do not use registers that functions usually preserve, even if the prologue
   // has already saved them: the unwind information does not say so yet.
   static constexpr MCPhysReg Regs64[] = {X86::R11, X86::R10, X86::RAX,
                                          X86::RCX, X86::RDX, X86::RSI,
                                          X86::RDI, X86::R8,  X86::R9};
   static constexpr MCPhysReg Regs32[] = {X86::EAX, X86::ECX, X86::EDX};
-  const MachineRegisterInfo &MRI = MBB.getParent()->getRegInfo();
-  for (MCPhysReg Reg : STI.is64Bit() ? ArrayRef(Regs64) : ArrayRef(Regs32))
-    if (LiveRegs.available(MRI, Reg))
-      return getX86SubSuperRegister(Reg, STI.isTarget64BitLP64() ? 64 : 32);
-  return MCRegister();
+  if (!STI.is64Bit())
+    return findFreeRegister(MBB, MBBI, Regs32);
+  MCRegister Reg = findFreeRegister(MBB, MBBI, Regs64);
+  return Reg && !STI.isTarget64BitLP64() ? getX86SubSuperRegister(Reg, 32)
+                                         : Reg;
+}
+
+/// Returns a register for the address of the function that probes the stack, or
+/// no register if all of them are in use. The prologue calls this function in
+/// front of \p MBBI.
+static MCRegister findProbeCallRegister(const MachineBasicBlock &MBB,
+                                        MachineBasicBlock::const_iterator MBBI,
+                                        const X86MachineFunctionInfo &X86FI) {
+  // The size of the frame is in RAX. emitPrologue reads two other registers
+  // after the call, but these instructions are not there yet: the one with the
+  // address of the arguments, and the one with the frame of the parent function
+  // of a funclet.
+  const MachineInstr *ArgBase = X86FI.getStackPtrSaveMI();
+  SmallVector<MCPhysReg, 8> Regs;
+  for (MCPhysReg Reg : {X86::R11, X86::R10, X86::RCX, X86::RDX, X86::RSI,
+                        X86::RDI, X86::R8, X86::R9})
+    if (!(ArgBase && ArgBase->getOperand(0).getReg() == Reg) &&
+        !(MBB.isEHFuncletEntry() && MBB.isLiveIn(Reg)))
+      Regs.push_back(Reg);
+  return findFreeRegister(MBB, MBBI, Regs);
 }
 
 void X86FrameLowering::emitStackProbeInlineGeneric(
@@ -1338,14 +1370,32 @@ void X86FrameLowering::emitStackProbeCall(
   MachineInstrBuilder CI;
   MachineBasicBlock::iterator ExpansionMBBI = std::prev(MBBI);
 
+  bool SaveCallReg = false;
+  auto AdjustCfaOffset = [&](int64_t Adjustment) {
+    if (needsDwarfCFI(MF) && !hasFP(MF))
+      BuildCFI(MBB, MBBI, DL,
+               MCCFIInstruction::createAdjustCfaOffset(nullptr, Adjustment));
+  };
+
   // All current stack probes take AX and SP as input, clobber flags, and
   // preserve all registers. x86_64 probes leave RSP unmodified.
-  if (Is64Bit && MF.getTarget().getCodeModel() == CodeModel::Large) {
-    // For the large code model, we have to call through a register. Use R11,
-    // as it is scratch in all supported calling conventions.
-    BuildMI(MBB, MBBI, DL, TII.get(X86::MOV64ri), X86::R11)
+  if (Is64Bit && IsLargeCodeModel) {
+    // For the large code model, we have to call through a register. Outside of
+    // a prologue, the register allocator sees that this overwrites R11. In a
+    // prologue, R11 and all other registers may be in use.
+    MCRegister CallReg = X86::R11;
+    if (InProlog)
+      CallReg = findProbeCallRegister(MBB, MBBI,
+                                      *MF.getInfo<X86MachineFunctionInfo>());
+    if (!CallReg) {
+      SaveCallReg = true;
+      CallReg = X86::R11;
+      BuildMI(MBB, MBBI, DL, TII.get(X86::PUSH64r)).addReg(CallReg);
+      AdjustCfaOffset(SlotSize);
+    }
+    BuildMI(MBB, MBBI, DL, TII.get(X86::MOV64ri), CallReg)
         .addExternalSymbol(MF.createExternalSymbolName(Symbol));
-    CI = BuildMI(MBB, MBBI, DL, TII.get(CallOp)).addReg(X86::R11);
+    CI = BuildMI(MBB, MBBI, DL, TII.get(CallOp)).addReg(CallReg);
   } else {
     CI = BuildMI(MBB, MBBI, DL, TII.get(CallOp))
              .addExternalSymbol(MF.createExternalSymbolName(Symbol));
@@ -1362,6 +1412,11 @@ void X86FrameLowering::emitStackProbeCall(
       .addReg(SP, RegState::Define | RegState::Implicit)
       .addReg(X86::EFLAGS,
               RegState::Define | RegState::Implicit | RegState::Dead);
+
+  if (SaveCallReg) {
+    BuildMI(MBB, MBBI, DL, TII.get(X86::POP64r), X86::R11);
+    AdjustCfaOffset(-static_cast<int64_t>(SlotSize));
+  }
 
   MachineInstr *ModInst = CI;
   if (EmitSPSub) {
