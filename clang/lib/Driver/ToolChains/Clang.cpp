@@ -4007,11 +4007,12 @@ static void RenderSplitStackOptions(const ToolChain &TC, const ArgList &Args,
     return;
 
   // Only glibc reserves a field of the thread control block for the stack
-  // limit, and LLVM can only emit the check of this limit for x86.
+  // limit, and LLVM can only emit the check of this limit for x86 and AArch64.
   const Driver &D = TC.getDriver();
   const llvm::Triple &Triple = TC.getEffectiveTriple();
-  if (!Triple.isX86() || Triple.isX32() || !Triple.isOSLinux() ||
-      !Triple.isOSGlibc()) {
+  bool HasStackCheck =
+      (Triple.isX86() && !Triple.isX32()) || Triple.isAArch64(64);
+  if (!HasStackCheck || !Triple.isOSLinux() || !Triple.isOSGlibc()) {
     D.Diag(diag::err_drv_unsupported_opt_for_target)
         << "-fsplit-stack" << Triple.str();
     return;
@@ -4026,11 +4027,20 @@ static void RenderSplitStackOptions(const ToolChain &TC, const ArgList &Args,
   if (TC.getSanitizerArgs(Args).needsSafeStackRt())
     DiagnoseConflict("-fsanitize=safe-stack");
 
-  // A function that calls ordinary code needs more stack. The linker cannot
-  // redirect the indirect call of __morestack to __morestack_non_split.
-  if (Arg *A = Args.getLastArg(options::OPT_mcmodel_EQ))
+  if (Triple.isAArch64()) {
+    // __morestack does not support them.
+    if (TC.getSanitizerArgs(Args).hasShadowCallStack())
+      DiagnoseConflict("-fsanitize=shadow-call-stack");
+    if (Args.hasFlag(options::OPT_mspeculative_load_hardening,
+                     options::OPT_mno_speculative_load_hardening,
+                     /*Default=*/false))
+      DiagnoseConflict("-mspeculative-load-hardening");
+  } else if (Arg *A = Args.getLastArg(options::OPT_mcmodel_EQ)) {
+    // A function that calls ordinary code needs more stack. The linker cannot
+    // redirect the indirect call of __morestack to __morestack_non_split.
     if (StringRef(A->getValue()) == "large")
       DiagnoseConflict(A->getAsString(Args));
+  }
 
   CmdArgs.push_back("-fsplit-stack");
 }

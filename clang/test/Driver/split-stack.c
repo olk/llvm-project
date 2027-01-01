@@ -1,6 +1,8 @@
 // RUN: %clang -### --target=x86_64-linux-gnu -fsplit-stack -c %s 2>&1 | FileCheck %s
 // RUN: %clang -### --target=i386-linux-gnu -fsplit-stack -c %s 2>&1 | FileCheck %s
 // RUN: %clang -### --target=x86_64-unknown-linux -m32 -fsplit-stack -c %s 2>&1 | FileCheck %s
+// RUN: %clang -### --target=aarch64-linux-gnu -fsplit-stack -c %s 2>&1 | FileCheck %s
+// RUN: %clang -### --target=aarch64_be-linux-gnu -fsplit-stack -c %s 2>&1 | FileCheck %s
 
 // RUN: %clang -### --target=x86_64-linux-gnu -fsplit-stack -fclangir -c %s 2>&1 | FileCheck %s
 
@@ -16,7 +18,13 @@
 // RUN: not %clang -### --target=x86_64-apple-macosx -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
 // RUN: not %clang -### --target=x86_64-windows-gnu -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
 // RUN: not %clang -### --target=x86_64-windows-msvc -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
-// RUN: not %clang -### --target=aarch64-linux-gnu -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
+// RUN: not %clang -### --target=aarch64-linux-gnu_ilp32 -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
+// RUN: not %clang -### --target=aarch64-linux-musl -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
+// RUN: not %clang -### --target=aarch64-linux-android -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
+// RUN: not %clang -### --target=aarch64-linux-pauthtest -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
+// RUN: not %clang -### --target=aarch64-freebsd -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
+// RUN: not %clang -### --target=arm64-apple-macosx -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
+// RUN: not %clang -### --target=aarch64-windows-gnu -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
 // RUN: not %clang -### --target=arm-linux-gnueabihf -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
 // RUN: not %clang -### --target=powerpc64le-linux-gnu -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
 // RUN: not %clang -### --target=riscv64-linux-gnu -fsplit-stack -c %s 2>&1 | FileCheck %s --check-prefix=TARGET
@@ -25,7 +33,7 @@
 // TARGET:     error: unsupported option '-fsplit-stack' for target '{{.*}}'
 // TARGET-NOT: "-fsplit-stack"
 
-// RUN: %clang -### -Werror --target=aarch64-linux-gnu -fsplit-stack -fno-split-stack -c %s 2>&1 | FileCheck %s --check-prefix=DISABLED
+// RUN: %clang -### -Werror --target=riscv64-linux-gnu -fsplit-stack -fno-split-stack -c %s 2>&1 | FileCheck %s --check-prefix=DISABLED
 
 // DISABLED:     "-cc1"
 // DISABLED-NOT: "-fsplit-stack"
@@ -44,6 +52,20 @@
 // RUN:   -fxray-instrument -pg -mfentry 2>&1 | FileCheck %s
 // RUN: %clang -### --target=x86_64-linux-gnu -fsplit-stack -c %s \
 // RUN:   -fpatchable-function-entry=2 -fcf-protection=full 2>&1 | FileCheck %s
+
+// RUN: not %clang -### --target=aarch64-linux-gnu -fsplit-stack -c %s \
+// RUN:   -fsanitize=safe-stack -mspeculative-load-hardening 2>&1 | FileCheck %s --check-prefix=CONFLICT-AARCH64
+// RUN: not %clang -### --target=aarch64-linux-gnu -fsplit-stack -c %s \
+// RUN:   -fsanitize=shadow-call-stack -ffixed-x18 2>&1 | FileCheck %s --check-prefix=CONFLICT-SCS
+
+// CONFLICT-AARCH64: error: invalid argument '-fsanitize=safe-stack' not allowed with '-fsplit-stack'
+// CONFLICT-AARCH64: error: invalid argument '-mspeculative-load-hardening' not allowed with '-fsplit-stack'
+// CONFLICT-SCS: error: invalid argument '-fsanitize=shadow-call-stack' not allowed with '-fsplit-stack'
+
+// RUN: %clang -### --target=aarch64-linux-gnu -fsplit-stack -c %s \
+// RUN:   -mcmodel=large -fno-pic -mspeculative-load-hardening \
+// RUN:   -mno-speculative-load-hardening -mbranch-protection=standard \
+// RUN:   -fpatchable-function-entry=2 2>&1 | FileCheck %s
 
 /// Offloading: only the code for the host uses segmented stacks.
 

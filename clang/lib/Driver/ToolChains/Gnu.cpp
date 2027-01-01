@@ -616,7 +616,8 @@ void tools::gnutools::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   // Respect the choice of the user, but warn if there is none and the default
   // linker is not lld. gold adjusts a stack check only at the first byte of a
   // function, but other options can put code in front of it.
-  if (Triple.isX86() && Triple.isOSLinux() && isSplitStackEnabled(Args) &&
+  if ((Triple.isX86() || Triple.isAArch64()) && Triple.isOSLinux() &&
+      isSplitStackEnabled(Args) &&
       Args.getLastArgValue(options::OPT_fuse_ld_EQ).empty() &&
       !Args.hasArg(options::OPT_ld_path_EQ)) {
     SmallString<128> RealPath;

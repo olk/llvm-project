@@ -12,6 +12,8 @@
 // RUN:   -fuse-ld= -B%t/lld 2>&1 | FileCheck %s --check-prefix=LLD
 // RUN: env PATH= %clang -### -Werror --target=i386-linux-gnu -fsplit-stack %s \
 // RUN:   -fuse-ld= -B%t/lld 2>&1 | FileCheck %s --check-prefix=LLD
+// RUN: env PATH= %clang -### -Werror --target=aarch64-linux-gnu -fsplit-stack %s \
+// RUN:   -fuse-ld= -B%t/lld 2>&1 | FileCheck %s --check-prefix=LLD
 
 // LLD: "{{[^"]*}}/ld.lld"
 
@@ -27,6 +29,8 @@
 /// Warn if the default linker is not lld.
 
 // RUN: env PATH= %clang -### --target=x86_64-linux-gnu -fsplit-stack %s \
+// RUN:   -fuse-ld= -B%t/ld -ccc-install-dir %t/ld 2>&1 | FileCheck %s --check-prefix=WARN
+// RUN: env PATH= %clang -### --target=aarch64-linux-gnu -fsplit-stack %s \
 // RUN:   -fuse-ld= -B%t/ld -ccc-install-dir %t/ld 2>&1 | FileCheck %s --check-prefix=WARN
 // RUN: env PATH= %clang -### -Werror --target=x86_64-linux-gnu -fsplit-stack %s \
 // RUN:   -fuse-ld= -B%t/link -ccc-install-dir %t/link 2>&1 | FileCheck %s --check-prefix=LD
