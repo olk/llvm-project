@@ -28,6 +28,11 @@
 # SAME-NEXT:    cmp x10, x16
 # SAME-NEXT:    b.lo
 
+## A function without a symbol, for example after "strip --strip-unneeded".
+# RUN: llvm-mc -filetype=obj -triple=aarch64 no-symbol.s -o no-symbol.o
+# RUN: not ld.lld -e 0 no-symbol.o runtime.o -o /dev/null 2>&1 | FileCheck %s --implicit-check-not=error: --check-prefix=NOSYMBOL
+# NOSYMBOL: error: no-symbol.o:(.text.split): a function without a symbol (with -fsplit-stack) calls non_split (without -fsplit-stack), so couldn't adjust its prologue
+
 ## __morestack_non_split is in the section .text.
 # RUN: llvm-mc -filetype=obj -triple=aarch64 small.s -o small.o
 # RUN: ld.lld -e 0 small.o runtime.o -o out
@@ -114,6 +119,23 @@ truncated:
   cmp x10, x16
 .size truncated, .-truncated
 
+.section .note.GNU-split-stack,"",@progbits
+
+#--- no-symbol.s
+## Code without a stack check and without a symbol is no problem.
+.text
+  bl non_split
+.section .text.split,"ax",@progbits
+  sub x10, sp, #32
+  mrs x16, tpidr_el0
+  ldr x16, [x16, #8]
+  cmp x10, x16
+  b.hs 1f
+  adr x12, 1f
+  b __morestack
+1:
+  bl non_split
+  ret
 .section .note.GNU-split-stack,"",@progbits
 
 #--- small.s

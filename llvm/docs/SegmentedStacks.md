@@ -131,11 +131,11 @@ file defines.
 
 lld recognizes the check at the start of the function, or behind an `endbr64`,
 the call of `__fentry__`, NOPs, or an XRay sled. It reports an error if a
-function calls `__morestack` but begins with other instructions. An object that
-also contains functions without a stack check has a section
-`.note.GNU-no-split-stack`. An undefined symbol in a shared library can also be
-a variable, so lld does not report an error if only such a symbol needs more
-stack.
+function calls `__morestack` but begins with other instructions or has no
+symbol. An object that also contains functions without a stack check has a
+section `.note.GNU-no-split-stack`. An undefined symbol in a shared library can
+also be a variable, so lld does not report an error if only such a symbol needs
+more stack.
 
 `__morestack_non_split` does not allocate a new stacklet if there is enough
 space, except for variadic functions. With indirect branch tracking, an

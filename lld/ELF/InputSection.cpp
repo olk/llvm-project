@@ -1325,6 +1325,7 @@ void InputSection::forEachSplitStackCaller(
   // first one that is certainly a function, because only this is an error if
   // adjust fails.
   SmallVector<std::pair<Defined *, Symbol *>, 0> callers;
+  Symbol *calleeWithoutCaller = nullptr;
   for (auto [offset, callee] : ordinaryCalls) {
     // Start with the last caller, because it is usually the one.
     auto caller = find_if(reverse(callers), [offset = offset](const auto &c) {
@@ -1336,6 +1337,8 @@ void InputSection::forEachSplitStackCaller(
         caller->second = callee;
     } else if (Defined *f = getEnclosingFunction(offset)) {
       callers.emplace_back(f, callee);
+    } else if (isFunction(*callee)) {
+      calleeWithoutCaller = callee;
     }
   }
 
@@ -1343,6 +1346,13 @@ void InputSection::forEachSplitStackCaller(
   for (Relocation &rel : relocs())
     if (rel.sym->getName() == "__morestack")
       morestackCalls.push_back(&rel);
+  if (calleeWithoutCaller && any_of(morestackCalls, [&](const Relocation *rel) {
+        return !getEnclosingFunction(rel->offset);
+      }))
+    Err(ctx) << this << ": a function without a symbol (with -fsplit-stack) "
+             << "calls " << calleeWithoutCaller->getName()
+             << " (without -fsplit-stack), so couldn't adjust its prologue";
+
   llvm::sort(morestackCalls, [](const Relocation *l, const Relocation *r) {
     return l->offset < r->offset;
   });

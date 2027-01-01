@@ -55,6 +55,8 @@
 # FIXED-NEXT:    endbr64
 # FIXED-NEXT:    cmpq %fs:112, %rsp
 # FIXED:         callq {{.*}} <__morestack>
+# FIXED:         cmpq %fs:112, %rsp
+# FIXED:         callq {{.*}} <__morestack>
 
 ## It is an error for a function, also if the first reference is to data.
 # RUN: llvm-mc -filetype=obj -triple=x86_64 callee.s -o callee.o
@@ -62,6 +64,7 @@
 
 # ERROR-DAG: error: fixed.o:(.text): no_check (with -fsplit-stack) calls callee (without -fsplit-stack), but couldn't adjust its prologue
 # ERROR-DAG: error: fixed.o:(.text): variadic (with -fsplit-stack) calls code without -fsplit-stack, but __morestack_non_split does not support variadic functions with -fcf-protection=branch
+# ERROR-DAG: error: fixed.o:(.text.no_symbol): a function without a symbol (with -fsplit-stack) calls callee (without -fsplit-stack), so couldn't adjust its prologue
 
 #--- a.s
 .globl _start
@@ -126,6 +129,18 @@ variadic:
   jmp 2b
 .size variadic, .-variadic
 
+## Code without a stack check and without a symbol is never an error.
+.section .text.startup,"ax",@progbits
+  callq callee@PLT
+
+.section .text.no_symbol,"ax",@progbits
+  cmpq %fs:112, %rsp
+  ja 1f
+  callq __morestack
+  retq
+1:
+  callq callee@PLT
+  retq
 .section .note.GNU-split-stack,"",@progbits
 
 #--- ifunc.s
