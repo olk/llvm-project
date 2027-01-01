@@ -604,14 +604,16 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
 - `-fsplit-stack` now supports variadic functions (#GH19571), and works with
   ClangIR. The generated code no longer corrupts the stack or the arguments of
   functions with over-aligned variables, large arguments, or, on i386, arguments
-  in registers or structures as return values (#GH243318). Clang now links with
-  lld if the option is used, unless you choose another linker, because GNU ld
-  does not provide enough stack for libraries. The option defines the macro
-  `__SPLIT_STACK__`, and `-fno-split-stack` now also affects the link step.
-  Resolvers of ifuncs no longer check the stack, because this crashed in static
-  programs. `-fstack-clash-protection` now also protects `alloca` and
-  variable-length arrays in threads whose stack does not grow. See the User's
-  Manual for the requirements and limitations.
+  in registers or structures as return values (#GH243318). Signal handlers,
+  profilers and debuggers on i386 no longer find a wrong caller when a function
+  calls `__morestack`. Clang now links with lld if the option is used, unless
+  you choose another linker, because GNU ld does not provide enough stack for
+  libraries. The option defines the macro `__SPLIT_STACK__`, and
+  `-fno-split-stack` now also affects the link step. Resolvers of ifuncs no
+  longer check the stack, because this crashed in static programs.
+  `-fstack-clash-protection` now also protects `alloca` and variable-length
+  arrays in threads whose stack does not grow. See the User's Manual for the
+  requirements and limitations.
 
 ### Removed Compiler Flags
 

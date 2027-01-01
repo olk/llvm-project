@@ -66,8 +66,11 @@ define i32 @test_basic(i32 %l) #0 {
 ; X86-NEXT:    .cfi_restore %ebp
 ; X86-NEXT:    .cfi_restore %esi
 ; X86-NEXT:    pushl $4
+; X86-NEXT:    .cfi_def_cfa_offset 8
 ; X86-NEXT:    pushl $60
+; X86-NEXT:    .cfi_def_cfa_offset 12
 ; X86-NEXT:    calll __morestack
+; X86-NEXT:    .cfi_def_cfa_offset 4
 ; X86-NEXT:    retl
 ; X86-NEXT:    jmp .LBB0_2
 ;
@@ -320,8 +323,11 @@ define i32 @test_nested(ptr nest %closure, i32 %other) #0 {
 ; X86-NEXT:    .cfi_restore %esi
 ; X86-NEXT:    .cfi_restore %edi
 ; X86-NEXT:    pushl $4
+; X86-NEXT:    .cfi_def_cfa_offset 8
 ; X86-NEXT:    pushl $60
+; X86-NEXT:    .cfi_def_cfa_offset 12
 ; X86-NEXT:    calll __morestack
+; X86-NEXT:    .cfi_def_cfa_offset 4
 ; X86-NEXT:    retl
 ; X86-NEXT:    jmp .LBB1_2
 ;
@@ -544,8 +550,11 @@ define void @test_aligned(i32 %size) #0 {
 ; X86-NEXT:    .cfi_restore %esi
 ; X86-NEXT:    .cfi_restore %edi
 ; X86-NEXT:    pushl $4
+; X86-NEXT:    .cfi_def_cfa_offset 8
 ; X86-NEXT:    pushl $236
+; X86-NEXT:    .cfi_def_cfa_offset 12
 ; X86-NEXT:    calll __morestack
+; X86-NEXT:    .cfi_def_cfa_offset 4
 ; X86-NEXT:    retl
 ; X86-NEXT:    jmp .LBB2_2
 ;

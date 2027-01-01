@@ -52,8 +52,11 @@ define void @test_basic() #0 {
 ; X86-Linux-NEXT:    retl
 ; X86-Linux-NEXT:  .LBB0_1:
 ; X86-Linux-NEXT:    pushl $0
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 8
 ; X86-Linux-NEXT:    pushl $60
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 12
 ; X86-Linux-NEXT:    calll __morestack
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 4
 ; X86-Linux-NEXT:    retl
 ; X86-Linux-NEXT:    jmp .LBB0_2
 ;
@@ -176,8 +179,11 @@ define void @test_basic() #0 {
 ; X86-MinGW-NEXT:    retl
 ; X86-MinGW-NEXT:  LBB0_1:
 ; X86-MinGW-NEXT:    pushl $0
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 8
 ; X86-MinGW-NEXT:    pushl $48
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 12
 ; X86-MinGW-NEXT:    calll ___morestack
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 4
 ; X86-MinGW-NEXT:    retl
 ; X86-MinGW-NEXT:    jmp LBB0_2
 ;
@@ -219,8 +225,11 @@ define void @test_basic() #0 {
 ; X86-DFlyBSD-NEXT:    retl
 ; X86-DFlyBSD-NEXT:  .LBB0_1:
 ; X86-DFlyBSD-NEXT:    pushl $0
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 8
 ; X86-DFlyBSD-NEXT:    pushl $48
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 12
 ; X86-DFlyBSD-NEXT:    calll __morestack
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 4
 ; X86-DFlyBSD-NEXT:    retl
 ; X86-DFlyBSD-NEXT:    jmp .LBB0_2
 ;
@@ -304,8 +313,11 @@ define i32 @test_nested(ptr nest %closure, i32 %other) #0 {
 ; X86-Linux-NEXT:  .LBB1_1:
 ; X86-Linux-NEXT:    .cfi_restore %esi
 ; X86-Linux-NEXT:    pushl $4
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 8
 ; X86-Linux-NEXT:    pushl $92
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 12
 ; X86-Linux-NEXT:    calll __morestack
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 4
 ; X86-Linux-NEXT:    retl
 ; X86-Linux-NEXT:    jmp .LBB1_2
 ;
@@ -487,8 +499,11 @@ define i32 @test_nested(ptr nest %closure, i32 %other) #0 {
 ; X86-MinGW-NEXT:    .cfi_def_cfa_offset 4
 ; X86-MinGW-NEXT:    .cfi_restore %esi
 ; X86-MinGW-NEXT:    pushl $4
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 8
 ; X86-MinGW-NEXT:    pushl $84
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 12
 ; X86-MinGW-NEXT:    calll ___morestack
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 4
 ; X86-MinGW-NEXT:    retl
 ; X86-MinGW-NEXT:    jmp LBB1_2
 ;
@@ -552,8 +567,11 @@ define i32 @test_nested(ptr nest %closure, i32 %other) #0 {
 ; X86-DFlyBSD-NEXT:  .LBB1_1:
 ; X86-DFlyBSD-NEXT:    .cfi_restore %esi
 ; X86-DFlyBSD-NEXT:    pushl $4
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 8
 ; X86-DFlyBSD-NEXT:    pushl $84
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 12
 ; X86-DFlyBSD-NEXT:    calll __morestack
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 4
 ; X86-DFlyBSD-NEXT:    retl
 ; X86-DFlyBSD-NEXT:    jmp .LBB1_2
 ;
@@ -645,8 +663,11 @@ define void @test_large() #0 {
 ; X86-Linux-NEXT:    retl
 ; X86-Linux-NEXT:  .LBB2_1:
 ; X86-Linux-NEXT:    pushl $0
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 8
 ; X86-Linux-NEXT:    pushl $40028 # imm = 0x9C5C
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 12
 ; X86-Linux-NEXT:    calll __morestack
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 4
 ; X86-Linux-NEXT:    retl
 ; X86-Linux-NEXT:    jmp .LBB2_2
 ;
@@ -776,8 +797,11 @@ define void @test_large() #0 {
 ; X86-MinGW-NEXT:    retl
 ; X86-MinGW-NEXT:  LBB2_1:
 ; X86-MinGW-NEXT:    pushl $0
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 8
 ; X86-MinGW-NEXT:    pushl $40008 # imm = 0x9C48
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 12
 ; X86-MinGW-NEXT:    calll ___morestack
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 4
 ; X86-MinGW-NEXT:    retl
 ; X86-MinGW-NEXT:    jmp LBB2_2
 ;
@@ -821,8 +845,11 @@ define void @test_large() #0 {
 ; X86-DFlyBSD-NEXT:    retl
 ; X86-DFlyBSD-NEXT:  .LBB2_1:
 ; X86-DFlyBSD-NEXT:    pushl $0
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 8
 ; X86-DFlyBSD-NEXT:    pushl $40008 # imm = 0x9C48
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 12
 ; X86-DFlyBSD-NEXT:    calll __morestack
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 4
 ; X86-DFlyBSD-NEXT:    retl
 ; X86-DFlyBSD-NEXT:    jmp .LBB2_2
 ;
@@ -897,8 +924,11 @@ define fastcc void @test_fastcc() #0 {
 ; X86-Linux-NEXT:    retl
 ; X86-Linux-NEXT:  .LBB3_1:
 ; X86-Linux-NEXT:    pushl $0
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 8
 ; X86-Linux-NEXT:    pushl $60
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 12
 ; X86-Linux-NEXT:    calll __morestack
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 4
 ; X86-Linux-NEXT:    retl
 ; X86-Linux-NEXT:    jmp .LBB3_2
 ;
@@ -1021,8 +1051,11 @@ define fastcc void @test_fastcc() #0 {
 ; X86-MinGW-NEXT:    retl
 ; X86-MinGW-NEXT:  LBB3_1:
 ; X86-MinGW-NEXT:    pushl $0
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 8
 ; X86-MinGW-NEXT:    pushl $48
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 12
 ; X86-MinGW-NEXT:    calll ___morestack
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 4
 ; X86-MinGW-NEXT:    retl
 ; X86-MinGW-NEXT:    jmp LBB3_2
 ;
@@ -1064,8 +1097,11 @@ define fastcc void @test_fastcc() #0 {
 ; X86-DFlyBSD-NEXT:    retl
 ; X86-DFlyBSD-NEXT:  .LBB3_1:
 ; X86-DFlyBSD-NEXT:    pushl $0
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 8
 ; X86-DFlyBSD-NEXT:    pushl $48
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 12
 ; X86-DFlyBSD-NEXT:    calll __morestack
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 4
 ; X86-DFlyBSD-NEXT:    retl
 ; X86-DFlyBSD-NEXT:    jmp .LBB3_2
 ;
@@ -1137,8 +1173,11 @@ define fastcc void @test_fastcc_large() #0 {
 ; X86-Linux-NEXT:    retl
 ; X86-Linux-NEXT:  .LBB4_1:
 ; X86-Linux-NEXT:    pushl $0
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 8
 ; X86-Linux-NEXT:    pushl $40028 # imm = 0x9C5C
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 12
 ; X86-Linux-NEXT:    calll __morestack
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 4
 ; X86-Linux-NEXT:    retl
 ; X86-Linux-NEXT:    jmp .LBB4_2
 ;
@@ -1268,8 +1307,11 @@ define fastcc void @test_fastcc_large() #0 {
 ; X86-MinGW-NEXT:    retl
 ; X86-MinGW-NEXT:  LBB4_1:
 ; X86-MinGW-NEXT:    pushl $0
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 8
 ; X86-MinGW-NEXT:    pushl $40008 # imm = 0x9C48
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 12
 ; X86-MinGW-NEXT:    calll ___morestack
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 4
 ; X86-MinGW-NEXT:    retl
 ; X86-MinGW-NEXT:    jmp LBB4_2
 ;
@@ -1313,8 +1355,11 @@ define fastcc void @test_fastcc_large() #0 {
 ; X86-DFlyBSD-NEXT:    retl
 ; X86-DFlyBSD-NEXT:  .LBB4_1:
 ; X86-DFlyBSD-NEXT:    pushl $0
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 8
 ; X86-DFlyBSD-NEXT:    pushl $40008 # imm = 0x9C48
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 12
 ; X86-DFlyBSD-NEXT:    calll __morestack
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 4
 ; X86-DFlyBSD-NEXT:    retl
 ; X86-DFlyBSD-NEXT:    jmp .LBB4_2
 ;
@@ -1392,8 +1437,11 @@ define fastcc void @test_fastcc_large_with_ecx_arg(i32 %a) #0 {
 ; X86-Linux-NEXT:    retl
 ; X86-Linux-NEXT:  .LBB5_1:
 ; X86-Linux-NEXT:    pushl $0
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 8
 ; X86-Linux-NEXT:    pushl $40028 # imm = 0x9C5C
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 12
 ; X86-Linux-NEXT:    calll __morestack
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 4
 ; X86-Linux-NEXT:    retl
 ; X86-Linux-NEXT:    jmp .LBB5_2
 ;
@@ -1523,8 +1571,11 @@ define fastcc void @test_fastcc_large_with_ecx_arg(i32 %a) #0 {
 ; X86-MinGW-NEXT:    retl
 ; X86-MinGW-NEXT:  LBB5_1:
 ; X86-MinGW-NEXT:    pushl $0
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 8
 ; X86-MinGW-NEXT:    pushl $40008 # imm = 0x9C48
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 12
 ; X86-MinGW-NEXT:    calll ___morestack
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 4
 ; X86-MinGW-NEXT:    retl
 ; X86-MinGW-NEXT:    jmp LBB5_2
 ;
@@ -1568,8 +1619,11 @@ define fastcc void @test_fastcc_large_with_ecx_arg(i32 %a) #0 {
 ; X86-DFlyBSD-NEXT:    retl
 ; X86-DFlyBSD-NEXT:  .LBB5_1:
 ; X86-DFlyBSD-NEXT:    pushl $0
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 8
 ; X86-DFlyBSD-NEXT:    pushl $40008 # imm = 0x9C48
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 12
 ; X86-DFlyBSD-NEXT:    calll __morestack
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 4
 ; X86-DFlyBSD-NEXT:    retl
 ; X86-DFlyBSD-NEXT:    jmp .LBB5_2
 ;
@@ -1732,8 +1786,11 @@ define i32 @test_sibling_call_empty_frame(i32 %x) #0 {
 ; X86-Linux-NEXT:    ja callee@PLT # TAILCALL
 ; X86-Linux-NEXT:  # %bb.1:
 ; X86-Linux-NEXT:    pushl $4
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 8
 ; X86-Linux-NEXT:    pushl $32
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 12
 ; X86-Linux-NEXT:    calll __morestack
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 4
 ; X86-Linux-NEXT:    retl
 ; X86-Linux-NEXT:    jmp callee@PLT # TAILCALL
 ;
@@ -1803,8 +1860,11 @@ define i32 @test_sibling_call_empty_frame(i32 %x) #0 {
 ; X86-MinGW-NEXT:    ja _callee # TAILCALL
 ; X86-MinGW-NEXT:  # %bb.1:
 ; X86-MinGW-NEXT:    pushl $4
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 8
 ; X86-MinGW-NEXT:    pushl $32
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 12
 ; X86-MinGW-NEXT:    calll ___morestack
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 4
 ; X86-MinGW-NEXT:    retl
 ; X86-MinGW-NEXT:    jmp _callee # TAILCALL
 ;
@@ -1825,8 +1885,11 @@ define i32 @test_sibling_call_empty_frame(i32 %x) #0 {
 ; X86-DFlyBSD-NEXT:    ja callee@PLT # TAILCALL
 ; X86-DFlyBSD-NEXT:  # %bb.1:
 ; X86-DFlyBSD-NEXT:    pushl $4
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 8
 ; X86-DFlyBSD-NEXT:    pushl $32
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 12
 ; X86-DFlyBSD-NEXT:    calll __morestack
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 4
 ; X86-DFlyBSD-NEXT:    retl
 ; X86-DFlyBSD-NEXT:    jmp callee@PLT # TAILCALL
 ;
@@ -1879,8 +1942,11 @@ define i32 @test_nested_unused(ptr nest %unused) #0 {
 ; X86-Linux-NEXT:    retl
 ; X86-Linux-NEXT:  .LBB9_1:
 ; X86-Linux-NEXT:    pushl $0
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 8
 ; X86-Linux-NEXT:    pushl $60
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 12
 ; X86-Linux-NEXT:    calll __morestack
+; X86-Linux-NEXT:    .cfi_def_cfa_offset 4
 ; X86-Linux-NEXT:    retl
 ; X86-Linux-NEXT:    jmp .LBB9_2
 ;
@@ -2011,8 +2077,11 @@ define i32 @test_nested_unused(ptr nest %unused) #0 {
 ; X86-MinGW-NEXT:  LBB9_1:
 ; X86-MinGW-NEXT:    .cfi_def_cfa_offset 4
 ; X86-MinGW-NEXT:    pushl $0
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 8
 ; X86-MinGW-NEXT:    pushl $48
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 12
 ; X86-MinGW-NEXT:    calll ___morestack
+; X86-MinGW-NEXT:    .cfi_def_cfa_offset 4
 ; X86-MinGW-NEXT:    retl
 ; X86-MinGW-NEXT:    jmp LBB9_2
 ;
@@ -2058,8 +2127,11 @@ define i32 @test_nested_unused(ptr nest %unused) #0 {
 ; X86-DFlyBSD-NEXT:    retl
 ; X86-DFlyBSD-NEXT:  .LBB9_1:
 ; X86-DFlyBSD-NEXT:    pushl $0
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 8
 ; X86-DFlyBSD-NEXT:    pushl $48
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 12
 ; X86-DFlyBSD-NEXT:    calll __morestack
+; X86-DFlyBSD-NEXT:    .cfi_def_cfa_offset 4
 ; X86-DFlyBSD-NEXT:    retl
 ; X86-DFlyBSD-NEXT:    jmp .LBB9_2
 ;

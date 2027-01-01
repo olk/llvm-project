@@ -19,6 +19,7 @@ define void @fixed() "split-stack" {
 ; X86:         endbr32
 ; X86-NEXT:    leal
 ; X86:         calll __morestack
+; X86-NEXT:    .cfi_def_cfa_offset 4
 ; X86-NEXT:    retl
 ; X86-NEXT:    endbr32
   %mem = alloca [300 x i8]
@@ -57,6 +58,7 @@ define void @variadic(i32 %count, ...) "split-stack" {
 ; X86:         endbr32
 ; X86-NEXT:    cmpl %gs:48, %esp
 ; X86:         calll __morestack
+; X86-NEXT:    .cfi_def_cfa_offset 4
 ; X86-NEXT:    retl
 ; X86-NEXT:    endbr32
 ; X86-NEXT:    leal 20(%ebp), %ecx
@@ -84,6 +86,7 @@ define void @variadic(i32 %count, ...) "split-stack" {
 define void @variadic_sret(ptr sret([5 x i32]) %result, ...) "split-stack" {
 ; X86-LABEL: variadic_sret:
 ; X86:         calll __morestack
+; X86-NEXT:    .cfi_def_cfa_offset 4
 ; X86-NEXT:    retl $4
 ; X86-NEXT:    endbr32
 ; X86-NEXT:    leal 20(%ebp), %ecx

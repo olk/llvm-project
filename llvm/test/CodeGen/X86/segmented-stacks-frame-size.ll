@@ -66,8 +66,11 @@ define void @realigned() "split-stack" {
 ; X86-NEXT:  .LBB0_1:
 ; X86-NEXT:    .cfi_restore %ebp
 ; X86-NEXT:    pushl $0
+; X86-NEXT:    .cfi_def_cfa_offset 8
 ; X86-NEXT:    pushl $4092 # imm = 0xFFC
+; X86-NEXT:    .cfi_def_cfa_offset 12
 ; X86-NEXT:    calll __morestack
+; X86-NEXT:    .cfi_def_cfa_offset 4
 ; X86-NEXT:    retl
 ; X86-NEXT:    jmp .LBB0_2
   %small = alloca i32
@@ -132,8 +135,11 @@ define void @reserved_call_frame(ptr %arg) "split-stack" {
 ; X86-NEXT:    .cfi_restore %esi
 ; X86-NEXT:    .cfi_restore %edi
 ; X86-NEXT:    pushl $4
+; X86-NEXT:    .cfi_def_cfa_offset 8
 ; X86-NEXT:    pushl $1052 # imm = 0x41C
+; X86-NEXT:    .cfi_def_cfa_offset 12
 ; X86-NEXT:    calll __morestack
+; X86-NEXT:    .cfi_def_cfa_offset 4
 ; X86-NEXT:    retl
 ; X86-NEXT:    jmp .LBB1_2
   call void @stack_arg(ptr byval([1000 x i8]) %arg)
@@ -746,8 +752,11 @@ define void @dynamic_call_frame(ptr %arg, i1 %cond) "split-stack" {
 ; X86-NEXT:    .cfi_restore %ebp
 ; X86-NEXT:    .cfi_restore %esi
 ; X86-NEXT:    pushl $8
+; X86-NEXT:    .cfi_def_cfa_offset 8
 ; X86-NEXT:    pushl $1052 # imm = 0x41C
+; X86-NEXT:    .cfi_def_cfa_offset 12
 ; X86-NEXT:    calll __morestack
+; X86-NEXT:    .cfi_def_cfa_offset 4
 ; X86-NEXT:    retl
 ; X86-NEXT:    jmp .LBB2_2
   br i1 %cond, label %alloca, label %call
@@ -892,8 +901,11 @@ define void @realigned_base_pointer_clobber(ptr %arg, i32 %size) "split-stack" {
 ; X86-NEXT:    retl
 ; X86-NEXT:  .LBB3_1:
 ; X86-NEXT:    pushl $8
+; X86-NEXT:    .cfi_def_cfa_offset 8
 ; X86-NEXT:    pushl $4140 # imm = 0x102C
+; X86-NEXT:    .cfi_def_cfa_offset 12
 ; X86-NEXT:    calll __morestack
+; X86-NEXT:    .cfi_def_cfa_offset 4
 ; X86-NEXT:    retl
 ; X86-NEXT:    jmp .LBB3_2
   %aligned = alloca i32, align 1024

@@ -26,8 +26,11 @@ define void @no_register_args(i32 %a) "split-stack" {
 ; CHECK-NEXT:    retl
 ; CHECK-NEXT:  .LBB0_1:
 ; CHECK-NEXT:    pushl $4
+; CHECK-NEXT:    .cfi_def_cfa_offset 8
 ; CHECK-NEXT:    pushl $1052 # imm = 0x41C
+; CHECK-NEXT:    .cfi_def_cfa_offset 12
 ; CHECK-NEXT:    calll __morestack
+; CHECK-NEXT:    .cfi_def_cfa_offset 4
 ; CHECK-NEXT:    retl
 ; CHECK-NEXT:    jmp .LBB0_2
   %mem = alloca [1000 x i8]
@@ -55,8 +58,11 @@ define x86_thiscallcc void @arg_in_ecx(i32 %a) "split-stack" {
 ; CHECK-NEXT:    retl
 ; CHECK-NEXT:  .LBB1_1:
 ; CHECK-NEXT:    pushl $0
+; CHECK-NEXT:    .cfi_def_cfa_offset 8
 ; CHECK-NEXT:    pushl $1020 # imm = 0x3FC
+; CHECK-NEXT:    .cfi_def_cfa_offset 12
 ; CHECK-NEXT:    calll __morestack
+; CHECK-NEXT:    .cfi_def_cfa_offset 4
 ; CHECK-NEXT:    retl
 ; CHECK-NEXT:    jmp .LBB1_2
   %mem = alloca [1000 x i8]
@@ -106,8 +112,11 @@ define x86_fastcallcc void @args_in_ecx_edx(i32 inreg %a, i32 inreg %b) "split-s
 ; CHECK-NEXT:    .cfi_restore %esi
 ; CHECK-NEXT:    .cfi_restore %edi
 ; CHECK-NEXT:    pushl $0
+; CHECK-NEXT:    .cfi_def_cfa_offset 8
 ; CHECK-NEXT:    pushl $1036 # imm = 0x40C
+; CHECK-NEXT:    .cfi_def_cfa_offset 12
 ; CHECK-NEXT:    calll __morestack
+; CHECK-NEXT:    .cfi_def_cfa_offset 4
 ; CHECK-NEXT:    retl
 ; CHECK-NEXT:    jmp .LBB2_2
   %mem = alloca [1000 x i8]
@@ -158,8 +167,11 @@ define void @args_in_eax_edx(i32 inreg %a, i32 inreg %b) "split-stack" {
 ; CHECK-NEXT:    .cfi_restore %esi
 ; CHECK-NEXT:    .cfi_restore %edi
 ; CHECK-NEXT:    pushl $0
+; CHECK-NEXT:    .cfi_def_cfa_offset 8
 ; CHECK-NEXT:    pushl $1036 # imm = 0x40C
+; CHECK-NEXT:    .cfi_def_cfa_offset 12
 ; CHECK-NEXT:    calll __morestack
+; CHECK-NEXT:    .cfi_def_cfa_offset 4
 ; CHECK-NEXT:    retl
 ; CHECK-NEXT:    jmp .LBB3_2
   %mem = alloca [1000 x i8]
@@ -211,8 +223,11 @@ define void @unused_arg_in_ecx(i32 inreg %a, i32 inreg %b, i32 inreg %c) "split-
 ; CHECK-NEXT:    .cfi_restore %esi
 ; CHECK-NEXT:    .cfi_restore %edi
 ; CHECK-NEXT:    pushl $0
+; CHECK-NEXT:    .cfi_def_cfa_offset 8
 ; CHECK-NEXT:    pushl $1036 # imm = 0x40C
+; CHECK-NEXT:    .cfi_def_cfa_offset 12
 ; CHECK-NEXT:    calll __morestack
+; CHECK-NEXT:    .cfi_def_cfa_offset 4
 ; CHECK-NEXT:    retl
 ; CHECK-NEXT:    jmp .LBB4_2
   %mem = alloca [1000 x i8]
@@ -277,8 +292,11 @@ define void @args_in_eax_edx_ecx(i32 inreg %a, i32 inreg %b, i32 inreg %c) "spli
 ; CHECK-NEXT:    .cfi_restore %esi
 ; CHECK-NEXT:    .cfi_restore %edi
 ; CHECK-NEXT:    pushl $0
+; CHECK-NEXT:    .cfi_def_cfa_offset 8
 ; CHECK-NEXT:    pushl $44
+; CHECK-NEXT:    .cfi_def_cfa_offset 12
 ; CHECK-NEXT:    calll __morestack
+; CHECK-NEXT:    .cfi_def_cfa_offset 4
 ; CHECK-NEXT:    retl
 ; CHECK-NEXT:    jmp .LBB5_2
   %mem = alloca i32

@@ -3775,6 +3775,15 @@ void X86FrameLowering::adjustForSegmentedStacks(
   const unsigned ArgumentsSize = X86FI->getArgumentStackSize();
   const uint64_t FrameSize = StackSize + alignTo(ArgumentsSize, 32);
 
+  // The CFA is right above the return address, so each push changes its offset
+  // from the stack pointer. Darwin's compact unwind encoding cannot describe
+  // this.
+  auto BuildCfaOffset = [&](int64_t Offset) {
+    if (needsDwarfCFI(MF) && !STI.isTargetDarwin())
+      BuildCFI(*allocMBB, allocMBB->end(), DL,
+               MCCFIInstruction::cfiDefCfaOffset(nullptr, Offset));
+  };
+
   // On 32 bit we first push the arguments size and then the frame size. On 64
   // bit, we pass the stack frame size in r10 and the argument size in r11.
   if (Is64Bit) {
@@ -3797,7 +3806,9 @@ void X86FrameLowering::adjustForSegmentedStacks(
         .addImm(ArgumentsSize);
   } else {
     BuildMI(allocMBB, DL, TII.get(X86::PUSH32i)).addImm(ArgumentsSize);
+    BuildCfaOffset(2 * SlotSize);
     BuildMI(allocMBB, DL, TII.get(X86::PUSH32i)).addImm(FrameSize);
+    BuildCfaOffset(3 * SlotSize);
   }
 
   // __morestack is in libgcc
@@ -3830,6 +3841,10 @@ void X86FrameLowering::adjustForSegmentedStacks(
       BuildMI(allocMBB, DL, TII.get(X86::CALLpcrel32))
           .addExternalSymbol("__morestack");
   }
+
+  // __morestack pops the arguments on the stack.
+  if (!Is64Bit)
+    BuildCfaOffset(SlotSize);
 
   if (VarArgsReg)
     BuildMI(allocMBB, DL, TII.get(X86::MORESTACK_RET_VARARGS))

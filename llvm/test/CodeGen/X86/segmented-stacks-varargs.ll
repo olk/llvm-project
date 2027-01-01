@@ -88,8 +88,11 @@ define void @varargs(i32 %count, ...) "split-stack" {
 ; X86-NEXT:    retl
 ; X86-NEXT:  .LBB0_1:
 ; X86-NEXT:    pushl $4
+; X86-NEXT:    .cfi_def_cfa_offset 8
 ; X86-NEXT:    pushl $76
+; X86-NEXT:    .cfi_def_cfa_offset 12
 ; X86-NEXT:    calll __morestack
+; X86-NEXT:    .cfi_def_cfa_offset 4
 ; X86-NEXT:    retl
 ; X86-NEXT:    leal 20(%ebp), %ecx
 ; X86-NEXT:    jmp .LBB0_2
@@ -208,8 +211,11 @@ define void @varargs_large_frame(ptr sret([5 x i32]) %result, i64 %a, i64 %b, i6
 ; X86-NEXT:    .cfi_restore %esi
 ; X86-NEXT:    .cfi_restore %edi
 ; X86-NEXT:    pushl $60
+; X86-NEXT:    .cfi_def_cfa_offset 8
 ; X86-NEXT:    pushl $1116 # imm = 0x45C
+; X86-NEXT:    .cfi_def_cfa_offset 12
 ; X86-NEXT:    calll __morestack
+; X86-NEXT:    .cfi_def_cfa_offset 4
 ; X86-NEXT:    retl $4
 ; X86-NEXT:    leal 20(%ebp), %ecx
 ; X86-NEXT:    jmp .LBB1_2
@@ -300,8 +306,11 @@ define i32 @varargs_no_frame(i32 %count, ...) "split-stack" {
 ; X86-NEXT:    retl
 ; X86-NEXT:  .LBB2_1:
 ; X86-NEXT:    pushl $4
+; X86-NEXT:    .cfi_def_cfa_offset 8
 ; X86-NEXT:    pushl $60
+; X86-NEXT:    .cfi_def_cfa_offset 12
 ; X86-NEXT:    calll __morestack
+; X86-NEXT:    .cfi_def_cfa_offset 4
 ; X86-NEXT:    retl
 ; X86-NEXT:    leal 20(%ebp), %ecx
 ; X86-NEXT:    jmp .LBB2_2
@@ -348,8 +357,11 @@ define void @no_va_start(i32 %count, ...) "split-stack" {
 ; X86-NEXT:    retl
 ; X86-NEXT:  .LBB3_1:
 ; X86-NEXT:    pushl $4
+; X86-NEXT:    .cfi_def_cfa_offset 8
 ; X86-NEXT:    pushl $44
+; X86-NEXT:    .cfi_def_cfa_offset 12
 ; X86-NEXT:    calll __morestack
+; X86-NEXT:    .cfi_def_cfa_offset 4
 ; X86-NEXT:    retl
 ; X86-NEXT:    jmp .LBB3_2
   %mem = alloca i32

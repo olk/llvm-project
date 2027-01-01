@@ -241,9 +241,6 @@ or an ifunc.
   the initial stack of a thread, which with lld is only possible in code without
   stack checks. On x86-64, it can also happen if the first function on a stacklet
   has a very small frame.
-- On x86, the unwind information of the instructions between the call of
-  `__morestack` and the prologue is not correct
-  ([issue 42350](https://github.com/llvm/llvm-project/issues/42350)).
 - JIT-compiled code is not supported.
 - lld rejects relocatable links (`-r`) of objects with stack checks.
 - Sanitizers are not tested together with segmented stacks.

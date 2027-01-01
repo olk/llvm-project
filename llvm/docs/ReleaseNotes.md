@@ -589,7 +589,8 @@ Makes programs 10x faster by doing Special New Thing.
   aligned. Functions that cannot use segmented stacks lead to an error instead
   of a crash of the compiler or of the program. With `-enable-ipra`, callers no
   longer keep values in registers that `__morestack` changes. With
-  `"probe-stack"="inline-asm"`, dynamic allocas now probe the stack.
+  `"probe-stack"="inline-asm"`, dynamic allocas now probe the stack. On i386,
+  the unwind information now covers the arguments of `__morestack`.
 * The stack probes of `"probe-stack"="inline-asm"` no longer overwrite registers
   and variables that are in use, and can align the stack in functions whose
   prologue is not at their start. They now also cover the arguments of calls if
