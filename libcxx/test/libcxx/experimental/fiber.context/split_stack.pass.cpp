@@ -75,7 +75,7 @@ void test(auto create) {
     recurse(2 * max_depth, [&] { h = std::move(h).resume(); });
 }
 
-alignas(16) std::byte memory[2][16 * 1024];
+alignas(16) std::byte memory[2][32 * 1024];
 
 int main(int, char**) {
   for (int i = 0; i < 3; ++i) {

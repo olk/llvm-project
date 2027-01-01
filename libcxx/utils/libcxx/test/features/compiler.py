@@ -84,7 +84,8 @@ features = [
     Feature(
         name=lambda cfg: "gcc-{__GNUC__}".format(**compilerMacros(cfg)), when=_isGCC
     ),
-    # Segmented stacks need the runtime of libgcc.
+    # Segmented stacks need the runtime of libgcc. The large array forces main to
+    # call it.
     Feature(
         name="has-split-stack",
         when=lambda cfg: sourceBuilds(
@@ -93,7 +94,11 @@ features = [
             #ifndef __SPLIT_STACK__
             #  error -fsplit-stack is not supported
             #endif
-            int main(int, char**) { return 0; }
+            int main(int, char**) {
+              volatile char array[20000];
+              array[0] = 0;
+              return array[0];
+            }
             """,
             ["-fsplit-stack"],
         ),
