@@ -2452,16 +2452,20 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   }
 
   // The prologue does not probe the last bytes of the frame if they are less
-  // than a page. Dynamic allocas continue below them, and rely on a probe at
-  // the end of the frame. It can fault, so it has to come after the unwind
-  // information.
-  if (EmitInlineStackProbe && MFI.hasVarSizedObjects()) {
+  // than a page. Dynamic allocas, and call frames that are not part of this
+  // frame, continue below it. They rely on a probe at the end of the frame,
+  // unless all of this fits into a page. The probe can fault, so it has to come
+  // after the unwind information.
+  if (EmitInlineStackProbe && !hasReservedCallFrame(MF)) {
     const uint64_t AlignOffset =
         TRI->hasStackRealignment(MF) ? MaxAlign % StackProbeSize : 0;
     const uint64_t Unprobed =
         AlignOffset ? AlignOffset + NumBytes : NumBytes % StackProbeSize;
+    const uint64_t CallFrameSize =
+        alignTo(MFI.getMaxCallFrameSize(), getStackAlign()) + SlotSize;
     // A frame of one slot is allocated by a push, which is a probe.
-    if (Unprobed > SlotSize)
+    if (Unprobed > SlotSize &&
+        (MFI.hasVarSizedObjects() || Unprobed + CallFrameSize > StackProbeSize))
       probeStackTop(MBB, MBBI, DL);
   }
 
@@ -4201,7 +4205,31 @@ MachineBasicBlock::iterator X86FrameLowering::eliminateCallFramePseudoInstr(
           mergeSPUpdates(MBB, InsertPos, CalcCfaAdjust, CalcNewOffset, false);
 
       if (StackAdjustment) {
-        if (!(F.hasMinSize() &&
+        // The prologue did not probe this call frame, but ensures that the
+        // stack above it is probed. Do not use a loop, it would need a
+        // register.
+        const X86TargetLowering &TLI = *STI.getTargetLowering();
+        if (TLI.hasInlineStackProbe(MF)) {
+          const int64_t ProbeSize = TLI.getStackProbeSize(MF);
+          for (int64_t Pages = -StackAdjustment / ProbeSize; Pages > 0;
+               --Pages) {
+            BuildStackAdjustment(MBB, InsertPos, DL, -ProbeSize,
+                                 /*InEpilogue=*/false);
+            StackAdjustment += ProbeSize;
+            if (DwarfCFI && !hasFP(MF)) {
+              BuildCFI(
+                  MBB, InsertPos, DL,
+                  MCCFIInstruction::createAdjustCfaOffset(nullptr, ProbeSize));
+              CfaAdjustment += ProbeSize;
+            }
+            addRegOffset(BuildMI(MBB, InsertPos, DL, TII.get(X86::MOV32mi)),
+                         StackPtr, 0)
+                .addImm(0);
+          }
+        }
+
+        if (StackAdjustment &&
+            !(F.hasMinSize() &&
               adjustStackWithPops(MBB, InsertPos, DL, StackAdjustment)))
           BuildStackAdjustment(MBB, InsertPos, DL, StackAdjustment,
                                /*InEpilogue=*/false);
