@@ -363,6 +363,13 @@ public:
   }
   bool isTargetAndroid() const { return TargetTriple.isAndroid(); }
   bool isTargetFuchsia() const { return TargetTriple.isOSFuchsia(); }
+  /// Returns whether the target system supports segmented stacks, i.e. whether
+  /// __morestack is available and the stack limit has a place in the TCB.
+  bool isTargetSplitStack() const {
+    return isTargetLinux() && !isTargetILP32() && !isLFI() &&
+           (TargetTriple.isGNUEnvironment() ||
+            TargetTriple.getEnvironment() == Triple::UnknownEnvironment);
+  }
   bool isWindowsArm64EC() const { return TargetTriple.isWindowsArm64EC(); }
   bool isLFI() const { return TargetTriple.isLFI(); }
 

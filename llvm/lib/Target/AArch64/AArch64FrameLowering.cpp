@@ -997,7 +997,9 @@ bool AArch64FrameLowering::enableShrinkWrapping(
     const MachineFunction &MF) const {
   // Returns that bypass the shrink-wrapped frame still need to pop incoming
   // stack arguments, but they won't get an epilogue.
-  return MF.getInfo<AArch64FunctionInfo>()->getArgumentStackToRestore() == 0;
+  // adjustForSegmentedStacks only supports a prologue in the entry block.
+  return MF.getInfo<AArch64FunctionInfo>()->getArgumentStackToRestore() == 0 &&
+         !MF.shouldSplitStack();
 }
 
 bool AArch64FrameLowering::enableWindowsCFIShrinkWrapping(
@@ -1040,6 +1042,11 @@ bool AArch64FrameLowering::shouldSignReturnAddressEverywhere(
   // FIXME: With WinCFI, extra care should be taken to place SEH_PACSignLR
   //        and SEH_EpilogEnd instructions in the correct order.
   if (MF.usesWindowsUnwindInfo())
+    return false;
+  // The signature depends on the stack pointer, and the stack check of a
+  // split-stack function can continue on another stack. Such a function is not
+  // shrink-wrapped, so signing in the prologue already hardens all of it.
+  if (MF.shouldSplitStack())
     return false;
   const AArch64FunctionInfo *AFI = MF.getInfo<AArch64FunctionInfo>();
   return AFI->getSignReturnAddressCondition() == SignReturnAddress::All;
@@ -1299,6 +1306,233 @@ void AArch64FrameLowering::emitEpilogue(MachineFunction &MF,
                                         MachineBasicBlock &MBB) const {
   AArch64EpilogueEmitter EpilogueEmitter(MF, MBB, *this);
   EpilogueEmitter.emitEpilogue();
+}
+
+/// Returns whether the function returns a value in X2 to X7.
+static bool returnsInHighGPRs(const MachineFunction &MF) {
+  const Function &F = MF.getFunction();
+  const auto &TLI = *MF.getSubtarget<AArch64Subtarget>().getTargetLowering();
+  SmallVector<ISD::OutputArg, 4> Outs;
+  GetReturnInfo(F.getCallingConv(), F.getReturnType(), F.getAttributes(), Outs,
+                TLI, MF.getDataLayout());
+  SmallVector<CCValAssign, 8> RVLocs;
+  CCState CCInfo(F.getCallingConv(), F.isVarArg(),
+                 const_cast<MachineFunction &>(MF), RVLocs, F.getContext());
+  // If the value does not fit into registers, the function returns it in
+  // memory.
+  return CCInfo.CheckReturn(Outs,
+                            TLI.CCAssignFnForReturn(F.getCallingConv())) &&
+         CCInfo.isAllocated(AArch64::X2);
+}
+
+/// Returns why __morestack cannot call the function on another stack segment,
+/// or an empty string if it can. When __morestack calls the function, it keeps
+/// X0 to X9, X15 and Q0 to Q23. When the function returns, __morestack keeps
+/// X0, X1, Q0 to Q23, and the callee-saved registers.
+static std::string getSplitStackError(const MachineFunction &MF) {
+  const Function &F = MF.getFunction();
+  const AArch64Subtarget &Subtarget = MF.getSubtarget<AArch64Subtarget>();
+  const AArch64FunctionInfo &AFI = *MF.getInfo<AArch64FunctionInfo>();
+
+  switch (F.getCallingConv()) {
+  case CallingConv::C:
+  case CallingConv::Fast:
+  case CallingConv::AArch64_VectorCall:
+    break;
+  default:
+    return "segmented stacks do not support this calling convention";
+  }
+  if (Subtarget.hasCustomCallingConv())
+    return "segmented stacks do not support additional callee-saved registers";
+  for (unsigned Reg : {10, 11, 12})
+    if (Subtarget.isXRegisterReserved(Reg))
+      return "segmented stacks need X" + utostr(Reg) +
+             ", but it is a reserved register";
+
+  if (F.getReturnType()->isScalableTy() ||
+      any_of(F.getFunctionType()->params(),
+             [](const Type *Ty) { return Ty->isScalableTy(); }))
+    return "segmented stacks do not support arguments or return values in SVE "
+           "registers";
+  if (!AFI.getSMEFnAttrs().hasNonStreamingInterface())
+    return "segmented stacks do not support functions with a streaming or "
+           "streaming-compatible interface";
+  if (!AFI.getSMEFnAttrs().hasPrivateZAInterface())
+    return "segmented stacks do not support functions that use the ZA or ZT0 "
+           "state of their callers";
+  if (returnsInHighGPRs(MF))
+    return "segmented stacks do not support return values in more than two "
+           "general-purpose registers";
+  // __morestack returns without popping arguments.
+  if (unsigned BytesToPop = AFI.getArgumentStackToRestore())
+    return "segmented stacks do not support functions that pop " +
+           utostr(BytesToPop) + " bytes of arguments";
+
+  // X16 holds the state of the speculation, and X18 the shadow call stack.
+  if (F.hasFnAttribute(Attribute::SpeculativeLoadHardening))
+    return "segmented stacks do not support speculative load hardening";
+  if (F.hasFnAttribute(Attribute::ShadowCallStack))
+    return "segmented stacks do not support a shadow call stack";
+  return "";
+}
+
+StackOffset
+AArch64FrameLowering::getMaxStackUse(const MachineFunction &MF) const {
+  const AArch64FunctionInfo &AFI = *MF.getInfo<AArch64FunctionInfo>();
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  const StackOffset ScalableSize = getSVEStackSize(MF);
+  uint64_t Size = MFI.getStackSize();
+
+  // The prologue rounds the address of the frame down.
+  const bool Realigns =
+      MF.getSubtarget().getRegisterInfo()->hasStackRealignment(MF) &&
+      MFI.getMaxAlign() > getStackAlign();
+  if (Realigns)
+    Size += MFI.getMaxAlign().value() - getStackAlign().value();
+
+  // To probe a frame whose size is not known, the prologue moves SP by whole
+  // probes until it is below the frame, and then back to the frame. The size of
+  // a vector is at most 16 times the scalable size.
+  const uint64_t ProbeSize = AFI.getStackProbeSize();
+  const bool HasProbes = MF.getSubtarget<AArch64Subtarget>()
+                             .getTargetLowering()
+                             ->hasInlineStackProbe(MF);
+  if (HasProbes && (Realigns || ScalableSize) &&
+      Size + 16 * ScalableSize.getScalable() > ProbeSize)
+    Size += ProbeSize;
+
+  // Without a reserved call frame, the arguments of calls are not part of the
+  // stack size.
+  if (!hasReservedCallFrame(MF))
+    Size += alignTo(MFI.getMaxCallFrameSize(), getStackAlign());
+
+  return StackOffset::getFixed(Size) + ScalableSize;
+}
+
+/// Checks the stack limit at the start of a split-stack function, and lets
+/// __morestack call the function on another stack segment if the stack is too
+/// small. The ABI is that of GCC:
+///
+///         sub   x10, sp, #stack size
+///         mrs   x16, tpidr_el0
+///         ldr   x16, [x16, #8]
+///         cmp   x10, x16
+///         b.lo  slow
+/// entry:  ...
+/// slow:   mov   w11, #size of the stack arguments
+///         adr   x12, resume
+///         b     __morestack
+/// resume: bti   c                // with branch target enforcement
+///         b     entry
+///
+/// The check always computes X10 first, also for a small frame, because the
+/// linker changes the size in this instruction if the function calls code
+/// without a stack check.
+void AArch64FrameLowering::adjustForSegmentedStacks(
+    MachineFunction &MF, MachineBasicBlock &PrologueMBB) const {
+  const Function &F = MF.getFunction();
+  const AArch64Subtarget &Subtarget = MF.getSubtarget<AArch64Subtarget>();
+  const AArch64InstrInfo &TII = *Subtarget.getInstrInfo();
+  const AArch64FunctionInfo &AFI = *MF.getInfo<AArch64FunctionInfo>();
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+
+  assert(MFI.getSavePoints().empty() && "Shrink-wrapping not supported yet");
+
+  auto DiagnoseUnsupported = [&](const Twine &Msg) {
+    F.getContext().diagnose(
+        DiagnosticInfoUnsupported(F, Msg, F.getSubprogram()));
+  };
+
+  if (!Subtarget.isTargetSplitStack())
+    return DiagnoseUnsupported(
+        "segmented stacks are not supported on this platform");
+
+  const StackOffset StackUse = getMaxStackUse(MF);
+  if (!MFI.needsSplitStackProlog()) {
+    // A function that forwards its variadic arguments may not have a check, so
+    // its frame has to fit into the space that __morestack keeps below the
+    // stack limit. The registers with arguments already need 208 bytes.
+    if (MFI.hasMustTailInVarArgFunc() &&
+        (StackUse.getScalable() || StackUse.getFixed() >= 1024))
+      return DiagnoseUnsupported("segmented stacks do not support functions "
+                                 "that forward variadic arguments and need " +
+                                 Twine(StackUse.getFixed()) +
+                                 " bytes of stack");
+    return;
+  }
+
+  if (std::string Error = getSplitStackError(MF); !Error.empty())
+    return DiagnoseUnsupported(Error);
+  if (MFI.hasVarSizedObjects())
+    return DiagnoseUnsupported(
+        "segmented stacks do not support dynamic allocas on this target");
+  if (F.isVarArg())
+    return DiagnoseUnsupported(
+        "segmented stacks do not support variadic functions on this target");
+
+  // The prologue can have several blocks if it probes the stack.
+  MachineBasicBlock &EntryMBB = MF.front();
+  MachineBasicBlock *MorestackMBB = MF.CreateMachineBasicBlock();
+  MachineBasicBlock *CheckMBB = MF.CreateMachineBasicBlock();
+  for (const auto &LI : EntryMBB.liveins()) {
+    MorestackMBB->addLiveIn(LI);
+    CheckMBB->addLiveIn(LI);
+  }
+  MorestackMBB->addLiveIn(AArch64::X10);
+  MF.push_front(MorestackMBB);
+  MF.push_front(CheckMBB);
+
+  const DebugLoc DL;
+  constexpr MachineInstr::MIFlag Flag = MachineInstr::FrameSetup;
+  if (StackUse.getFixed())
+    emitFrameOffset(*CheckMBB, CheckMBB->end(), DL, AArch64::X10, AArch64::SP,
+                    StackOffset::getFixed(-StackUse.getFixed()), &TII, Flag);
+  else
+    BuildMI(CheckMBB, DL, TII.get(AArch64::SUBXri), AArch64::X10)
+        .addReg(AArch64::SP)
+        .addImm(0)
+        .addImm(0)
+        .setMIFlag(Flag);
+  if (StackUse.getScalable())
+    emitFrameOffset(*CheckMBB, CheckMBB->end(), DL, AArch64::X10, AArch64::X10,
+                    StackOffset::getScalable(-StackUse.getScalable()), &TII,
+                    Flag);
+  BuildMI(CheckMBB, DL, TII.get(AArch64::MOVbaseTLS), AArch64::X16)
+      .setMIFlag(Flag);
+  BuildMI(CheckMBB, DL, TII.get(AArch64::LDRXui), AArch64::X16)
+      .addReg(AArch64::X16)
+      .addImm(1)
+      .setMIFlag(Flag);
+  BuildMI(CheckMBB, DL, TII.get(AArch64::SUBSXrs), AArch64::XZR)
+      .addReg(AArch64::X10)
+      .addReg(AArch64::X16, RegState::Kill)
+      .addImm(0)
+      .setMIFlag(Flag);
+  BuildMI(CheckMBB, DL, TII.get(AArch64::Bcc))
+      .addImm(AArch64CC::HS)
+      .addMBB(&EntryMBB)
+      .setMIFlag(Flag);
+
+  BuildMI(MorestackMBB, DL, TII.get(AArch64::MOVi32imm), AArch64::W11)
+      .addImm(AFI.getBytesInStackArgArea())
+      .setMIFlag(Flag);
+  BuildMI(MorestackMBB, DL, TII.get(AArch64::MORESTACK))
+      .addImm(AFI.branchTargetEnforcement())
+      .addMBB(&EntryMBB)
+      .setMIFlag(Flag);
+
+  CheckMBB->addSuccessor(MorestackMBB, BranchProbability::getZero());
+  CheckMBB->addSuccessor(&EntryMBB, BranchProbability::getOne());
+  MorestackMBB->addSuccessor(&EntryMBB);
+
+  // With interprocedural register allocation, callers must not keep values in
+  // the registers that __morestack changes.
+  MF.getRegInfo().addPhysRegsUsedFromRegMask(
+      Subtarget.getRegisterInfo()->getCallPreservedMask(MF, CallingConv::C));
+
+#ifdef EXPENSIVE_CHECKS
+  MF.verify();
+#endif
 }
 
 bool AArch64FrameLowering::enableCFIFixup(const MachineFunction &MF) const {

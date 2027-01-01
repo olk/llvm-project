@@ -316,11 +316,14 @@ void AArch64PointerAuthImpl::authenticateLR(
   // function.
   //
   // If the PAC-RET hardening based on load from the return address is
-  // enabled, fallback to the use of AUTIASP/AUTIBSP and RET.
+  // enabled, fallback to the use of AUTIASP/AUTIBSP and RET. The same holds for
+  // split-stack functions with unwind information: the code that calls
+  // __morestack follows, and the return address is not signed there.
   bool TerminatorIsCombinable = std::next(MBBI) == TI && TI != MBB.end() &&
                                 TI->getOpcode() == AArch64::RET &&
                                 ArgumentStackToRestore == 0 &&
-                                !MFnI->shouldHardenSignReturnAddress();
+                                !MFnI->shouldHardenSignReturnAddress() &&
+                                !(MF.shouldSplitStack() && EmitAsyncCFI);
 
   if (Subtarget->hasPAuth() && TerminatorIsCombinable && !NeedsWinCFI &&
       !MF.getFunction().hasFnAttribute(Attribute::ShadowCallStack)) {

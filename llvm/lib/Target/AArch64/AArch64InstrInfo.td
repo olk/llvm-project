@@ -3891,6 +3891,19 @@ def FIBER_JUMP : Pseudo<(outs), (ins i32imm:$gcs), []>, Sched<[]> {
 }
 }
 
+// The call of __morestack on the slow path of a split-stack function. X10 is the
+// stack pointer that the function needs, and W11 the size of its arguments on
+// the stack. __morestack is the target of a branch, because X30 has to keep the
+// return address of the function. It calls the code behind the branch on the
+// new stack, which goes on with the function at $entry. The sequence is written
+// by the AsmPrinter. The registers in Defs then have other values.
+let isTerminator = 1, isBarrier = 1, hasSideEffects = 1, Size = 16,
+    Uses = [SP, X10, W11],
+    Defs = [SP, FP, LR, X10, X11, X12, X13, X14, X16, X17, NZCV, Q24, Q25, Q26,
+            Q27, Q28, Q29, Q30, Q31] in
+def MORESTACK : Pseudo<(outs), (ins i32imm:$bti, am_b_target:$entry), []>,
+                Sched<[]>;
+
 //===----------------------------------------------------------------------===//
 // Conditional branch (immediate) instruction.
 //===----------------------------------------------------------------------===//

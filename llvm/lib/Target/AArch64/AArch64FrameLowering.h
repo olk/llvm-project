@@ -46,6 +46,9 @@ public:
   void emitPrologue(MachineFunction &MF, MachineBasicBlock &MBB) const override;
   void emitEpilogue(MachineFunction &MF, MachineBasicBlock &MBB) const override;
 
+  void adjustForSegmentedStacks(MachineFunction &MF,
+                                MachineBasicBlock &PrologueMBB) const override;
+
   /// Harden the entire function with pac-ret.
   ///
   /// If pac-ret+leaf is requested, we want to harden as much code as possible.
@@ -240,6 +243,10 @@ private:
                                  uint64_t StackSizeInBytes) const;
 
   bool shouldSignReturnAddressEverywhere(const MachineFunction &MF) const;
+
+  /// Returns the stack that the function uses at most, apart from
+  /// variable-sized objects.
+  StackOffset getMaxStackUse(const MachineFunction &MF) const;
 
   StackOffset getFPOffset(const MachineFunction &MF,
                           int64_t ObjectOffset) const;

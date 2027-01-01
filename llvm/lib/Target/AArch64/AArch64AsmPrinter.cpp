@@ -164,6 +164,8 @@ public:
   std::map<HwasanMemaccessTuple, MCSymbol *> HwasanMemaccessSymbols;
   void LowerKCFI_CHECK(const MachineInstr &MI);
   void LowerFIBER(const MachineInstr &MI);
+
+  void LowerMORESTACK(const MachineInstr &MI);
   void LowerHWASAN_CHECK_MEMACCESS(const MachineInstr &MI);
   void emitHwasanMemaccessSymbols(Module &M);
 
@@ -884,6 +886,27 @@ void AArch64AsmPrinter::LowerFIBER(const MachineInstr &MI) {
                                      .addReg(AArch64::X0)
                                      .addImm(3));
   }
+}
+
+void AArch64AsmPrinter::LowerMORESTACK(const MachineInstr &MI) {
+  MCSymbol *Resume = OutContext.createTempSymbol("morestack_resume");
+  EmitToStreamer(*OutStreamer,
+                 MCInstBuilder(AArch64::ADR)
+                     .addReg(AArch64::X12)
+                     .addExpr(MCSymbolRefExpr::create(Resume, OutContext)));
+  EmitToStreamer(*OutStreamer,
+                 MCInstBuilder(AArch64::B)
+                     .addExpr(MCSymbolRefExpr::create(
+                         GetExternalSymbolSymbol("__morestack"), OutContext)));
+  // __morestack continues here with BLR.
+  OutStreamer->emitLabel(Resume);
+  if (MI.getOperand(0).getImm())
+    EmitToStreamer(*OutStreamer,
+                   MCInstBuilder(AArch64::HINT).addImm(34)); // bti c
+  EmitToStreamer(*OutStreamer,
+                 MCInstBuilder(AArch64::B)
+                     .addExpr(MCSymbolRefExpr::create(
+                         MI.getOperand(1).getMBB()->getSymbol(), OutContext)));
 }
 
 void AArch64AsmPrinter::LowerHWASAN_CHECK_MEMACCESS(const MachineInstr &MI) {
@@ -4112,6 +4135,10 @@ void AArch64AsmPrinter::emitInstructionImpl(const MachineInstr *MI) {
   case AArch64::FIBER_SWITCH:
   case AArch64::FIBER_JUMP:
     LowerFIBER(*MI);
+    return;
+
+  case AArch64::MORESTACK:
+    LowerMORESTACK(*MI);
     return;
 
   case AArch64::HWASAN_CHECK_MEMACCESS:
