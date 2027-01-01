@@ -1780,6 +1780,15 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
   `__builtin_fiber_jump` builtins are also available for x86-64 on macOS. They
   use the same state layout as on other systems. i386, simulators and Mac
   Catalyst are rejected. The port was tested in Darling, not on a Mac.
+- `-fstack-clash-protection` no longer overwrites registers that have a value,
+  for example an argument of a function with the attribute `regparm` or
+  `preserve_none`, or a register that an `interrupt` handler has to preserve
+  (#GH237885, #GH247028 and a part of #GH239045). Functions no longer crash if
+  they can return early and align a variable to 4096 bytes or more, or if inline
+  assembly changes the frame pointer. In functions with `alloca` or a
+  variable-length array, changes of variables by other threads no longer get
+  lost. The protection now also covers large arguments of calls, the alignment
+  of `alloca` and variable-length arrays, and the red zone.
 
 #### Arm and AArch64 Support
 

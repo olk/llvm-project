@@ -590,6 +590,11 @@ Makes programs 10x faster by doing Special New Thing.
   of a crash of the compiler or of the program. With `-enable-ipra`, callers no
   longer keep values in registers that `__morestack` changes. With
   `"probe-stack"="inline-asm"`, dynamic allocas now probe the stack.
+* The stack probes of `"probe-stack"="inline-asm"` no longer overwrite registers
+  and variables that are in use, and can align the stack in functions whose
+  prologue is not at their start. They now also cover the arguments of calls if
+  these are not part of the frame, the alignment of dynamic allocas, and the red
+  zone.
 
 * Non-temporal stores (`!nontemporal` metadata) now have the same
   memory-ordering semantics as normal stores, as is required by the LLVM IR
