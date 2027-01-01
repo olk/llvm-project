@@ -1,16 +1,25 @@
 // Dynamic allocas are aligned, wherever their memory comes from, and leave room
 // for the arguments that the function passes on the stack.
 
-// RUN: %clang_x64 -O0 %s -o %t && %t
-// RUN: %clang_x64 -O2 %s -o %t && %t
+// RUN: %if split-stack-x64 %{ %clang_x64 -O0 %s -o %t && %t %}
+// RUN: %if split-stack-x64 %{ %clang_x64 -O2 %s -o %t && %t %}
 // RUN: %if split-stack-x86 %{ %clang_x86 -O0 %s -o %t && %t %}
 // RUN: %if split-stack-x86 %{ %clang_x86 -O2 %s -o %t && %t %}
+// RUN: %if split-stack-aarch64 %{ %clang_aarch64 -O0 %s -o %t && %t %}
+// RUN: %if split-stack-aarch64 %{ %clang_aarch64 -O2 %s -o %t && %t %}
 
 #include "Inputs/split-stack.h"
 
+#ifdef __aarch64__
+typedef StackArg Block;
+#define CHECK_STACK_ARGS()                                                     \
+  checkStackArgs(B, __LINE__, B, TIMES16(TIMES4(B, B, B)))
+#else
 typedef struct {
-  char C[24000];
+  char A[24000];
 } Block;
+#define CHECK_STACK_ARGS() checkStackArgs(B, __LINE__)
+#endif
 
 static volatile int Size;
 static Block B;
@@ -48,12 +57,14 @@ DEFINE_ALIGNED(32)
 DEFINE_ALIGNED(256)
 DEFINE_ALIGNED(4096)
 
-// Checks the caller's stack like checkStack, but with a large stack argument.
-NOSPLIT void checkStackArgs(Block Arg, int Line) {
-  char *CallerSP = (char *)__builtin_frame_address(0) + 2 * sizeof(void *);
-  if (CallerSP < getGuard())
+// Checks the caller's stack like checkStack, but with large stack arguments.
+NOSPLIT void checkStackArgs(Block Arg, int Line, ...) {
+  va_list Args;
+  va_start(Args, Line);
+  if (CALLER_SP(Args) < getGuard())
     addError(Line);
-  CHECK(Arg.C[0] == B.C[0]);
+  va_end(Args);
+  CHECK(Arg.A[0] == B.A[0]);
 }
 
 NOINLINE static void outgoingArgs(void) {
@@ -62,7 +73,7 @@ NOINLINE static void outgoingArgs(void) {
   int N = Size;
   char Dynamic[N];
   fill(Dynamic, N, 1);
-  checkStackArgs(B, __LINE__);
+  CHECK_STACK_ARGS();
   CHECK(sum(Dynamic, N) == N);
 }
 
@@ -81,7 +92,7 @@ NOINLINE static void huge(void) {
 }
 
 int main(void) {
-  B.C[0] = 1;
+  B.A[0] = 1;
   Size = 100;
   sweep(aligned1, 2048);
   sweep(aligned16, 2048);

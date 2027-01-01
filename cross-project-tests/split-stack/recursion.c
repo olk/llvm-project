@@ -1,10 +1,12 @@
 // The stack grows as far as a deep recursion needs, on the main thread and on a
 // thread with a small stack.
 
-// RUN: %clang_x64 -O0 %s -o %t && %t
-// RUN: %clang_x64 -O2 %s -o %t && %t
+// RUN: %if split-stack-x64 %{ %clang_x64 -O0 %s -o %t && %t %}
+// RUN: %if split-stack-x64 %{ %clang_x64 -O2 %s -o %t && %t %}
 // RUN: %if split-stack-x86 %{ %clang_x86 -O0 %s -o %t && %t %}
 // RUN: %if split-stack-x86 %{ %clang_x86 -O2 %s -o %t && %t %}
+// RUN: %if split-stack-aarch64 %{ %clang_aarch64 -O0 %s -o %t && %t %}
+// RUN: %if split-stack-aarch64 %{ %clang_aarch64 -O2 %s -o %t && %t %}
 
 #include "Inputs/split-stack.h"
 #include <pthread.h>

@@ -1,13 +1,16 @@
 // The stack of a thread also grows if the definition of pthread_create is weak,
 // as in a static C library or in the runtime of a sanitizer.
 
-// RUN: %clang_x64 -fuse-ld=lld %s -o %t && %t
-// RUN: %if split-stack-static %{ %clang_x64 -fuse-ld=lld -static %s -o %t && %t %}
+// RUN: %if split-stack-x64 %{ %clang_x64 -fuse-ld=lld %s -o %t && %t %}
+// RUN: %if split-stack-static-x64 %{ %clang_x64 -fuse-ld=lld -static %s -o %t && %t %}
 
-// RUN: %clang --target=x86_64-linux-gnu -DINTERPOSER -c %s -o %t.o
-// RUN: %clang_x64 -fuse-ld=lld %s %t.o -o %t && %t
+// RUN: %if split-stack-x64 %{ %clang_x64 -fno-split-stack -DINTERPOSER -c %s -o %t.o %}
+// RUN: %if split-stack-x64 %{ %clang_x64 -fuse-ld=lld %s %t.o -o %t && %t %}
 
 // RUN: %if split-stack-x86 %{ %clang_x86 -fuse-ld=lld %s -o %t && %t %}
+
+// RUN: %if split-stack-aarch64 %{ %clang_aarch64 -fuse-ld=lld %s -o %t && %t %}
+// RUN: %if split-stack-static-aarch64 %{ %clang_aarch64 -fuse-ld=lld -static %s -o %t && %t %}
 
 #ifdef INTERPOSER
 

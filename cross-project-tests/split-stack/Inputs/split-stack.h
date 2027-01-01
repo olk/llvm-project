@@ -16,6 +16,7 @@
 #ifndef SPLIT_STACK_H
 #define SPLIT_STACK_H
 
+#include <stdarg.h>
 #include <stdio.h>
 
 #define NOINLINE __attribute__((noinline))
@@ -49,7 +50,9 @@ UNUSED NOSPLIT static int isAligned(void *P, unsigned long Alignment) {
 
 NOSPLIT static char *getGuard(void) {
   char *Guard;
-#ifdef __x86_64__
+#if defined(__aarch64__)
+  __asm__ volatile("mrs %0, tpidr_el0\n\tldr %0, [%0, #8]" : "=r"(Guard));
+#elif defined(__x86_64__)
   __asm__ volatile("movq %%fs:0x70, %0" : "=r"(Guard));
 #else
   __asm__ volatile("movl %%gs:0x30, %0" : "=r"(Guard));
@@ -60,13 +63,36 @@ NOSPLIT static char *getGuard(void) {
 // The guard of the segment that sweep runs its function on.
 static char *SweepGuard;
 
+// Returns the end of the caller's stack in a variadic function without fixed
+// arguments on the stack. Args is its va_list after va_start.
+#ifdef __aarch64__
+// The saved frame pointer can be anywhere in the frame.
+#define CALLER_SP(Args) ((char *)(Args).__stack)
+#else
+// Skip the saved frame pointer and the return address.
+#define CALLER_SP(Args)                                                        \
+  ((char *)__builtin_frame_address(0) + 2 * sizeof(void *))
+#endif
+
+#ifdef __aarch64__
+// Larger structures are passed by reference. The first two go into registers.
+typedef struct {
+  long double A[4];
+} StackArg;
+#endif
+#define TIMES4(...) __VA_ARGS__, __VA_ARGS__, __VA_ARGS__, __VA_ARGS__
+#define TIMES16(...) TIMES4(TIMES4(__VA_ARGS__))
+
 // Checks that the caller's stack, including the arguments of this call, does
 // not go below the guard. The caller needs a frame of at least 256 bytes,
-// because the entry check lets smaller frames go up to 256 bytes below it.
+// because the entry check of x86 lets smaller frames go up to 256 bytes below
+// it.
 #define CHECK_STACK() checkStack(__LINE__)
-UNUSED NOSPLIT static void checkStack(int Line) {
-  // Skip the saved frame pointer and the return address.
-  char *CallerSP = (char *)__builtin_frame_address(0) + 2 * sizeof(void *);
+UNUSED NOSPLIT static void checkStack(int Line, ...) {
+  va_list Args;
+  va_start(Args, Line);
+  char *CallerSP = CALLER_SP(Args);
+  va_end(Args);
   char *Guard = getGuard();
   long Overrun = Guard - CallerSP;
   // A new segment can be smaller than the function asked for, by the header of
@@ -81,7 +107,20 @@ UNUSED NOSPLIT static void checkStack(int Line) {
 // stack pointer has to be above that.
 NOSPLIT static void callAt(void (*Fn)(void), long Room) {
   char *SP = (char *)((unsigned long)(getGuard() + Room) & ~15UL);
-#ifdef __x86_64__
+#if defined(__aarch64__)
+  __asm__ volatile("mov x19, sp\n\t"
+                   "mov sp, %0\n\t"
+                   "blr %1\n\t"
+                   "mov sp, x19"
+                   :
+                   : "r"(SP), "r"(Fn)
+                   : "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9",
+                     "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17",
+                     "x18", "x19", "x30", "v0", "v1", "v2", "v3", "v4", "v5",
+                     "v6", "v7", "v16", "v17", "v18", "v19", "v20", "v21",
+                     "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29",
+                     "v30", "v31", "cc", "memory");
+#elif defined(__x86_64__)
   __asm__ volatile("movq %%rsp, %%rbx\n\t"
                    "movq %0, %%rsp\n\t"
                    "callq *%1\n\t"
@@ -128,7 +167,7 @@ UNUSED static void sweep(void (*Fn)(void), long MaxRoom) {
   // This segment stays allocated, and sweepSegment runs on it. The end of the
   // initial stack is not protected, so an overrun would go unnoticed there.
   callAt(allocateSegment, 0);
-  callAt(sweepSegment, 0);
+  callAt(sweepSegment, -16);
 }
 
 UNUSED static int report(void) {

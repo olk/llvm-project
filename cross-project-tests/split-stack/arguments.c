@@ -1,9 +1,11 @@
 // Arguments and return values survive the change to another stack segment.
 
-// RUN: %clang_x64 -O0 %s -o %t && %t
-// RUN: %clang_x64 -O2 %s -o %t && %t
+// RUN: %if split-stack-x64 %{ %clang_x64 -O0 %s -o %t && %t %}
+// RUN: %if split-stack-x64 %{ %clang_x64 -O2 %s -o %t && %t %}
 // RUN: %if split-stack-x86 %{ %clang_x86 -O0 %s -o %t && %t %}
 // RUN: %if split-stack-x86 %{ %clang_x86 -O2 %s -o %t && %t %}
+// RUN: %if split-stack-aarch64 %{ %clang_aarch64 -O0 %s -o %t && %t %}
+// RUN: %if split-stack-aarch64 %{ %clang_aarch64 -O2 %s -o %t && %t %}
 
 #include "Inputs/split-stack.h"
 
@@ -61,7 +63,7 @@ DEFINE_RETURNS(Small, SMALL_FRAME)
 DEFINE_RETURNS(Large, LARGE_FRAME)
 
 // callee-pop.c covers i386, which returns these structs in memory.
-#ifdef __x86_64__
+#ifndef __i386__
 NOINLINE Pair pair(int X) {
   LARGE_FRAME;
   Pair Result = {X + 1, X + 2};
@@ -79,6 +81,20 @@ NOSPLIT static void callPairs(void) {
   CHECK(Ints.A == 1 && Ints.B == 2);
   DoublePair Doubles = doublePair(Zero);
   CHECK(Doubles.A == 3 && Doubles.B == 4);
+}
+#endif
+
+// AArch64 returns this structure in four vector registers.
+#ifdef __aarch64__
+NOINLINE StackArg quad(int X) {
+  LARGE_FRAME;
+  StackArg Result = {{X + 1, X + 2, X + 3, X + 4}};
+  return Result;
+}
+
+NOSPLIT static void callQuad(void) {
+  StackArg Quad = quad(Zero);
+  CHECK(Quad.A[0] == 1 && Quad.A[1] == 2 && Quad.A[2] == 3 && Quad.A[3] == 4);
 }
 #endif
 
@@ -102,8 +118,11 @@ NOSPLIT static void callScalars(void) {
 int main(void) {
   sweep(callTake, 4096);
   sweep(callScalars, 2048);
-#ifdef __x86_64__
+#ifndef __i386__
   sweep(callPairs, 2048);
+#endif
+#ifdef __aarch64__
+  sweep(callQuad, 2048);
 #endif
   return report();
 }

@@ -1,17 +1,21 @@
 // Exceptions unwind the frames of several stack segments, and the stack can
 // grow again afterwards.
 
-// RUN: %clangxx_x64 -O0 %s -o %t && %t
-// RUN: %clangxx_x64 -O2 %s -o %t && %t
+// RUN: %if split-stack-x64 %{ %clangxx_x64 -O0 %s -o %t && %t %}
+// RUN: %if split-stack-x64 %{ %clangxx_x64 -O2 %s -o %t && %t %}
 
 // glibc only uses a shadow stack if the program requests it.
-// RUN: %clangxx_x64 -fuse-ld=lld -fcf-protection=full -O2 %s -o %t
-// RUN: env GLIBC_TUNABLES=glibc.cpu.hwcaps=SHSTK %t
+// RUN: %if split-stack-x64 %{ %clangxx_x64 -fuse-ld=lld -fcf-protection=full -O2 %s -o %t %}
+// RUN: %if split-stack-x64 %{ env GLIBC_TUNABLES=glibc.cpu.hwcaps=SHSTK %t %}
 
 // On i386, the unwinder needs more stack than libgcc reserves for code without
 // an entry check. lld gives enough stack to the functions that call it.
 // RUN: %if split-stack-x86 %{ %clangxx_x86 -fuse-ld=lld -O0 %s -o %t && %t %}
 // RUN: %if split-stack-x86 %{ %clangxx_x86 -fuse-ld=lld -O2 %s -o %t && %t %}
+
+// RUN: %if split-stack-aarch64 %{ %clangxx_aarch64 -O0 %s -o %t && %t %}
+// RUN: %if split-stack-aarch64 %{ %clangxx_aarch64 -O2 %s -o %t && %t %}
+// RUN: %if split-stack-aarch64 %{ %clangxx_aarch64 -O2 -mbranch-protection=standard %s -o %t && %t %}
 
 #include "Inputs/split-stack.h"
 
@@ -49,15 +53,21 @@ NOINLINE static void throwAndCatch() {
 
 NOINLINE static void throwInt() { throw 42; }
 
-static bool BelowGuard;
+static bool NearGuard;
 
-// The entry check lets a small frame go below the guard. lld does not change
-// the check, because this function only calls split-stack code.
+// The entry check of x86 lets a small frame go below the guard, that of AArch64
+// up to the guard. lld does not change the check, because this function only
+// calls split-stack code.
 NOINLINE static void callThrowInt() {
   char Buf[200];
   escape(Buf);
-  if (Buf < getGuard())
-    BelowGuard = true;
+#ifdef __aarch64__
+  const int Distance = 64;
+#else
+  const int Distance = 0;
+#endif
+  if (Buf < getGuard() + Distance)
+    NearGuard = true;
   throwInt();
 }
 
@@ -80,7 +90,7 @@ NOINLINE static void throwAtSegmentEnd() {
     }
     CHECK(Caught == 42);
   }
-  CHECK(BelowGuard);
+  CHECK(NearGuard);
 }
 
 int main() {
