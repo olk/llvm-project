@@ -278,15 +278,18 @@ public:
   using Calls = SmallVector<std::pair<uint64_t, Symbol *>, 0>;
 
   // Return the calls of functions that were not compiled with -fsplit-stack.
+  // The callee can also be a symbol without a type that another file defines.
   Calls getOrdinaryCalls(Ctx &) const;
 
   // Call adjust for each split-stack function that contains one of the calls,
-  // with the relocations of its calls of __morestack in the order of their
-  // offsets. Report an error if adjust returns false, because it does not know
-  // the function's prologue.
+  // with the callee and the relocations of its calls of __morestack in the
+  // order of their offsets. If adjust returns false, because it does not know
+  // the function's prologue, and the callee is a function, report an error.
   void forEachSplitStackCaller(
       Ctx &, const Calls &calls,
-      llvm::function_ref<bool(Defined &, ArrayRef<Relocation *>)> adjust);
+      llvm::function_ref<bool(Defined &, const Symbol &callee,
+                              ArrayRef<Relocation *>)>
+          adjust);
 
   template <typename T> llvm::ArrayRef<T> getDataAs() const {
     size_t s = content().size();

@@ -37,6 +37,8 @@ from the [LLVM releases web site](https://llvm.org/releases/).
 * Calls from `-fsplit-stack` code to code without it are supported on i386. On
   x86, the calling function may begin with an `endbr` instruction, a call of
   `__fentry__`, patchable NOPs, or an XRay sled.
+* A `-fsplit-stack` function now also gets more stack if it calls an ifunc, or in
+  a shared library a function that no input file defines.
 * A program with `-fsplit-stack` code is only marked as compatible with shadow
   stacks if `__morestack_non_split` in libgcc supports them.
 * With `-fsplit-stack`, the stack of the main thread also grows if libgcc is from

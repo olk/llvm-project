@@ -1454,7 +1454,8 @@ void AArch64::finalizeRelocScan() {
           continue;
         sec->forEachSplitStackCaller(
             ctx, getCalls(*sec),
-            [&](Defined &f, ArrayRef<Relocation *> morestackCalls) {
+            [&](Defined &f, const Symbol &,
+                ArrayRef<Relocation *> morestackCalls) {
               if (!visited.insert({sec, f.value}).second)
                 return true;
               if (morestackCalls.empty())

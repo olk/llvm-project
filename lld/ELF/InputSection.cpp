@@ -1270,6 +1270,10 @@ ArrayRef<uint8_t> elf::getMorestackNonSplitCode(Ctx &ctx) {
   return sec->content().drop_front(d->value).take_front(d->size);
 }
 
+static bool isFunction(const Symbol &sym) {
+  return sym.type == STT_FUNC || sym.type == STT_GNU_IFUNC;
+}
+
 InputSection::Calls InputSection::getOrdinaryCalls(Ctx &ctx) const {
   Calls calls;
   for (const Relocation &rel : relocs()) {
@@ -1282,8 +1286,11 @@ InputSection::Calls InputSection::getOrdinaryCalls(Ctx &ctx) const {
 
     // A relocation to non-function isn't relevant. Sometimes
     // __morestack is not marked as a function, so this check comes
-    // after the name check.
-    if (sym.type != STT_FUNC)
+    // after the name check. A symbol that another file has to define can be a
+    // function, even if it has no type. If it is weak and no file defines it,
+    // its address is 0.
+    if (!isFunction(sym) && (sym.type != STT_NOTYPE || sym.isDefined() ||
+                             (sym.isUndefWeak() && !sym.isPreemptible)))
       continue;
 
     // If the callee's-file was compiled with split stack, nothing to do.  In
@@ -1309,22 +1316,27 @@ InputSection::Calls InputSection::getOrdinaryCalls(Ctx &ctx) const {
 // available. Find those functions, and adjust their prologues.
 void InputSection::forEachSplitStackCaller(
     Ctx &ctx, const Calls &ordinaryCalls,
-    function_ref<bool(Defined &, ArrayRef<Relocation *>)> adjust) {
+    function_ref<bool(Defined &, const Symbol &, ArrayRef<Relocation *>)>
+        adjust) {
   if (ordinaryCalls.empty())
     return;
 
-  // The functions to adjust, each with the first callee that needs it.
+  // The functions to adjust, each with a callee that needs it. This is the
+  // first one that is certainly a function, because only this is an error if
+  // adjust fails.
   SmallVector<std::pair<Defined *, Symbol *>, 0> callers;
   for (auto [offset, callee] : ordinaryCalls) {
     // Start with the last caller, because it is usually the one.
-    if (any_of(reverse(callers), [offset = offset](const auto &caller) {
-          Defined *f = caller.first;
-          return f->value <= offset && offset < f->value + f->size;
-        }))
-      continue;
-
-    if (Defined *f = getEnclosingFunction(offset))
+    auto caller = find_if(reverse(callers), [offset = offset](const auto &c) {
+      Defined *f = c.first;
+      return f->value <= offset && offset < f->value + f->size;
+    });
+    if (caller != callers.rend()) {
+      if (!isFunction(*caller->second))
+        caller->second = callee;
+    } else if (Defined *f = getEnclosingFunction(offset)) {
       callers.emplace_back(f, callee);
+    }
   }
 
   SmallVector<Relocation *, 0> morestackCalls;
@@ -1342,7 +1354,7 @@ void InputSection::forEachSplitStackCaller(
   for (auto [f, callee] : callers) {
     ArrayRef<Relocation *> calls(firstCallFrom(f->value),
                                  firstCallFrom(f->value + f->size));
-    if (adjust(*f, calls))
+    if (adjust(*f, *callee, calls) || !isFunction(*callee))
       continue;
     // An object with a .note.GNU-no-split-stack section has functions without a
     // stack check. A function that calls __morestack is not one of them.
@@ -1368,20 +1380,26 @@ void InputSection::adjustSplitStackFunctionPrologues(Ctx &ctx, uint8_t *buf,
     nonSplitCode = getMorestackNonSplitCode(ctx);
   }
 
-  auto adjust = [&](Defined &f, ArrayRef<Relocation *> calls) {
-    if (moreStackNonSplit) {
-      for (Relocation *rel : calls) {
-        if (!ctx.target->supportsMorestackNonSplit(buf + rel->offset + 4, end,
-                                                   nonSplitCode))
-          Err(ctx) << this << ": " << f.getName()
-                   << " (with -fsplit-stack) calls code without -fsplit-stack, "
-                      "but __morestack_non_split does not support variadic "
-                      "functions with -fcf-protection=branch";
-        rel->sym = moreStackNonSplit;
-      }
+  auto adjust = [&](Defined &f, const Symbol &callee,
+                    ArrayRef<Relocation *> calls) {
+    if (moreStackNonSplit && !all_of(calls, [&](const Relocation *rel) {
+          return ctx.target->supportsMorestackNonSplit(buf + rel->offset + 4,
+                                                       end, nonSplitCode);
+        })) {
+      if (!isFunction(callee))
+        return false;
+      Err(ctx) << this << ": " << f.getName()
+               << " (with -fsplit-stack) calls code without -fsplit-stack, "
+                  "but __morestack_non_split does not support variadic "
+                  "functions with -fcf-protection=branch";
     }
-    return ctx.target->adjustPrologueForCrossSplitStack(buf + f.value, end,
-                                                        f.stOther);
+    if (!ctx.target->adjustPrologueForCrossSplitStack(buf + f.value, end,
+                                                      f.stOther))
+      return false;
+    if (moreStackNonSplit)
+      for (Relocation *rel : calls)
+        rel->sym = moreStackNonSplit;
+    return true;
   };
   forEachSplitStackCaller(ctx, getOrdinaryCalls(ctx), adjust);
 }

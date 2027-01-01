@@ -124,8 +124,10 @@
 # CHECK:          b {{.*}} <__morestack_non_split>
 
 ## The code of other functions is not known, too, if they are in a shared
-## library, or if only their address is taken.
+## library, if a resolver chooses them, or if only their address is taken.
 # CHECK-LABEL:  <calls_shared>:
+# DEFAULT:        sub x10, sp, #257, lsl #12
+# CHECK-LABEL:  <calls_ifunc>:
 # DEFAULT:        sub x10, sp, #257, lsl #12
 # CHECK-LABEL:  <takes_address>:
 # DEFAULT:        sub x10, sp, #257, lsl #12
@@ -155,6 +157,16 @@
 # CHECK-NEXT:     mov x16, x12
 # CHECK-NEXT:     br x16
 # CHECK-NEXT:     [[#SLOW]]: b {{.*}} <__morestack>
+
+## A shared library can call undefined functions, which have no type.
+# RUN: ld.lld -shared a.o split.o -o out.so
+# RUN: llvm-objdump -d --no-show-raw-insn --no-print-imm-hex out.so | FileCheck %s --check-prefix=UNDEFINED
+# UNDEFINED-LABEL: <small>:
+# UNDEFINED:         sub x10, sp, #257, lsl #12
+# UNDEFINED:         bl {{.*}} <non_split@plt>
+# UNDEFINED-LABEL: <takes_address>:
+# UNDEFINED:         sub x10, sp, #257, lsl #12
+# UNDEFINED:         ldr x0, [x0, #{{.*}}]
 
 ## Instructions are little-endian on big-endian targets, too.
 # RUN: llvm-mc -filetype=obj -triple=aarch64_be a.s -o a.be.o
@@ -330,6 +342,12 @@ func calls_shared
   cmp x10, x16
   body calls_shared, shared
 
+func calls_ifunc
+  sub x10, sp, #32
+  limit
+  cmp x10, x16
+  body calls_ifunc, ifunc
+
 func takes_address
   sub x10, sp, #32
   limit
@@ -385,6 +403,11 @@ gcc_calls_split:
 .globl non_split
 .type non_split,@function
 non_split:
+  ret
+
+.globl ifunc
+.type ifunc,@gnu_indirect_function
+ifunc:
   ret
 
 .globl __morestack

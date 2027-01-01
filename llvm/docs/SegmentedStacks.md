@@ -125,13 +125,17 @@ code. The linker makes the check ask for 1 MiB more, and redirects the call of
 
 lld does this for x86-64, i386 and PowerPC64. gold does it, too, but only if the
 function begins with the check. GNU ld does not adjust any code. The option
-`--split-stack-adjust-size` changes the size.
+`--split-stack-adjust-size` changes the size. For lld, calls of ifuncs from other
+objects also count, and in a shared library those of functions that no input
+file defines.
 
 lld recognizes the check at the start of the function, or behind an `endbr64`,
 the call of `__fentry__`, NOPs, or an XRay sled. It reports an error if a
 function calls `__morestack` but begins with other instructions. An object that
 also contains functions without a stack check has a section
-`.note.GNU-no-split-stack`.
+`.note.GNU-no-split-stack`. An undefined symbol in a shared library can also be
+a variable, so lld does not report an error if only such a symbol needs more
+stack.
 
 `__morestack_non_split` does not allocate a new stacklet if there is enough
 space, except for variadic functions. With indirect branch tracking, an
