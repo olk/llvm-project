@@ -154,7 +154,7 @@ and in its main branch.
 
 ### Split stacks
 
-These bugs concern the option `-fsplit-stack`. The first 15 are in the compiler,
+These bugs concern the option `-fsplit-stack`. The first 16 are in the compiler,
 the other eight in the linker lld.
 
 Unless an entry says something else, all tested versions have the bug: Clang and
@@ -764,6 +764,42 @@ Ubuntu 22.04 and apt.llvm.org, with GCC 12.3 and glibc 2.35.
   ```
 
   The debugger should show `n=41`.
+
+  </details>
+
+- Wrong caller on i386, fixed by commit [604bc4d4c0a2]
+
+  On i386, a debugger or a profiler finds a wrong caller if it stops a function
+  right before the call of `__morestack`. If a signal handler unwinds the stack
+  there, the program can crash.
+
+  The function pushes the sizes of its arguments and of its frame for
+  `__morestack`. The unwind information did not describe this
+  (`adjustForSegmentedStacks` in `llvm/lib/Target/X86/X86FrameLowering.cpp`), so
+  the frame size was taken for the return address.
+
+  <details>
+  <summary>Test program</summary>
+
+  ```c
+  /* caller.c */
+  __attribute__((noinline)) void f(void) {
+    char buf[100000];
+    __asm__ volatile("" : : "r"(buf) : "memory");
+  }
+
+  int main(void) {
+    f();
+  }
+  ```
+
+  ```
+  $ clang -m32 -g -O2 -fsplit-stack caller.c
+  $ gdb -batch -ex "break *f" -ex run -ex "stepi 5" -ex bt a.out | grep "#1"
+  #1  0x000186a0 in ?? ()
+  ```
+
+  The debugger should show `main`. The wrong address is the frame size, 100000.
 
   </details>
 
@@ -1869,6 +1905,7 @@ entry, but the program ran in QEMU, with GCC 14.2 and glibc 2.41.
 [754c7d91451a]: https://github.com/olk/llvm-project/commit/754c7d91451ac84e12ffd23536e8368fa0c9bc6e
 [8173201415a4]: https://github.com/olk/llvm-project/commit/8173201415a42874fe453ec2d24bd24b614f851f
 [b12c425cc37c]: https://github.com/olk/llvm-project/commit/b12c425cc37c25c95113325cd9d229ad4201cb96
+[604bc4d4c0a2]: https://github.com/olk/llvm-project/commit/604bc4d4c0a27a2375eef1035d8df9293cb730bd
 [6affd84a9e54]: https://github.com/olk/llvm-project/commit/6affd84a9e5402d2940ed80d78c7c03b94ad42b3
 [7fcf7a9a88f9]: https://github.com/olk/llvm-project/commit/7fcf7a9a88f9a50fdd9b9a1460b6cd4e57661494
 [26cf96430b77]: https://github.com/olk/llvm-project/commit/26cf96430b774a8d905e3dca1cc2ea90d090d4a8
