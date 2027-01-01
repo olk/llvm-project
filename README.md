@@ -154,7 +154,7 @@ and in its main branch.
 
 ### Split stacks
 
-These bugs concern the option `-fsplit-stack`. The first 14 are in the compiler,
+These bugs concern the option `-fsplit-stack`. The first 15 are in the compiler,
 the other eight in the linker lld.
 
 Unless an entry says something else, all tested versions have the bug: Clang and
@@ -417,6 +417,59 @@ Ubuntu 22.04 and apt.llvm.org, with GCC 12.3 and glibc 2.35.
   $ ./a.out
   Segmentation fault (core dumped)
   ```
+
+  </details>
+
+- Missing protection of `alloca`, fixed by commit [d42ce9637f66]
+
+  With `-fsplit-stack`, the option `-fstack-clash-protection` does not protect
+  `alloca` and variable-length arrays in a thread whose stack does not grow. A
+  large one can go beyond the guard page below the stack, so that the function
+  writes to other memory.
+
+  The function checks the limit of the stack before it allocates the memory.
+  Therefore, the compiler left out the accesses to each page that otherwise end
+  the program at the guard page (`EmitLoweredSegAlloca` in
+  `llvm/lib/Target/X86/X86ISelLowering.cpp`). But a new thread only has such a
+  limit if it was started with `pthread_create` by code that was linked with
+  `-fsplit-stack`. Otherwise, the limit is 0, and the check always succeeds.
+
+  <details>
+  <summary>Test program</summary>
+
+  ```c
+  /* guard.c */
+  #include <alloca.h>
+  #include <stdio.h>
+  #include <threads.h>
+
+  static char other[1000];
+
+  /* The memory is so large that its first bytes are in the array other. */
+  static int run(void *arg) {
+    char *sp = __builtin_frame_address(0);
+    char *p = alloca(sp - other - 500);
+    __asm__ volatile("movb $1, %0" : "=m"(*p));
+    return 0;
+  }
+
+  int main(void) {
+    thrd_t thread;
+    thrd_create(&thread, run, 0);
+    thrd_join(thread, 0);
+    for (int i = 0; i < 1000; ++i)
+      if (other[i] != 0)
+        printf("other has changed\n");
+  }
+  ```
+
+  ```
+  $ clang -O2 -fsplit-stack -fstack-clash-protection guard.c
+  $ ./a.out
+  other has changed
+  ```
+
+  The program should end with a segmentation fault.
 
   </details>
 
@@ -1489,6 +1542,7 @@ entry, but the program ran in QEMU, with GCC 14.2 and glibc 2.41.
 [7cf84cc853bc]: https://github.com/olk/llvm-project/commit/7cf84cc853bc01d8151a4af74120df0f69fbb5d4
 [3e2c787b8132]: https://github.com/olk/llvm-project/commit/3e2c787b81323da487a7ba01e68214e5cc50b507
 [6564b0ebef6d]: https://github.com/olk/llvm-project/commit/6564b0ebef6d1e4d731a8a011b45703a0652318a
+[d42ce9637f66]: https://github.com/olk/llvm-project/commit/d42ce9637f66c9698567a0433244c267e697e796
 [546d79ce7693]: https://github.com/olk/llvm-project/commit/546d79ce7693b3f4a9cd00a349140841228c1150
 [425457e19fa9]: https://github.com/olk/llvm-project/commit/425457e19fa901282bc2198099cd8af908e43c7a
 [9fe22543636e]: https://github.com/olk/llvm-project/commit/9fe22543636e42f1c862b45dfc5548029c3bf458
