@@ -1824,11 +1824,16 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   // function, and use up to 128 bytes of stack space, don't have a frame
   // pointer, calls, or dynamic alloca then we do not need to adjust the
   // stack pointer (we fit in the Red Zone). We also check that we don't
-  // push and pop from the stack.
+  // push and pop from the stack. Inline stack probes may leave out nearly a
+  // page at the end of the frame, so that the Red Zone could be behind a guard
+  // page.
+  const bool HasInlineProbes =
+      EmitInlineStackProbe && StackSize > StackProbeSize;
   if (has128ByteRedZone(MF) && !TRI->hasStackRealignment(MF) &&
       !MFI.hasVarSizedObjects() &&             // No dynamic alloca.
       !MFI.adjustsStack() &&                   // No calls.
       !EmitStackProbeCall &&                   // No stack probes.
+      !HasInlineProbes &&                      // No stack probes.
       !MFI.hasCopyImplyingStackAdjustment() && // Don't push and pop.
       !MF.shouldSplitStack()) {                // Regular stack
     uint64_t MinSize =

@@ -6,23 +6,23 @@
 define i32 @foo() local_unnamed_addr #0 {
 ; CHECK-X64-LABEL: foo:
 ; CHECK-X64:       # %bb.0:
-; CHECK-X64-NEXT:    movabsq $-4799995904, %r11 # imm = 0xFFFFFFFEE1E5E000
+; CHECK-X64-NEXT:    movabsq $-4800000000, %r11 # imm = 0xFFFFFFFEE1E5D000
 ; CHECK-X64-NEXT:    addq %rsp, %r11
 ; CHECK-X64-NEXT:    .cfi_def_cfa_register %r11
-; CHECK-X64-NEXT:    .cfi_adjust_cfa_offset 4799995904
+; CHECK-X64-NEXT:    .cfi_adjust_cfa_offset 4800000000
 ; CHECK-X64-NEXT:  .LBB0_1: # =>This Inner Loop Header: Depth=1
 ; CHECK-X64-NEXT:    subq $4096, %rsp # imm = 0x1000
 ; CHECK-X64-NEXT:    movq $0, (%rsp)
 ; CHECK-X64-NEXT:    cmpq %r11, %rsp
 ; CHECK-X64-NEXT:    jne .LBB0_1
 ; CHECK-X64-NEXT:  # %bb.2:
-; CHECK-X64-NEXT:    subq $3992, %rsp # imm = 0xF98
+; CHECK-X64-NEXT:    subq $24, %rsp
 ; CHECK-X64-NEXT:    .cfi_def_cfa_register %rsp
-; CHECK-X64-NEXT:    .cfi_def_cfa_offset 4799999904
-; CHECK-X64-NEXT:    movl $1, 280(%rsp)
-; CHECK-X64-NEXT:    movl $1, 28680(%rsp)
-; CHECK-X64-NEXT:    movl -112(%rsp), %eax
-; CHECK-X64-NEXT:    movabsq $4799999896, %rcx # imm = 0x11E1A2F98
+; CHECK-X64-NEXT:    .cfi_def_cfa_offset 4800000032
+; CHECK-X64-NEXT:    movl $1, 408(%rsp)
+; CHECK-X64-NEXT:    movl $1, 28808(%rsp)
+; CHECK-X64-NEXT:    movl 16(%rsp), %eax
+; CHECK-X64-NEXT:    movabsq $4800000024, %rcx # imm = 0x11E1A3018
 ; CHECK-X64-NEXT:    addq %rcx, %rsp
 ; CHECK-X64-NEXT:    .cfi_def_cfa_offset 8
 ; CHECK-X64-NEXT:    retq
@@ -41,10 +41,10 @@ define i32 @foo() local_unnamed_addr #0 {
 ; CHECK-X32-LABEL: foo:
 ; CHECK-X32:       # %bb.0:
 ; CHECK-X32-NEXT:    ud2
-; CHECK-X32-NEXT:    .cfi_def_cfa_offset 4799999904
-; CHECK-X32-NEXT:    movl $1, 280(%esp)
-; CHECK-X32-NEXT:    movl $1, 28680(%esp)
-; CHECK-X32-NEXT:    movl -112(%esp), %eax
+; CHECK-X32-NEXT:    .cfi_def_cfa_offset 4800000032
+; CHECK-X32-NEXT:    movl $1, 408(%esp)
+; CHECK-X32-NEXT:    movl $1, 28808(%esp)
+; CHECK-X32-NEXT:    movl 16(%esp), %eax
 ; CHECK-X32-NEXT:    ud2
 ; CHECK-X32-NEXT:    .cfi_def_cfa_offset 8
 ; CHECK-X32-NEXT:    retq

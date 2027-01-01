@@ -67,10 +67,10 @@ define x86_intrcc void @interrupt(ptr byval(i64) %frame) "probe-stack"="inline-a
 ; CHECK-NEXT:    subq $4096, %rsp # imm = 0x1000
 ; CHECK-NEXT:    .cfi_adjust_cfa_offset 4096
 ; CHECK-NEXT:    movq $0, (%rsp)
-; CHECK-NEXT:    subq $3008, %rsp # imm = 0xBC0
-; CHECK-NEXT:    .cfi_def_cfa_offset 39880
-; CHECK-NEXT:    movb $1, -128(%rsp)
-; CHECK-NEXT:    addq $39872, %rsp # imm = 0x9BC0
+; CHECK-NEXT:    subq $3136, %rsp # imm = 0xC40
+; CHECK-NEXT:    .cfi_def_cfa_offset 40008
+; CHECK-NEXT:    movb $1, (%rsp)
+; CHECK-NEXT:    addq $40000, %rsp # imm = 0x9C40
 ; CHECK-NEXT:    .cfi_def_cfa_offset 8
 ; CHECK-NEXT:    iretq
   %buf = alloca [40000 x i8]
@@ -95,16 +95,16 @@ define x86_intrcc void @interrupt_saves_rax(ptr byval(i64) %frame) "probe-stack"
 ; CHECK-NEXT:    cmpq %rax, %rsp
 ; CHECK-NEXT:    jne .LBB2_1
 ; CHECK-NEXT:  # %bb.2:
-; CHECK-NEXT:    subq $3008, %rsp # imm = 0xBC0
+; CHECK-NEXT:    subq $3136, %rsp # imm = 0xC40
 ; CHECK-NEXT:    .cfi_def_cfa_register %rsp
-; CHECK-NEXT:    .cfi_def_cfa_offset 39896
+; CHECK-NEXT:    .cfi_def_cfa_offset 40024
 ; CHECK-NEXT:    .cfi_offset %rax, -24
 ; CHECK-NEXT:    .cfi_offset %rcx, -16
 ; CHECK-NEXT:    cld
-; CHECK-NEXT:    leaq -128(%rsp), %rcx
+; CHECK-NEXT:    movq %rsp, %rcx
 ; CHECK-NEXT:    #APP
 ; CHECK-NEXT:    #NO_APP
-; CHECK-NEXT:    addq $39872, %rsp # imm = 0x9BC0
+; CHECK-NEXT:    addq $40000, %rsp # imm = 0x9C40
 ; CHECK-NEXT:    .cfi_def_cfa_offset 24
 ; CHECK-NEXT:    popq %rax
 ; CHECK-NEXT:    .cfi_def_cfa_offset 16

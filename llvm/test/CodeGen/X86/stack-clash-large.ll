@@ -16,13 +16,13 @@ define i32 @foo() local_unnamed_addr #0 {
 ; CHECK-X64-NEXT:    cmpq %r11, %rsp
 ; CHECK-X64-NEXT:    jne .LBB0_1
 ; CHECK-X64-NEXT:  # %bb.2:
-; CHECK-X64-NEXT:    subq $2248, %rsp # imm = 0x8C8
+; CHECK-X64-NEXT:    subq $2376, %rsp # imm = 0x948
 ; CHECK-X64-NEXT:    .cfi_def_cfa_register %rsp
-; CHECK-X64-NEXT:    .cfi_def_cfa_offset 71888
-; CHECK-X64-NEXT:    movl $1, 264(%rsp)
-; CHECK-X64-NEXT:    movl $1, 28664(%rsp)
-; CHECK-X64-NEXT:    movl -128(%rsp), %eax
-; CHECK-X64-NEXT:    addq $71880, %rsp # imm = 0x118C8
+; CHECK-X64-NEXT:    .cfi_def_cfa_offset 72016
+; CHECK-X64-NEXT:    movl $1, 392(%rsp)
+; CHECK-X64-NEXT:    movl $1, 28792(%rsp)
+; CHECK-X64-NEXT:    movl (%rsp), %eax
+; CHECK-X64-NEXT:    addq $72008, %rsp # imm = 0x11948
 ; CHECK-X64-NEXT:    .cfi_def_cfa_offset 8
 ; CHECK-X64-NEXT:    retq
 ;
@@ -60,13 +60,13 @@ define i32 @foo() local_unnamed_addr #0 {
 ; CHECK-X32-NEXT:    cmpl %r11d, %esp
 ; CHECK-X32-NEXT:    jne .LBB0_1
 ; CHECK-X32-NEXT:  # %bb.2:
-; CHECK-X32-NEXT:    subl $2248, %esp # imm = 0x8C8
+; CHECK-X32-NEXT:    subl $2376, %esp # imm = 0x948
 ; CHECK-X32-NEXT:    .cfi_def_cfa_register %rsp
-; CHECK-X32-NEXT:    .cfi_def_cfa_offset 71888
-; CHECK-X32-NEXT:    movl $1, 264(%esp)
-; CHECK-X32-NEXT:    movl $1, 28664(%esp)
-; CHECK-X32-NEXT:    movl -128(%esp), %eax
-; CHECK-X32-NEXT:    addl $71880, %esp # imm = 0x118C8
+; CHECK-X32-NEXT:    .cfi_def_cfa_offset 72016
+; CHECK-X32-NEXT:    movl $1, 392(%esp)
+; CHECK-X32-NEXT:    movl $1, 28792(%esp)
+; CHECK-X32-NEXT:    movl (%esp), %eax
+; CHECK-X32-NEXT:    addl $72008, %esp # imm = 0x11948
 ; CHECK-X32-NEXT:    .cfi_def_cfa_offset 8
 ; CHECK-X32-NEXT:    retq
   %a = alloca i32, i64 18000, align 16
@@ -93,21 +93,21 @@ define void @push_before_probe(i32 %a, i32 %b, i32 %c, i32 %d, i32 %e, i32 %f, i
 ; CHECK-X64-NEXT:    cmpq %rax, %rsp
 ; CHECK-X64-NEXT:    jne .LBB1_1
 ; CHECK-X64-NEXT:  # %bb.2:
-; CHECK-X64-NEXT:    subq $2240, %rsp # imm = 0x8C0
+; CHECK-X64-NEXT:    subq $2368, %rsp # imm = 0x940
 ; CHECK-X64-NEXT:    .cfi_def_cfa_register %rsp
-; CHECK-X64-NEXT:    .cfi_def_cfa_offset 71888
+; CHECK-X64-NEXT:    .cfi_def_cfa_offset 72016
 ; CHECK-X64-NEXT:    .cfi_offset %rax, -16
-; CHECK-X64-NEXT:    movl 71888(%rsp), %eax
+; CHECK-X64-NEXT:    movl 72016(%rsp), %eax
 ; CHECK-X64-NEXT:    addl %esi, %edi
 ; CHECK-X64-NEXT:    addl %ecx, %edx
 ; CHECK-X64-NEXT:    addl %edi, %edx
 ; CHECK-X64-NEXT:    addl %r9d, %r8d
-; CHECK-X64-NEXT:    addl 71896(%rsp), %eax
+; CHECK-X64-NEXT:    addl 72024(%rsp), %eax
 ; CHECK-X64-NEXT:    addl %r8d, %eax
 ; CHECK-X64-NEXT:    addl %edx, %eax
-; CHECK-X64-NEXT:    movl %eax, 264(%rsp)
-; CHECK-X64-NEXT:    movl %eax, 28664(%rsp)
-; CHECK-X64-NEXT:    addq $71872, %rsp # imm = 0x118C0
+; CHECK-X64-NEXT:    movl %eax, 392(%rsp)
+; CHECK-X64-NEXT:    movl %eax, 28792(%rsp)
+; CHECK-X64-NEXT:    addq $72000, %rsp # imm = 0x11940
 ; CHECK-X64-NEXT:    .cfi_def_cfa_offset 16
 ; CHECK-X64-NEXT:    popq %rax
 ; CHECK-X64-NEXT:    .cfi_def_cfa_offset 8
@@ -179,21 +179,21 @@ define void @push_before_probe(i32 %a, i32 %b, i32 %c, i32 %d, i32 %e, i32 %f, i
 ; CHECK-X32-NEXT:    cmpl %eax, %esp
 ; CHECK-X32-NEXT:    jne .LBB1_1
 ; CHECK-X32-NEXT:  # %bb.2:
-; CHECK-X32-NEXT:    subl $2240, %esp # imm = 0x8C0
+; CHECK-X32-NEXT:    subl $2368, %esp # imm = 0x940
 ; CHECK-X32-NEXT:    .cfi_def_cfa_register %rsp
-; CHECK-X32-NEXT:    .cfi_def_cfa_offset 71888
+; CHECK-X32-NEXT:    .cfi_def_cfa_offset 72016
 ; CHECK-X32-NEXT:    .cfi_offset %rax, -16
-; CHECK-X32-NEXT:    movl 71888(%esp), %eax
+; CHECK-X32-NEXT:    movl 72016(%esp), %eax
 ; CHECK-X32-NEXT:    addl %esi, %edi
 ; CHECK-X32-NEXT:    addl %ecx, %edx
 ; CHECK-X32-NEXT:    addl %edi, %edx
 ; CHECK-X32-NEXT:    addl %r9d, %r8d
-; CHECK-X32-NEXT:    addl 71896(%esp), %eax
+; CHECK-X32-NEXT:    addl 72024(%esp), %eax
 ; CHECK-X32-NEXT:    addl %r8d, %eax
 ; CHECK-X32-NEXT:    addl %edx, %eax
-; CHECK-X32-NEXT:    movl %eax, 264(%esp)
-; CHECK-X32-NEXT:    movl %eax, 28664(%esp)
-; CHECK-X32-NEXT:    addl $71872, %esp # imm = 0x118C0
+; CHECK-X32-NEXT:    movl %eax, 392(%esp)
+; CHECK-X32-NEXT:    movl %eax, 28792(%esp)
+; CHECK-X32-NEXT:    addl $72000, %esp # imm = 0x11940
 ; CHECK-X32-NEXT:    .cfi_def_cfa_offset 16
 ; CHECK-X32-NEXT:    popq %rax
 ; CHECK-X32-NEXT:    .cfi_def_cfa_offset 8

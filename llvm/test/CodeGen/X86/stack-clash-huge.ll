@@ -16,13 +16,13 @@ define i32 @foo() local_unnamed_addr #0 {
 ; CHECK-X64-NEXT:    cmpq %r11, %rsp
 ; CHECK-X64-NEXT:    jne .LBB0_1
 ; CHECK-X64-NEXT:  # %bb.2:
-; CHECK-X64-NEXT:    subq $1944, %rsp # imm = 0x798
+; CHECK-X64-NEXT:    subq $2072, %rsp # imm = 0x818
 ; CHECK-X64-NEXT:    .cfi_def_cfa_register %rsp
-; CHECK-X64-NEXT:    .cfi_def_cfa_offset 2399999904
-; CHECK-X64-NEXT:    movl $1, 280(%rsp)
-; CHECK-X64-NEXT:    movl $1, 28680(%rsp)
-; CHECK-X64-NEXT:    movl -112(%rsp), %eax
-; CHECK-X64-NEXT:    movl $2399999896, %ecx # imm = 0x8F0D1798
+; CHECK-X64-NEXT:    .cfi_def_cfa_offset 2400000032
+; CHECK-X64-NEXT:    movl $1, 408(%rsp)
+; CHECK-X64-NEXT:    movl $1, 28808(%rsp)
+; CHECK-X64-NEXT:    movl 16(%rsp), %eax
+; CHECK-X64-NEXT:    movl $2400000024, %ecx # imm = 0x8F0D1818
 ; CHECK-X64-NEXT:    addq %rcx, %rsp
 ; CHECK-X64-NEXT:    .cfi_def_cfa_offset 8
 ; CHECK-X64-NEXT:    retq
@@ -62,13 +62,13 @@ define i32 @foo() local_unnamed_addr #0 {
 ; CHECK-X32-NEXT:    cmpl %r11d, %esp
 ; CHECK-X32-NEXT:    jne .LBB0_1
 ; CHECK-X32-NEXT:  # %bb.2:
-; CHECK-X32-NEXT:    subl $1944, %esp # imm = 0x798
+; CHECK-X32-NEXT:    subl $2072, %esp # imm = 0x818
 ; CHECK-X32-NEXT:    .cfi_def_cfa_register %rsp
-; CHECK-X32-NEXT:    .cfi_def_cfa_offset 2399999904
-; CHECK-X32-NEXT:    movl $1, 280(%esp)
-; CHECK-X32-NEXT:    movl $1, 28680(%esp)
-; CHECK-X32-NEXT:    movl -112(%esp), %eax
-; CHECK-X32-NEXT:    movl $2399999896, %ecx # imm = 0x8F0D1798
+; CHECK-X32-NEXT:    .cfi_def_cfa_offset 2400000032
+; CHECK-X32-NEXT:    movl $1, 408(%esp)
+; CHECK-X32-NEXT:    movl $1, 28808(%esp)
+; CHECK-X32-NEXT:    movl 16(%esp), %eax
+; CHECK-X32-NEXT:    movl $2400000024, %ecx # imm = 0x8F0D1818
 ; CHECK-X32-NEXT:    addl %ecx, %esp
 ; CHECK-X32-NEXT:    .cfi_def_cfa_offset 8
 ; CHECK-X32-NEXT:    retq

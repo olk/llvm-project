@@ -10,12 +10,12 @@ define i32 @foo() local_unnamed_addr #0 {
 ; CHECK-NEXT:    subq $4096, %rsp # imm = 0x1000
 ; CHECK-NEXT:    .cfi_adjust_cfa_offset 4096
 ; CHECK-NEXT:    movq $0, (%rsp)
-; CHECK-NEXT:    subq $1784, %rsp # imm = 0x6F8
-; CHECK-NEXT:    .cfi_def_cfa_offset 5888
-; CHECK-NEXT:    movl $1, 3872(%rsp)
-; CHECK-NEXT:    movl $2, 672(%rsp)
-; CHECK-NEXT:    movl 1872(%rsp), %eax
-; CHECK-NEXT:    addq $5880, %rsp # imm = 0x16F8
+; CHECK-NEXT:    subq $1912, %rsp # imm = 0x778
+; CHECK-NEXT:    .cfi_def_cfa_offset 6016
+; CHECK-NEXT:    movl $1, 4000(%rsp)
+; CHECK-NEXT:    movl $2, 800(%rsp)
+; CHECK-NEXT:    movl 2000(%rsp), %eax
+; CHECK-NEXT:    addq $6008, %rsp # imm = 0x1778
 ; CHECK-NEXT:    .cfi_def_cfa_offset 8
 ; CHECK-NEXT:    retq
   %a = alloca i32, i64 1000, align 16

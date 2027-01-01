@@ -8,11 +8,11 @@ define i32 @foo() local_unnamed_addr #0 {
 ; CHECK-X86-64-NEXT:    subq $4096, %rsp # imm = 0x1000
 ; CHECK-X86-64-NEXT:    .cfi_adjust_cfa_offset 4096
 ; CHECK-X86-64-NEXT:    movq $0, (%rsp)
-; CHECK-X86-64-NEXT:    subq $3784, %rsp # imm = 0xEC8
-; CHECK-X86-64-NEXT:    .cfi_def_cfa_offset 7888
-; CHECK-X86-64-NEXT:    movl $1, 672(%rsp)
-; CHECK-X86-64-NEXT:    movl -128(%rsp), %eax
-; CHECK-X86-64-NEXT:    addq $7880, %rsp # imm = 0x1EC8
+; CHECK-X86-64-NEXT:    subq $3912, %rsp # imm = 0xF48
+; CHECK-X86-64-NEXT:    .cfi_def_cfa_offset 8016
+; CHECK-X86-64-NEXT:    movl $1, 800(%rsp)
+; CHECK-X86-64-NEXT:    movl (%rsp), %eax
+; CHECK-X86-64-NEXT:    addq $8008, %rsp # imm = 0x1F48
 ; CHECK-X86-64-NEXT:    .cfi_def_cfa_offset 8
 ; CHECK-X86-64-NEXT:    retq
 ;
