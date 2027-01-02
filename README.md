@@ -1836,6 +1836,9 @@ on Windows, unless an entry says something else.
   an argument and a variable in memory, the compiler also used a wrong address.
   Now the function keeps the address of its arguments in its stack frame.
 
+  With Clang 17 and later, debuggers also show wrong values for arguments on the
+  stack of such a function. This is fixed by commit [d2cad1f2adbf].
+
   <details>
   <summary>Test program</summary>
 
@@ -2370,6 +2373,7 @@ entry, but the program ran in QEMU, with GCC 14.2 and glibc 2.41.
 [221a6e5311ed]: https://github.com/olk/llvm-project/commit/221a6e5311edd88d3a1f9d722aa7f5584d531614
 [def90c48bc4d]: https://github.com/olk/llvm-project/commit/def90c48bc4d31c71cb2ad57af57a9ae61263fcc
 [b70fdf3eea8c]: https://github.com/olk/llvm-project/commit/b70fdf3eea8c9d27739f75598630ce844a92201d
+[d2cad1f2adbf]: https://github.com/olk/llvm-project/commit/d2cad1f2adbf06605025fd777155d7e80d312d99
 [21fb13a87e19]: https://github.com/olk/llvm-project/commit/21fb13a87e194f5cd2df79ed2cbd587758036dae
 [cbb4860439f5]: https://github.com/olk/llvm-project/commit/cbb4860439f587b5b9f000363f645f07df124f86
 [3a4efaefc258]: https://github.com/llvm/llvm-project/commit/3a4efaefc258bc34e5b5915f71206e081297e733
