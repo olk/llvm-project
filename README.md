@@ -1494,7 +1494,8 @@ to 23 and trunk (commit [3a4efaefc258]). The tests used the packages of Ubuntu
 These bugs concern functions on x86-64 and i386 with an attribute that changes
 the calling convention, for example `preserve_most`, `regcall` or `ms_abi`. Such
 a function has to preserve other registers than an ordinary function, or gets
-its arguments in other registers.
+its arguments in other registers. The last two bugs also concern ordinary
+functions.
 
 All tested versions have the bugs: Clang 13 to 23 and trunk (commit
 [3a4efaefc258]). The tests used the packages of Ubuntu 22.04 and apt.llvm.org,
@@ -1739,6 +1740,187 @@ on Windows, unless an entry says something else.
   ```
 
   The program should print 1.
+
+  </details>
+
+- Wrong values after an exception, fixed by commit [221a6e5311ed]
+
+  A variable can have a wrong value after an exception that ends a function with
+  an attribute such as `ms_abi`, `regcall` or `preserve_all` ([issue 112943]).
+
+  Such a function preserves more registers than an ordinary one, so its callers
+  can keep variables in them. But an exception skips the code that restores
+  these registers, and unwinders only restore the registers that every function
+  has to preserve. The compiler did not consider this
+  (`getCustomEHPadPreservedMask` in `llvm/lib/Target/X86/X86RegisterInfo.cpp`).
+
+  <details>
+  <summary>Test program</summary>
+
+  ```cpp
+  /* catch.cpp */
+  #include <cstdio>
+
+  /* The function has to preserve xmm6, but an exception ends it. */
+  __attribute__((ms_abi, noinline)) void f() {
+    __asm__ volatile("pxor %%xmm6, %%xmm6" : : : "xmm6");
+    throw 1;
+  }
+
+  __attribute__((noinline)) double g(double x) {
+    try {
+      f();
+    } catch (int) {
+    }
+    return x + 1;
+  }
+
+  int main(int argc, char **) {
+    printf("%g\n", g(argc));
+  }
+  ```
+
+  ```
+  $ clang++ -O2 catch.cpp
+  $ ./a.out
+  1
+  ```
+
+  The program should print 2.
+
+  </details>
+
+- End of the program with LLVM's libunwind, fixed by commit [def90c48bc4d]
+
+  An exception can also end the program at such a function, if the program uses
+  LLVM's libunwind instead of the unwinder of libgcc.
+
+  The unwind information of the function says where it saves vector registers.
+  On Linux, the library does not restore these registers, and it stopped with an
+  error when it found such an entry (`libunwind/src/DwarfParser.hpp` and
+  `libunwind/src/DwarfInstructions.hpp`). Now it ignores the entry, as libgcc
+  does.
+
+  <details>
+  <summary>Test program</summary>
+
+  This is the program `catch.cpp` of the previous entry, with another option.
+
+  ```
+  $ clang++ -O2 catch.cpp -lunwind
+  $ ./a.out
+  terminate called after throwing an instance of 'int'
+  Aborted (core dumped)
+  ```
+
+  The program should print 2. It prints 1 if only the library has been fixed,
+  and not the compiler.
+
+  </details>
+
+- Wrong values with inline assembly that changes `rbx`, fixed by commit
+  [b70fdf3eea8c]
+
+  A function can use wrong arguments, return a wrong result, overwrite registers
+  of its caller, or crash ([issue 258092], [issue 258093] and [issue 258096]).
+  This happens if it fulfills three conditions:
+
+  - It has a variable-length array or calls `alloca`.
+  - It aligns a variable to more than 16 bytes.
+  - It contains inline assembly that changes `rbx`, or `esi` on i386.
+
+  Such a function needs another register for the address of its arguments. The
+  compiler did not check whether this register already had a value
+  (`emitPrologue` and `emitEpilogue` in
+  `llvm/lib/Target/X86/X86FrameLowering.cpp`). If the inline assembly accessed
+  an argument and a variable in memory, the compiler also used a wrong address.
+  Now the function keeps the address of its arguments in its stack frame.
+
+  <details>
+  <summary>Test program</summary>
+
+  ```c
+  /* address.c */
+  #include <stdio.h>
+
+  typedef struct {
+    long a[3];
+  } S;
+
+  __attribute__((noinline)) long f(int n, S s) {
+    _Alignas(64) char buf[64];
+    char array[n];
+    long x;
+    __asm__ volatile("" : : "r"(buf), "r"(array) : "memory");
+    __asm__ volatile("mov %1, %%rbx\n\t"
+                     "mov %%rbx, %0"
+                     : "=m"(x) : "m"(s.a[1]) : "rbx");
+    return x;
+  }
+
+  int main(void) {
+    S s = {{1, 2, 3}};
+    printf("%ld\n", f(10, s));
+  }
+  ```
+
+  ```
+  $ clang -O2 address.c
+  $ ./a.out
+  140726793224944
+  ```
+
+  The program should print 2. The wrong number varies. With Clang 13 to 16, the
+  program crashes. Trunk stops with the error "invalid operand in inline asm".
+
+  </details>
+
+- Crash by an exception with inline assembly that changes `rbx`, fixed by
+  commits [21fb13a87e19] and [cbb4860439f5]
+
+  An exception can crash the program if it occurs in a function that fulfills
+  the conditions of the previous entry. Clang 13 to 16 do not have the bug.
+
+  The unwind information of such a function was not valid for the code behind
+  the return (`llvm/lib/CodeGen/CFIInstrInserter.cpp`). The compiler usually
+  puts a `throw` there. If the function had to preserve vector registers, as
+  with the attribute `regcall`, a part of its unwind information had a wrong
+  length (`emitCalleeSavedFrameMoves` in
+  `llvm/lib/Target/X86/X86FrameLowering.cpp`).
+
+  <details>
+  <summary>Test program</summary>
+
+  ```cpp
+  /* cold.cpp */
+  #include <cstdio>
+
+  __attribute__((noinline)) int f(int n) {
+    alignas(64) char buf[64];
+    char *array = (char *)__builtin_alloca(n);
+    __asm__ volatile("" : : "r"(buf), "r"(array) : "memory");
+    __asm__ volatile("xor %%ebx, %%ebx" : : : "rbx");
+    if (n > 100)
+      throw n;
+    return 0;
+  }
+
+  int main() {
+    try {
+      f(101);
+    } catch (int n) {
+      printf("%d\n", n);
+    }
+  }
+  ```
+
+  ```
+  $ clang++ -O2 cold.cpp
+  $ ./a.out
+  Segmentation fault (core dumped)
+  ```
+
+  The program should print 101.
 
   </details>
 
@@ -2185,6 +2367,11 @@ entry, but the program ran in QEMU, with GCC 14.2 and glibc 2.41.
 [1b92292ee0b3]: https://github.com/olk/llvm-project/commit/1b92292ee0b30309257a02c30852b48cb624a79c
 [1a30f49bb62d]: https://github.com/olk/llvm-project/commit/1a30f49bb62d5329d8360161ecbd6009e5a3f6d7
 [2256b6b23274]: https://github.com/olk/llvm-project/commit/2256b6b2327438449ea9a3bee5d8cfe37a28c813
+[221a6e5311ed]: https://github.com/olk/llvm-project/commit/221a6e5311edd88d3a1f9d722aa7f5584d531614
+[def90c48bc4d]: https://github.com/olk/llvm-project/commit/def90c48bc4d31c71cb2ad57af57a9ae61263fcc
+[b70fdf3eea8c]: https://github.com/olk/llvm-project/commit/b70fdf3eea8c9d27739f75598630ce844a92201d
+[21fb13a87e19]: https://github.com/olk/llvm-project/commit/21fb13a87e194f5cd2df79ed2cbd587758036dae
+[cbb4860439f5]: https://github.com/olk/llvm-project/commit/cbb4860439f587b5b9f000363f645f07df124f86
 [3a4efaefc258]: https://github.com/llvm/llvm-project/commit/3a4efaefc258bc34e5b5915f71206e081297e733
 [a24e978b3904]: https://github.com/llvm/llvm-project/commit/a24e978b3904278cdbe16dfcc6da23f1658a04f4
 [6ed5180ed88b]: https://github.com/olk/llvm-project/commit/6ed5180ed88befb1df59978f44e6aac71785b128
@@ -2211,6 +2398,10 @@ entry, but the program ran in QEMU, with GCC 14.2 and glibc 2.41.
 [issue 239045]: https://github.com/llvm/llvm-project/issues/239045
 [issue 237885]: https://github.com/llvm/llvm-project/issues/237885
 [issue 247028]: https://github.com/llvm/llvm-project/issues/247028
+[issue 112943]: https://github.com/llvm/llvm-project/issues/112943
+[issue 258092]: https://github.com/llvm/llvm-project/issues/258092
+[issue 258093]: https://github.com/llvm/llvm-project/issues/258093
+[issue 258096]: https://github.com/llvm/llvm-project/issues/258096
 
 ---
 
