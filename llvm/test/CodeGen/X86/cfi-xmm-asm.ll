@@ -5,9 +5,9 @@ define void @_Z1fv() {
 ; CHECK-LABEL: _Z1fv:
 ; CHECK:       # %bb.0: # %entry
 ; CHECK-NEXT:    subq $40, %rsp
+; CHECK-NEXT:    .cfi_def_cfa_offset 48
 ; CHECK-NEXT:    movaps %xmm15, {{[-0-9]+}}(%r{{[sb]}}p) # 16-byte Spill
 ; CHECK-NEXT:    movaps %xmm10, (%rsp) # 16-byte Spill
-; CHECK-NEXT:    .cfi_def_cfa_offset 48
 ; CHECK-NEXT:    .cfi_offset %xmm10, -48
 ; CHECK-NEXT:    .cfi_offset %xmm15, -32
 ; CHECK-NEXT:    #APP

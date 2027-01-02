@@ -29,6 +29,7 @@ define x86_intrcc void @foo(ptr byval(i8) %frame) {
 ; CHECK64-KNL-NEXT:    .cfi_def_cfa_offset 80
 ; CHECK64-KNL-NEXT:    subq $2064, %rsp ## encoding: [0x48,0x81,0xec,0x10,0x08,0x00,0x00]
 ; CHECK64-KNL-NEXT:    ## imm = 0x810
+; CHECK64-KNL-NEXT:    .cfi_def_cfa_offset 2144
 ; CHECK64-KNL-NEXT:    kmovw %k7, {{[-0-9]+}}(%r{{[sb]}}p) ## 2-byte Spill
 ; CHECK64-KNL-NEXT:    ## encoding: [0xc5,0xf8,0x91,0xbc,0x24,0x0e,0x08,0x00,0x00]
 ; CHECK64-KNL-NEXT:    kmovw %k6, {{[-0-9]+}}(%r{{[sb]}}p) ## 2-byte Spill
@@ -109,7 +110,6 @@ define x86_intrcc void @foo(ptr byval(i8) %frame) {
 ; CHECK64-KNL-NEXT:    ## encoding: [0x62,0xf1,0x7c,0x48,0x11,0x4c,0x24,0x01]
 ; CHECK64-KNL-NEXT:    vmovups %zmm0, (%rsp) ## 64-byte Spill
 ; CHECK64-KNL-NEXT:    ## encoding: [0x62,0xf1,0x7c,0x48,0x11,0x04,0x24]
-; CHECK64-KNL-NEXT:    .cfi_def_cfa_offset 2144
 ; CHECK64-KNL-NEXT:    .cfi_offset %rcx, -80
 ; CHECK64-KNL-NEXT:    .cfi_offset %rdx, -72
 ; CHECK64-KNL-NEXT:    .cfi_offset %rsi, -64
@@ -277,6 +277,7 @@ define x86_intrcc void @foo(ptr byval(i8) %frame) {
 ; CHECK64-SKX-NEXT:    .cfi_def_cfa_offset 80
 ; CHECK64-SKX-NEXT:    subq $2112, %rsp ## encoding: [0x48,0x81,0xec,0x40,0x08,0x00,0x00]
 ; CHECK64-SKX-NEXT:    ## imm = 0x840
+; CHECK64-SKX-NEXT:    .cfi_def_cfa_offset 2192
 ; CHECK64-SKX-NEXT:    kmovq %k7, {{[-0-9]+}}(%r{{[sb]}}p) ## 8-byte Spill
 ; CHECK64-SKX-NEXT:    ## encoding: [0xc4,0xe1,0xf8,0x91,0xbc,0x24,0x38,0x08,0x00,0x00]
 ; CHECK64-SKX-NEXT:    kmovq %k6, {{[-0-9]+}}(%r{{[sb]}}p) ## 8-byte Spill
@@ -357,7 +358,6 @@ define x86_intrcc void @foo(ptr byval(i8) %frame) {
 ; CHECK64-SKX-NEXT:    ## encoding: [0x62,0xf1,0x7c,0x48,0x11,0x4c,0x24,0x01]
 ; CHECK64-SKX-NEXT:    vmovups %zmm0, (%rsp) ## 64-byte Spill
 ; CHECK64-SKX-NEXT:    ## encoding: [0x62,0xf1,0x7c,0x48,0x11,0x04,0x24]
-; CHECK64-SKX-NEXT:    .cfi_def_cfa_offset 2192
 ; CHECK64-SKX-NEXT:    .cfi_offset %rcx, -80
 ; CHECK64-SKX-NEXT:    .cfi_offset %rdx, -72
 ; CHECK64-SKX-NEXT:    .cfi_offset %rsi, -64

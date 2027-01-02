@@ -1679,6 +1679,7 @@ static uint64_t getUnusedLocalAreaPadding(const MachineFrameInfo &MFI) {
       .seh_stackalloc (size of XMM spill slots)
       .seh_setframe %rbp, SEHFrameOffset ; = size of all spill slots
   [else]
+      .cfi_def_cfa_offset (offset from RETADDR)
       .seh_stackalloc NNN
 
   ; Spill XMMs
@@ -1709,7 +1710,6 @@ static uint64_t getUnusedLocalAreaPadding(const MachineFrameInfo &MFI) {
       [for all callee-saved registers]
           .cfi_offset %<reg>, (offset from %rbp)
   [else]
-       .cfi_def_cfa_offset (offset from RETADDR)
       [for all callee-saved registers]
           .cfi_offset %<reg>, (offset from %rsp)
 
@@ -2314,6 +2314,18 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   if (NumBytes)
     EmitSEHAfter(EmitSEHStackAlloc);
 
+  if (!HasFP && NumBytes && NeedsDwarfCFI) {
+    // Mark end of stack pointer adjustment.
+    // Define the current CFA rule to use the provided offset. Do this before
+    // registers are saved that cannot be pushed, so that the caller can be
+    // found at these instructions, too.
+    assert(StackSize);
+    BuildCFI(
+        MBB, MBBI, DL,
+        MCCFIInstruction::cfiDefCfaOffset(nullptr, StackSize - stackGrowth),
+        MachineInstr::FrameSetup);
+  }
+
   int SEHFrameOffset = 0;
   Register SPOrEstablisher;
   if (IsFunclet) {
@@ -2512,20 +2524,9 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
         .setMIFlag(MachineInstr::FrameSetup);
   }
 
-  if (((!HasFP && NumBytes) || PushedRegs) && NeedsDwarfCFI) {
-    // Mark end of stack pointer adjustment.
-    if (!HasFP && NumBytes) {
-      // Define the current CFA rule to use the provided offset.
-      assert(StackSize);
-      BuildCFI(
-          MBB, MBBI, DL,
-          MCCFIInstruction::cfiDefCfaOffset(nullptr, StackSize - stackGrowth),
-          MachineInstr::FrameSetup);
-    }
-
-    // Emit DWARF info specifying the offsets of the callee-saved registers.
+  // Emit DWARF info specifying the offsets of the callee-saved registers.
+  if (((!HasFP && NumBytes) || PushedRegs) && NeedsDwarfCFI)
     emitCalleeSavedFrameMoves(MBB, MBBI, DL, true);
-  }
 
   // The prologue does not probe the last bytes of the frame if they are less
   // than a page. Dynamic allocas, and call frames that are not part of this
