@@ -5,9 +5,9 @@
 target datalayout = "e-m:x-p:32:32-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:32-n8:16:32-a:0:32-S32"
 target triple = "i386-pc-windows-gnu"
 
-; This function uses esi as base pointer, the inline asm clobbers esi, so we
-; should save esi using esp before the inline asm, and restore esi after the
-; inline asm.
+; This function realigns the stack and has a variable-length array, but esi cannot
+; be the base pointer, because the inline asm clobbers it. So the frame pointer
+; points to the realigned stack.
 
 define i32 @clober_bp() {
 ; CHECK-LABEL: clober_bp:
@@ -17,34 +17,36 @@ define i32 @clober_bp() {
 ; CHECK-NEXT:    .cfi_offset %ebp, -8
 ; CHECK-NEXT:    movl %esp, %ebp
 ; CHECK-NEXT:    .cfi_def_cfa_register %ebp
+; CHECK-NEXT:    andl $-16, %esp
+; CHECK-NEXT:    pushl 4(%ebp)
+; CHECK-NEXT:    pushl (%ebp)
+; CHECK-NEXT:    pushl %ebp
+; CHECK-NEXT:    leal {{[0-9]+}}(%esp), %ebp
+; CHECK-NEXT:    .cfi_escape 0x0f, 0x05, 0x75, 0x7c, 0x06, 0x23, 0x08 #
 ; CHECK-NEXT:    pushl %edi
 ; CHECK-NEXT:    pushl %esi
-; CHECK-NEXT:    andl $-16, %esp
-; CHECK-NEXT:    subl $16, %esp
-; CHECK-NEXT:    movl %esp, %esi
-; CHECK-NEXT:    .cfi_offset %esi, -16
-; CHECK-NEXT:    .cfi_offset %edi, -12
-; CHECK-NEXT:    movl $4, 12(%esi)
-; CHECK-NEXT:    movl 12(%esi), %eax
+; CHECK-NEXT:    subl $12, %esp
+; CHECK-NEXT:    .cfi_escape 0x10, 0x06, 0x02, 0x75, 0x74 #
+; CHECK-NEXT:    .cfi_escape 0x10, 0x07, 0x02, 0x75, 0x78 #
+; CHECK-NEXT:    movl $4, -20(%ebp)
+; CHECK-NEXT:    movl -20(%ebp), %eax
 ; CHECK-NEXT:    addl $3, %eax
 ; CHECK-NEXT:    andl $-4, %eax
 ; CHECK-NEXT:    calll __alloca
-; CHECK-NEXT:    movl %esp, %eax
-; CHECK-NEXT:    andl $-16, %eax
-; CHECK-NEXT:    movl %eax, %esp
-; CHECK-NEXT:    movl $1, (%eax)
-; CHECK-NEXT:    leal 8(%esi), %edi
+; CHECK-NEXT:    movl %esp, %esi
+; CHECK-NEXT:    andl $-16, %esi
+; CHECK-NEXT:    movl %esi, %esp
+; CHECK-NEXT:    movl $1, (%esi)
+; CHECK-NEXT:    leal -16(%ebp), %edi
 ; CHECK-NEXT:    movl $4, %ecx
-; CHECK-NEXT:    pushl %esi
-; CHECK-NEXT:    movl %eax, %esi
 ; CHECK-NEXT:    #APP
 ; CHECK-NEXT:    rep movsb (%esi), %es:(%edi)
 ; CHECK-NEXT:    #NO_APP
-; CHECK-NEXT:    popl %esi
-; CHECK-NEXT:    movl 8(%esi), %eax
-; CHECK-NEXT:    leal -8(%ebp), %esp
+; CHECK-NEXT:    movl -16(%ebp), %eax
+; CHECK-NEXT:    leal -12(%ebp), %esp
 ; CHECK-NEXT:    popl %esi
 ; CHECK-NEXT:    popl %edi
+; CHECK-NEXT:    movl -4(%ebp), %esp
 ; CHECK-NEXT:    popl %ebp
 ; CHECK-NEXT:    retl
 entry:
@@ -60,7 +62,8 @@ entry:
 }
 
 ; This function has the same code except the inline asm also clobbers
-; frame pointer.
+; frame pointer. We should save ebp using esp before the inline asm, and restore
+; ebp after the inline asm.
 
 define i32 @clobber_bpfp() {
 ; CHECK-LABEL: clobber_bpfp:
@@ -70,39 +73,41 @@ define i32 @clobber_bpfp() {
 ; CHECK-NEXT:    .cfi_offset %ebp, -8
 ; CHECK-NEXT:    movl %esp, %ebp
 ; CHECK-NEXT:    .cfi_def_cfa_register %ebp
+; CHECK-NEXT:    andl $-16, %esp
+; CHECK-NEXT:    pushl 4(%ebp)
+; CHECK-NEXT:    pushl (%ebp)
+; CHECK-NEXT:    pushl %ebp
+; CHECK-NEXT:    leal {{[0-9]+}}(%esp), %ebp
+; CHECK-NEXT:    .cfi_escape 0x0f, 0x05, 0x75, 0x7c, 0x06, 0x23, 0x08 #
 ; CHECK-NEXT:    pushl %edi
 ; CHECK-NEXT:    pushl %esi
-; CHECK-NEXT:    andl $-16, %esp
-; CHECK-NEXT:    subl $16, %esp
-; CHECK-NEXT:    movl %esp, %esi
-; CHECK-NEXT:    .cfi_offset %esi, -16
-; CHECK-NEXT:    .cfi_offset %edi, -12
-; CHECK-NEXT:    movl $4, 12(%esi)
-; CHECK-NEXT:    movl 12(%esi), %eax
+; CHECK-NEXT:    subl $12, %esp
+; CHECK-NEXT:    .cfi_escape 0x10, 0x06, 0x02, 0x75, 0x74 #
+; CHECK-NEXT:    .cfi_escape 0x10, 0x07, 0x02, 0x75, 0x78 #
+; CHECK-NEXT:    movl $4, -20(%ebp)
+; CHECK-NEXT:    movl -20(%ebp), %eax
 ; CHECK-NEXT:    addl $3, %eax
 ; CHECK-NEXT:    andl $-4, %eax
 ; CHECK-NEXT:    calll __alloca
-; CHECK-NEXT:    movl %esp, %eax
-; CHECK-NEXT:    andl $-16, %eax
-; CHECK-NEXT:    movl %eax, %esp
-; CHECK-NEXT:    movl $1, (%eax)
-; CHECK-NEXT:    leal 8(%esi), %edi
+; CHECK-NEXT:    movl %esp, %esi
+; CHECK-NEXT:    andl $-16, %esi
+; CHECK-NEXT:    movl %esi, %esp
+; CHECK-NEXT:    movl $1, (%esi)
+; CHECK-NEXT:    leal -16(%ebp), %edi
 ; CHECK-NEXT:    movl $4, %ecx
 ; CHECK-NEXT:    pushl %ebp
-; CHECK-NEXT:    pushl %esi
 ; CHECK-NEXT:    .cfi_remember_state
-; CHECK-NEXT:    .cfi_escape 0x0f, 0x06, 0x74, 0x04, 0x06, 0x11, 0x08, 0x22 #
-; CHECK-NEXT:    movl %eax, %esi
+; CHECK-NEXT:    .cfi_escape 0x0f, 0x0a, 0x74, 0x00, 0x06, 0x11, 0x7c, 0x22, 0x06, 0x11, 0x08, 0x22 #
 ; CHECK-NEXT:    #APP
 ; CHECK-NEXT:    rep movsb (%esi), %es:(%edi)
 ; CHECK-NEXT:    #NO_APP
-; CHECK-NEXT:    popl %esi
 ; CHECK-NEXT:    popl %ebp
 ; CHECK-NEXT:    .cfi_restore_state
-; CHECK-NEXT:    movl 8(%esi), %eax
-; CHECK-NEXT:    leal -8(%ebp), %esp
+; CHECK-NEXT:    movl -16(%ebp), %eax
+; CHECK-NEXT:    leal -12(%ebp), %esp
 ; CHECK-NEXT:    popl %esi
 ; CHECK-NEXT:    popl %edi
+; CHECK-NEXT:    movl -4(%ebp), %esp
 ; CHECK-NEXT:    popl %ebp
 ; CHECK-NEXT:    retl
 entry:

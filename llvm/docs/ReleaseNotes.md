@@ -614,10 +614,14 @@ Makes programs 10x faster by doing Special New Thing.
   `x86_regcallcc` or `preserve_allcc`.
 * If a function needs a base pointer, and inline assembly overwrites it, the
   prologue now saves the address of the arguments without using a register that
-  can contain another value. On systems with ELF, this works with all calling
-  conventions except `ghccc`, HiPE and `x86_intrcc`. The unwind information of
-  these functions now also covers code behind a return, and the length of its
-  rules is right.
+  can contain another value. On systems with ELF and on all 32-bit systems, this
+  works with all calling conventions except `ghccc`, HiPE and `x86_intrcc`. The
+  unwind information of these functions now also covers code behind a return, and
+  the length of its rules is right.
+* The same is done if a calling convention uses the register of the base pointer.
+  On i386, `x86_regcallcc` passes the fifth integer argument, and returns the
+  fifth part of a result, in `ESI`. Functions got a wrong argument, and most
+  callers that need a base pointer could not be compiled.
 
 * Non-temporal stores (`!nontemporal` metadata) now have the same
   memory-ordering semantics as normal stores, as is required by the LLVM IR

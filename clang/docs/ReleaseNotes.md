@@ -1814,7 +1814,14 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
   align a variable to more than 16 bytes. Before, such a function could return a
   wrong result, overwrite registers of its caller, or crash (#GH258092,
   #GH258093 and #GH258096). An exception in it could end the program, and
-  debuggers showed wrong values for its arguments on the stack.
+  debuggers showed wrong values for its arguments on the stack. On 32-bit
+  Windows, inline assembly can overwrite `esi`, too.
+- On i386, functions with the attribute `regcall` no longer get a wrong fifth
+  integer argument if they use `alloca` or a variable-length array and have to
+  realign the stack (#GH247409). Calls of `regcall` functions in such a function
+  no longer stop the compiler with the error "Interference usage of base
+  pointer/frame pointer". On Windows, a variable of type `double` is enough for
+  the stack to be realigned.
 
 #### Arm and AArch64 Support
 

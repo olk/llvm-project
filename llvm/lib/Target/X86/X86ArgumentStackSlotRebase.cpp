@@ -10,9 +10,9 @@
 // the stack offset for each instruction which reference argument from stack.
 //
 // Without it, a function with a realigned stack and dynamic allocas needs a
-// base pointer, which inline assembly may overwrite. With it, the frame pointer
-// points to the realigned stack, and the prologue saves the address of the
-// arguments in the stack frame.
+// base pointer, but inline assembly or a calling convention may use its
+// register. With it, the frame pointer points to the realigned stack, and the
+// prologue saves the address of the arguments in the stack frame.
 //
 //===----------------------------------------------------------------------===//
 
@@ -34,6 +34,9 @@
 #include "llvm/IR/Attributes.h"
 #include "llvm/IR/DebugInfoMetadata.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/Instruction.h"
+#include "llvm/IR/Intrinsics.h"
+#include "llvm/IR/Module.h"
 #include "llvm/Pass.h"
 
 using namespace llvm;
@@ -113,8 +116,9 @@ static bool argumentStackSlotRebase(MachineFunction &MF) {
 
   if (F.hasFnAttribute(Attribute::Naked))
     return false;
-  // Only support Linux and ELF.
-  if (!STI.isTargetLinux() && !STI.isTargetELF())
+  // The unwind information of 64-bit Windows cannot describe the prologue, and
+  // 64-bit macOS has not been tested.
+  if (STI.is64Bit() && !STI.isTargetLinux() && !STI.isTargetELF())
     return false;
   if (!TRI->hasBasePointer(MF))
     return false;
@@ -122,26 +126,22 @@ static bool argumentStackSlotRebase(MachineFunction &MF) {
   if (STI.isTarget64BitILP32())
     return false;
 
+  // Inline assembly may overwrite the register of the base pointer. On i386,
+  // regcall passes an argument and returns a part of the result in it.
   Register BasePtr = TRI->getBaseRegister();
-  auto IsBaseRegisterClobbered = [&]() {
-    for (MachineBasicBlock &MBB : MF) {
-      for (MachineInstr &MI : MBB) {
-        if (!MI.isInlineAsm())
-          continue;
-        for (MachineOperand &MO : MI.operands()) {
-          if (!MO.isReg())
-            continue;
-          Register Reg = MO.getReg();
-          if (!Reg.isPhysical())
-            continue;
-          if (TRI->isSuperOrSubRegisterEq(BasePtr, Reg))
+  auto IsBaseRegisterOverwritten = [&]() {
+    // The prologue would overwrite the argument.
+    if (MF.getRegInfo().isLiveIn(BasePtr))
+      return true;
+    for (const MachineBasicBlock &MBB : MF)
+      for (const MachineInstr &MI : MBB)
+        for (const MachineOperand &MO : MI.all_defs())
+          if (MO.getReg().isPhysical() &&
+              TRI->isSuperOrSubRegisterEq(BasePtr, MO.getReg()))
             return true;
-        }
-      }
-    }
     return false;
   };
-  if (!IsBaseRegisterClobbered())
+  if (!IsBaseRegisterOverwritten())
     return false;
 
   // The frame pointer holds an argument, or the processor has written the
@@ -150,6 +150,13 @@ static bool argumentStackSlotRebase(MachineFunction &MF) {
   if (CC == CallingConv::GHC || CC == CallingConv::HiPE ||
       CC == CallingConv::X86_INTR)
     return false;
+  // Instruction selection has replaced this intrinsic by the base pointer.
+  if (const Function *LocalAddress = Intrinsic::getDeclarationIfExists(
+          F.getParent(), Intrinsic::localaddress))
+    if (any_of(LocalAddress->users(), [&](const User *U) {
+          return cast<Instruction>(U)->getFunction() == &F;
+        }))
+      return false;
   // The slot would be at the same place as the context, or the space for a tail
   // call would be between the arguments and the slot.
   if (X86FI->hasSwiftAsyncContext() || X86FI->getTCReturnAddrDelta())

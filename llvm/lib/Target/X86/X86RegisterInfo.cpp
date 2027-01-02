@@ -577,7 +577,9 @@ BitVector X86RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
 
   // Set the base-pointer register and its aliases as reserved if needed.
   if (hasBasePointer(MF)) {
-    if (MF.getInfo<X86MachineFunctionInfo>()->getBPClobberedByInvoke())
+    // The prologue would overwrite an argument in this register.
+    if (MF.getInfo<X86MachineFunctionInfo>()->getBPClobberedByInvoke() ||
+        MF.getRegInfo().isLiveIn(getBaseRegister()))
       MF.getContext().reportError(SMLoc(),
                                   "Stack realignment in presence of dynamic "
                                   "allocas is not supported with "

@@ -1762,7 +1762,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   // Debug location must be unknown since the first debug location is used
   // to determine the end of the prologue.
   DebugLoc DL;
-  const bool HasArgBaseSlot = X86FI->getHasArgBaseSlot();
+  const bool HasArgBaseSlot = X86FI->getHasArgBaseSlot() && !IsFunclet;
 
   // Save the address of the arguments, and set up the frame pointer. At this
   // point, no other register is free: they can contain arguments, or values
@@ -1773,6 +1773,12 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
     BuildMI(MBB, MBBI, DL, TII.get(getPUSHOpcode(STI)))
         .addReg(FramePtr)
         .setMIFlag(MachineInstr::FrameSetup);
+    if (NeedsWinFPO) {
+      HasWinCFI = true;
+      BuildMI(MBB, MBBI, DL, TII.get(X86::SEH_PushReg))
+          .addImm(FramePtr)
+          .setMIFlag(MachineInstr::FrameSetup);
+    }
     if (NeedsDwarfCFI) {
       BuildCFI(MBB, MBBI, DL,
                MCCFIInstruction::cfiDefCfaOffset(nullptr, 2 * SlotSize),
@@ -1804,6 +1810,17 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
         BuildMI(MBB, MBBI, DL, TII.get(getLEArOpcode(Is64Bit)), FramePtr),
         StackPtr, SlotSize)
         .setMIFlag(MachineInstr::FrameSetup);
+    if (NeedsWinFPO) {
+      // Debuggers read the copies of the return address and the old frame
+      // pointer. The slot comes before the saved registers.
+      BuildMI(MBB, MBBI, DL, TII.get(X86::SEH_SetFrame))
+          .addImm(FramePtr)
+          .addImm(0)
+          .setMIFlag(MachineInstr::FrameSetup);
+      BuildMI(MBB, MBBI, DL, TII.get(X86::SEH_StackAlloc))
+          .addImm(SlotSize)
+          .setMIFlag(MachineInstr::FrameSetup);
+    }
     if (NeedsDwarfCFI) {
       SmallString<8> CfaExpr;
       raw_svector_ostream OS(CfaExpr);
@@ -2717,7 +2734,7 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
 
   // AfterPop is the position to insert .cfi_restore.
   MachineBasicBlock::iterator AfterPop = MBBI;
-  const bool HasArgBaseSlot = X86FI->getHasArgBaseSlot();
+  const bool HasArgBaseSlot = X86FI->getHasArgBaseSlot() && !IsFunclet;
   if (HasArgBaseSlot) {
     // The slot has the address of the old EBP.
     AfterPop =
