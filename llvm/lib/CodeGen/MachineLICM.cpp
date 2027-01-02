@@ -613,6 +613,9 @@ void MachineLICMImpl::HoistRegionPostRA(MachineLoop *CurLoop) {
       if (MCRegister Reg = TLI.getExceptionSelectorRegister(EH, PersonalityFn))
         for (MCRegUnit Unit : TRI->regunits(Reg))
           RUClobbers.set(static_cast<unsigned>(Unit));
+      // Unwinders may clobber additional registers.
+      if (const uint32_t *Mask = TRI->getCustomEHPadPreservedMask(MF))
+        applyBitsNotInRegMaskToRegUnitsMask(*TRI, RUClobbers, Mask);
     }
 
     GuaranteedToExecute.clear();

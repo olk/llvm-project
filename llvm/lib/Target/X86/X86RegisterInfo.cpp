@@ -501,6 +501,14 @@ X86RegisterInfo::getNoPreservedMask() const {
   return CSR_NoRegs_RegMask;
 }
 
+const uint32_t *
+X86RegisterInfo::getCustomEHPadPreservedMask(const MachineFunction &MF) const {
+  // Unwinders only have to restore the registers that the C calling convention
+  // preserves, even if the exception passes a function that preserves more. The
+  // one of GCC, for example, never restores vector registers.
+  return getCallPreservedMask(MF, CallingConv::C);
+}
+
 const uint32_t *X86RegisterInfo::getFiberSwitchPreservedMask() const {
   return CSR_FiberSwitch_RegMask;
 }
