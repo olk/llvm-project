@@ -1381,7 +1381,7 @@ to 23 and trunk (commit [3a4efaefc258]). The tests used the packages of Ubuntu
   callers.
 
   On Windows, calls of `__chkstk` with `-mcmodel=large` overwrote `r11` as well.
-  See [Large stack frames](#large-stack-frames).
+  See [Calling conventions on x86](#calling-conventions-on-x86).
 
   <details>
   <summary>Test program</summary>
@@ -1489,18 +1489,18 @@ to 23 and trunk (commit [3a4efaefc258]). The tests used the packages of Ubuntu
 
   </details>
 
-### Large stack frames
+### Calling conventions on x86
 
-These bugs concern functions with a large stack frame on x86-64 and i386. Such a
-function needs a register for the size of its frame. On Windows, it also calls a
-function that accesses each page of a frame of 4 KiB or more: `__chkstk`, or
-`___chkstk_ms` with MinGW.
+These bugs concern functions on x86-64 and i386 with an attribute that changes
+the calling convention, for example `preserve_most`, `regcall` or `ms_abi`. Such
+a function has to preserve other registers than an ordinary function, or gets
+its arguments in other registers.
 
 All tested versions have the bugs: Clang 13 to 23 and trunk (commit
 [3a4efaefc258]). The tests used the packages of Ubuntu 22.04 and apt.llvm.org,
 with the package `gcc-mingw-w64-x86-64` for Windows. Clang 13 to 17 only find
 its libraries with the option `-L`. The programs for Windows ran in Wine 10, not
-on Windows.
+on Windows, unless an entry says something else.
 
 - Overwritten `rax`, fixed by commit [914e8fb190ba]
 
@@ -1508,6 +1508,10 @@ on Windows.
   although it has to preserve this register for its caller
   ([pull request 241621]). This happens if the frame has 4 KiB or more on
   Windows, or more than 2 GiB on other systems.
+
+  On Windows, a function with such a frame passes its size in `rax` to another
+  function, which accesses each page of the frame: `__chkstk`, or
+  `___chkstk_ms` with MinGW.
 
   The bug concerns functions with the attributes `preserve_most`,
   `preserve_all`, `no_caller_saved_registers` and `interrupt`, unless they use
@@ -1546,6 +1550,113 @@ on Windows.
   ```
 
   The program should print 1 in both cases.
+
+  </details>
+
+- Wrong caller while a function saves vector registers, fixed by commit
+  [1a30f49bb62d]
+
+  If a program stops while a function saves vector registers, a debugger or a
+  profiler finds a wrong caller, and an unwinder can crash. Programs for Windows
+  use another kind of unwind information and do not have this bug.
+
+  Functions with attributes such as `ms_abi`, `regcall` and `preserve_all` have
+  to preserve vector registers for their callers. They allocate their stack
+  frame and then save these registers there. But if a function had no frame
+  pointer, its unwind information only described the frame after the last of
+  these instructions (`emitPrologue` in
+  `llvm/lib/Target/X86/X86FrameLowering.cpp`). Before that, unwinders took other
+  data of the stack for the return address.
+
+  <details>
+  <summary>Test program</summary>
+
+  ```c
+  /* saves.c */
+  __attribute__((noinline)) void g(void) {
+    __asm__ volatile("");
+  }
+
+  /* The function g may change xmm6 to xmm15, so f has to save them. */
+  __attribute__((ms_abi, noinline)) void f(void) {
+    g();
+  }
+
+  int main(void) {
+    f();
+  }
+  ```
+
+  ```
+  $ clang -g -O2 saves.c
+  $ gdb -batch -ex "break *f" -ex run -ex "stepi 4" -ex bt a.out | grep "#1"
+  #1  0x0000001000000001 in ?? ()
+  ```
+
+  The debugger should show `main`. The wrong address varies.
+
+  </details>
+
+- Overwritten variables with `-mno-stack-arg-probe`, fixed by commit
+  [2256b6b23274]
+
+  On Windows and UEFI, variables of a function can change when an exception or
+  an interrupt occurs ([pull request 241621]).
+
+  This concerns functions with the attributes `preserve_most`, `preserve_all`,
+  `preserve_none`, `regcall`, `sysv_abi` and `interrupt` that call no other
+  function and are compiled with `-mno-stack-arg-probe`. They had a red zone,
+  which means that up to 128 bytes of their variables were below the stack
+  pointer. Linux does not overwrite this memory, but Windows and UEFI can do it.
+  The compiler only checked the calling convention, not the system
+  (`has128ByteRedZone` in `llvm/lib/Target/X86/X86FrameLowering.cpp`). Clang 20,
+  the first version for UEFI, has the bug there even without the option.
+
+  If such a function saves a vector register, the compiler can also stop with the
+  error "offset is not a multiple of 16".
+
+  <details>
+  <summary>Test program</summary>
+
+  ```c
+  /* redzone.c */
+  #include <stdio.h>
+  #include <windows.h>
+
+  /* Continue after the breakpoint. */
+  LONG CALLBACK handler(EXCEPTION_POINTERS *e) {
+    ++e->ContextRecord->Rip;
+    return EXCEPTION_CONTINUE_EXECUTION;
+  }
+
+  __attribute__((preserve_most, noinline)) void f(int *sum) {
+    volatile int a[20];
+    for (int i = 0; i < 20; ++i)
+      a[i] = 1;
+    __debugbreak();
+    *sum = 0;
+    for (int i = 0; i < 20; ++i)
+      *sum += a[i];
+  }
+
+  int main(void) {
+    int sum;
+    AddVectoredExceptionHandler(1, handler);
+    __asm__ volatile("vpcmpeqd %ymm15, %ymm15, %ymm15");
+    f(&sum);
+    printf("%d\n", sum);
+  }
+  ```
+
+  ```
+  $ clang --target=x86_64-w64-mingw32 -O2 -mno-stack-arg-probe redzone.c
+  $ wine a.exe
+  10
+  ```
+
+  The program should print 20. It needs a CPU with AVX, because Wine only
+  overwrites this memory if the program uses AVX registers. Similar programs also
+  showed the bug on Windows Server 2022 and on UEFI firmware in QEMU.
 
   </details>
 
@@ -2072,6 +2183,8 @@ entry, but the program ran in QEMU, with GCC 14.2 and glibc 2.41.
 [914e8fb190ba]: https://github.com/olk/llvm-project/commit/914e8fb190baee384a220259aadc4baf72935eb9
 [dccfe253c0d5]: https://github.com/olk/llvm-project/commit/dccfe253c0d50153f720a1a6ed71f45db7261682
 [1b92292ee0b3]: https://github.com/olk/llvm-project/commit/1b92292ee0b30309257a02c30852b48cb624a79c
+[1a30f49bb62d]: https://github.com/olk/llvm-project/commit/1a30f49bb62d5329d8360161ecbd6009e5a3f6d7
+[2256b6b23274]: https://github.com/olk/llvm-project/commit/2256b6b2327438449ea9a3bee5d8cfe37a28c813
 [3a4efaefc258]: https://github.com/llvm/llvm-project/commit/3a4efaefc258bc34e5b5915f71206e081297e733
 [a24e978b3904]: https://github.com/llvm/llvm-project/commit/a24e978b3904278cdbe16dfcc6da23f1658a04f4
 [6ed5180ed88b]: https://github.com/olk/llvm-project/commit/6ed5180ed88befb1df59978f44e6aac71785b128
