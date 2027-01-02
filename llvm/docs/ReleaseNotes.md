@@ -602,6 +602,12 @@ Makes programs 10x faster by doing Special New Thing.
   `R11` if the register is in use. In frames of more than 2 GiB, `RAX` is
   restored from the right address after the call. The unwind information now
   describes that `EAX` is saved.
+* The unwind information now describes the stack frame before the prologue saves
+  `XMM` registers, so that the caller can be found at these instructions in
+  functions without a frame pointer.
+* Functions no longer use a red zone on Windows and UEFI if they have a calling
+  convention such as `preserve_mostcc`, `x86_regcallcc` or `x86_64_sysvcc`. This
+  concerned functions with the `"no-stack-arg-probe"` attribute.
 
 * Non-temporal stores (`!nontemporal` metadata) now have the same
   memory-ordering semantics as normal stores, as is required by the LLVM IR

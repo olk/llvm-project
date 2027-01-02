@@ -1798,6 +1798,13 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
   `__chkstk` with `-mcmodel=large` no longer overwrite `r11` if it has a value
   (#GH239045), and functions with a frame of more than 2 GiB no longer lose an
   argument in `rax`.
+- Debuggers and profilers now find the caller of a function while the function
+  saves vector registers, as with the attributes `ms_abi`, `regcall` and
+  `preserve_all`. This did not work if the function had no frame pointer.
+- On Windows and UEFI, functions with attributes such as `preserve_most`,
+  `regcall` and `sysv_abi` no longer keep variables below the stack pointer if
+  they are compiled with `-mno-stack-arg-probe`. These systems can overwrite
+  this memory.
 
 #### Arm and AArch64 Support
 
