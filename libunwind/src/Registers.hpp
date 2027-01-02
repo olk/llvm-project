@@ -52,6 +52,33 @@ enum {
   REGISTERS_LOONGARCH,
 };
 
+/// Returns true if functions can save this register, but the library does not
+/// restore it. Some calling conventions of x86 preserve vector registers, for
+/// example. The rules of such registers can be ignored: after an exception,
+/// only the registers that the base ABI preserves have to keep their values.
+inline bool isUnrestoredRegister(int arch, uint64_t dwarfReg) {
+  (void)dwarfReg;
+  switch (arch) {
+#if defined(_LIBUNWIND_TARGET_I386)
+  case REGISTERS_X86:
+    return (dwarfReg >= 21 && dwarfReg <= 28) || // XMM0 to XMM7
+           (dwarfReg >= 93 && dwarfReg <= 100);  // K0 to K7
+#endif
+#if defined(_LIBUNWIND_TARGET_X86_64)
+  case REGISTERS_X86_64:
+    return
+#if !defined(_WIN64)
+        (dwarfReg >= UNW_X86_64_XMM0 && dwarfReg <= UNW_X86_64_XMM15) ||
+#endif
+        (dwarfReg >= 67 && dwarfReg <= 82) ||   // XMM16 to XMM31
+        (dwarfReg >= 118 && dwarfReg <= 125) || // K0 to K7
+        (dwarfReg >= 130 && dwarfReg <= 145);   // R16 to R31
+#endif
+  default:
+    return false;
+  }
+}
+
 #if defined(_LIBUNWIND_TARGET_I386)
 class _LIBUNWIND_HIDDEN Registers_x86;
 extern "C" void __libunwind_Registers_x86_jumpto(Registers_x86 *);

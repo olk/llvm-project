@@ -114,14 +114,20 @@ public:
         savedRegisters[reg].initialStateSaved = true;
       }
     }
+    // The next functions ignore registers that are not in savedRegisters, see
+    // isUnrestoredRegister().
     void setRegister(uint64_t reg, RegisterSavedWhere newLocation,
                      int64_t newValue, PrologInfo &initialState) {
+      if (reg > kMaxRegisterNumber)
+        return;
       checkSaveRegister(reg, initialState);
       savedRegisters[reg].location = newLocation;
       savedRegisters[reg].value = newValue;
     }
     void setRegisterLocation(uint64_t reg, RegisterSavedWhere newLocation,
                              PrologInfo &initialState) {
+      if (reg > kMaxRegisterNumber)
+        return;
       checkSaveRegister(reg, initialState);
       savedRegisters[reg].location = newLocation;
     }
@@ -131,6 +137,8 @@ public:
       savedRegisters[reg].value = newValue;
     }
     void restoreRegisterToInitialState(uint64_t reg, PrologInfo &initialState) {
+      if (reg > kMaxRegisterNumber)
+        return;
       if (savedRegisters[reg].initialStateSaved)
         savedRegisters[reg] = initialState.savedRegisters[reg];
       // else the register still holds its initial state
@@ -485,6 +493,10 @@ bool CFI_Parser<A>::parseFDEInstructions(
       {fdeInfo.fdeInstructions, fdeInfo.fdeStart + fdeInfo.fdeLength,
        static_cast<pint_t>(upToPC) - fdeInfo.pcStart}};
 
+  const auto isMalformedRegister = [arch](uint64_t reg) {
+    return reg > kMaxRegisterNumber && !isUnrestoredRegister(arch, reg);
+  };
+
   for (const auto &info : parseInfoArray) {
     pint_t p = info.instructions;
     pint_t instructionsEnd = info.instructionsEnd;
@@ -540,7 +552,7 @@ bool CFI_Parser<A>::parseFDEInstructions(
         reg = addressSpace.getULEB128(p, instructionsEnd);
         offset = (int64_t)addressSpace.getULEB128(p, instructionsEnd) *
                  cieInfo.dataAlignFactor;
-        if (reg > kMaxRegisterNumber) {
+        if (isMalformedRegister(reg)) {
           _LIBUNWIND_LOG0(
               "malformed DW_CFA_offset_extended DWARF unwind, reg too big");
           return false;
@@ -552,7 +564,7 @@ bool CFI_Parser<A>::parseFDEInstructions(
         break;
       case DW_CFA_restore_extended:
         reg = addressSpace.getULEB128(p, instructionsEnd);
-        if (reg > kMaxRegisterNumber) {
+        if (isMalformedRegister(reg)) {
           _LIBUNWIND_LOG0(
               "malformed DW_CFA_restore_extended DWARF unwind, reg too big");
           return false;
@@ -563,7 +575,7 @@ bool CFI_Parser<A>::parseFDEInstructions(
         break;
       case DW_CFA_undefined:
         reg = addressSpace.getULEB128(p, instructionsEnd);
-        if (reg > kMaxRegisterNumber) {
+        if (isMalformedRegister(reg)) {
           _LIBUNWIND_LOG0(
               "malformed DW_CFA_undefined DWARF unwind, reg too big");
           return false;
@@ -573,7 +585,7 @@ bool CFI_Parser<A>::parseFDEInstructions(
         break;
       case DW_CFA_same_value:
         reg = addressSpace.getULEB128(p, instructionsEnd);
-        if (reg > kMaxRegisterNumber) {
+        if (isMalformedRegister(reg)) {
           _LIBUNWIND_LOG0(
               "malformed DW_CFA_same_value DWARF unwind, reg too big");
           return false;
@@ -588,7 +600,7 @@ bool CFI_Parser<A>::parseFDEInstructions(
       case DW_CFA_register:
         reg = addressSpace.getULEB128(p, instructionsEnd);
         reg2 = addressSpace.getULEB128(p, instructionsEnd);
-        if (reg > kMaxRegisterNumber) {
+        if (isMalformedRegister(reg)) {
           _LIBUNWIND_LOG0(
               "malformed DW_CFA_register DWARF unwind, reg too big");
           return false;
@@ -671,24 +683,24 @@ bool CFI_Parser<A>::parseFDEInstructions(
         break;
       case DW_CFA_expression:
         reg = addressSpace.getULEB128(p, instructionsEnd);
-        if (reg > kMaxRegisterNumber) {
+        if (isMalformedRegister(reg)) {
           _LIBUNWIND_LOG0(
               "malformed DW_CFA_expression DWARF unwind, reg too big");
           return false;
         }
-        results->setRegister(reg, kRegisterAtExpression, (int64_t)p,
-                             initialState);
+        offset = (int64_t)p;
+        results->setRegister(reg, kRegisterAtExpression, offset, initialState);
         length = addressSpace.getULEB128(p, instructionsEnd);
         assert(length < static_cast<pint_t>(~0) && "pointer overflow");
         p += static_cast<pint_t>(length);
         _LIBUNWIND_TRACE_DWARF("DW_CFA_expression(reg=%" PRIu64 ", "
                                "expression=0x%" PRIx64 ", "
                                "length=%" PRIu64 ")\n",
-                               reg, results->savedRegisters[reg].value, length);
+                               reg, offset, length);
         break;
       case DW_CFA_offset_extended_sf:
         reg = addressSpace.getULEB128(p, instructionsEnd);
-        if (reg > kMaxRegisterNumber) {
+        if (isMalformedRegister(reg)) {
           _LIBUNWIND_LOG0(
               "malformed DW_CFA_offset_extended_sf DWARF unwind, reg too big");
           return false;
@@ -724,7 +736,7 @@ bool CFI_Parser<A>::parseFDEInstructions(
         break;
       case DW_CFA_val_offset:
         reg = addressSpace.getULEB128(p, instructionsEnd);
-        if (reg > kMaxRegisterNumber) {
+        if (isMalformedRegister(reg)) {
           _LIBUNWIND_LOG(
               "malformed DW_CFA_val_offset DWARF unwind, reg (%" PRIu64
               ") out of range\n",
@@ -740,7 +752,7 @@ bool CFI_Parser<A>::parseFDEInstructions(
         break;
       case DW_CFA_val_offset_sf:
         reg = addressSpace.getULEB128(p, instructionsEnd);
-        if (reg > kMaxRegisterNumber) {
+        if (isMalformedRegister(reg)) {
           _LIBUNWIND_LOG0(
               "malformed DW_CFA_val_offset_sf DWARF unwind, reg too big");
           return false;
@@ -754,20 +766,20 @@ bool CFI_Parser<A>::parseFDEInstructions(
         break;
       case DW_CFA_val_expression:
         reg = addressSpace.getULEB128(p, instructionsEnd);
-        if (reg > kMaxRegisterNumber) {
+        if (isMalformedRegister(reg)) {
           _LIBUNWIND_LOG0(
               "malformed DW_CFA_val_expression DWARF unwind, reg too big");
           return false;
         }
-        results->setRegister(reg, kRegisterIsExpression, (int64_t)p,
-                             initialState);
+        offset = (int64_t)p;
+        results->setRegister(reg, kRegisterIsExpression, offset, initialState);
         length = addressSpace.getULEB128(p, instructionsEnd);
         assert(length < static_cast<pint_t>(~0) && "pointer overflow");
         p += static_cast<pint_t>(length);
         _LIBUNWIND_TRACE_DWARF("DW_CFA_val_expression(reg=%" PRIu64 ", "
                                "expression=0x%" PRIx64 ", length=%" PRIu64
                                ")\n",
-                               reg, results->savedRegisters[reg].value, length);
+                               reg, offset, length);
         break;
       case DW_CFA_GNU_args_size:
         length = addressSpace.getULEB128(p, instructionsEnd);
@@ -776,7 +788,7 @@ bool CFI_Parser<A>::parseFDEInstructions(
         break;
       case DW_CFA_GNU_negative_offset_extended:
         reg = addressSpace.getULEB128(p, instructionsEnd);
-        if (reg > kMaxRegisterNumber) {
+        if (isMalformedRegister(reg)) {
           _LIBUNWIND_LOG0("malformed DW_CFA_GNU_negative_offset_extended DWARF "
                           "unwind, reg too big");
           return false;
@@ -893,7 +905,7 @@ bool CFI_Parser<A>::parseFDEInstructions(
         switch (opcode & 0xC0) {
         case DW_CFA_offset:
           reg = operand;
-          if (reg > kMaxRegisterNumber) {
+          if (isMalformedRegister(reg)) {
             _LIBUNWIND_LOG("malformed DW_CFA_offset DWARF unwind, reg (%" PRIu64
                            ") out of range",
                            reg);
@@ -912,7 +924,7 @@ bool CFI_Parser<A>::parseFDEInstructions(
           break;
         case DW_CFA_restore:
           reg = operand;
-          if (reg > kMaxRegisterNumber) {
+          if (isMalformedRegister(reg)) {
             _LIBUNWIND_LOG(
                 "malformed DW_CFA_restore DWARF unwind, reg (%" PRIu64
                 ") out of range",

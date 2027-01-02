@@ -380,7 +380,7 @@ int DwarfInstructions<A, R>::stepWithDwarf(
             newRegisters.setRegister(
                 i, getSavedRegister(addressSpace, registers, cfa,
                                     prolog.savedRegisters[i]));
-          else
+          else if (!isUnrestoredRegister(R::getArch(), i))
             return UNW_EBADREG;
         } else if (i == (int)cieInfo.returnAddressRegister) {
             // Leaf function keeps the return address in register and there is no
