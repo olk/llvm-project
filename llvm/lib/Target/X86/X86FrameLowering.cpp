@@ -584,19 +584,18 @@ void X86FrameLowering::emitCalleeSavedFrameMoves(
         // | ebp     |
         // |         |<--ebp
         Offset += 2 * SlotSize;
-        SmallString<64> CfaExpr;
-        CfaExpr.push_back(dwarf::DW_CFA_expression);
-        uint8_t buffer[16];
-        CfaExpr.append(buffer, buffer + encodeULEB128(DwarfReg, buffer));
-        CfaExpr.push_back(2);
-        Register FramePtr = TRI->getFrameRegister(MF);
-        const Register MachineFramePtr =
-            STI.isTarget64BitILP32()
-                ? Register(getX86SubSuperRegister(FramePtr, 64))
-                : FramePtr;
-        unsigned DwarfFramePtr = MRI->getDwarfRegNum(MachineFramePtr, true);
-        CfaExpr.push_back((uint8_t)(dwarf::DW_OP_breg0 + DwarfFramePtr));
-        CfaExpr.append(buffer, buffer + encodeSLEB128(Offset, buffer));
+        unsigned DwarfFramePtr =
+            MRI->getDwarfRegNum(TRI->getFrameRegister(MF), true);
+        SmallString<16> Address;
+        raw_svector_ostream AddressOS(Address);
+        AddressOS << uint8_t(dwarf::DW_OP_breg0 + DwarfFramePtr);
+        encodeSLEB128(Offset, AddressOS);
+        SmallString<16> CfaExpr;
+        raw_svector_ostream OS(CfaExpr);
+        OS << uint8_t(dwarf::DW_CFA_expression);
+        encodeULEB128(DwarfReg, OS);
+        encodeULEB128(Address.size(), OS);
+        OS << Address;
         BuildCFI(MBB, MBBI, DL,
                  MCCFIInstruction::createEscape(nullptr, CfaExpr.str()),
                  MachineInstr::FrameSetup);
