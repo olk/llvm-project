@@ -50,13 +50,6 @@ let Predicates = [HasNDD] in {
   def : Pat<(i16 lea64_iaddr:$src), (EXTRACT_SUBREG (LEA64_16r lea64_16mem:$src), sub_16bit)>;
 }
 
-// Pseudo instruction for lea that prevent optimizer from eliminating
-// the instruction.
-let SchedRW = [WriteLEA], isPseudo = true, hasSideEffects = 1 in {
-  def PLEA32r   : PseudoI<(outs GR32:$dst), (ins anymem:$src), []>;
-  def PLEA64r   : PseudoI<(outs GR64:$dst), (ins anymem:$src), []>;
-}
-
 //===----------------------------------------------------------------------===//
 // MUL/IMUL and DIV/IDIV Instructions
 //

@@ -69,18 +69,20 @@ entry:
 define void @clobber_base() #0 {
 ; CHECK-LABEL: clobber_base:
 ; CHECK:       # %bb.0: # %entry
-; CHECK-NEXT:    leaq {{[0-9]+}}(%rsp), %r10
-; CHECK-NEXT:    .cfi_def_cfa %r10, 0
-; CHECK-NEXT:    andq $-128, %rsp
-; CHECK-NEXT:    pushq -8(%r10)
 ; CHECK-NEXT:    pushq %rbp
+; CHECK-NEXT:    .cfi_def_cfa_offset 16
+; CHECK-NEXT:    .cfi_offset %rbp, -16
 ; CHECK-NEXT:    movq %rsp, %rbp
-; CHECK-NEXT:    .cfi_escape 0x10, 0x06, 0x02, 0x76, 0x00 #
+; CHECK-NEXT:    .cfi_def_cfa_register %rbp
+; CHECK-NEXT:    andq $-128, %rsp
+; CHECK-NEXT:    pushq 8(%rbp)
+; CHECK-NEXT:    pushq (%rbp)
+; CHECK-NEXT:    pushq %rbp
+; CHECK-NEXT:    leaq {{[0-9]+}}(%rsp), %rbp
+; CHECK-NEXT:    .cfi_escape 0x0f, 0x05, 0x76, 0x78, 0x06, 0x23, 0x10 #
 ; CHECK-NEXT:    pushq %rbx
-; CHECK-NEXT:    subq $232, %rsp
-; CHECK-NEXT:    movq %r10, {{[-0-9]+}}(%r{{[sb]}}p) # 8-byte Spill
-; CHECK-NEXT:    .cfi_escape 0x10, 0x03, 0x02, 0x76, 0x78 #
-; CHECK-NEXT:    .cfi_escape 0x0f, 0x04, 0x76, 0x88, 0x7f, 0x06 #
+; CHECK-NEXT:    subq $96, %rsp
+; CHECK-NEXT:    .cfi_escape 0x10, 0x03, 0x02, 0x76, 0x70 #
 ; CHECK-NEXT:    callq helper@PLT
 ; CHECK-NEXT:    movq %rsp, %rcx
 ; CHECK-NEXT:    movl %eax, %eax
@@ -99,12 +101,13 @@ define void @clobber_base() #0 {
 ; CHECK-NEXT:    movl %edx, -112(%rbp)
 ; CHECK-NEXT:    #NO_APP
 ; CHECK-NEXT:    movl $0, (%rcx,%rax)
-; CHECK-NEXT:    movq {{[-0-9]+}}(%r{{[sb]}}p), %r10 # 8-byte Reload
-; CHECK-NEXT:    leaq -8(%rbp), %rsp
+; CHECK-NEXT:    leaq -16(%rbp), %rsp
 ; CHECK-NEXT:    popq %rbx
+; CHECK-NEXT:    .cfi_restore %rbx
+; CHECK-NEXT:    movq -8(%rbp), %rsp
+; CHECK-NEXT:    .cfi_def_cfa %rsp, 16
 ; CHECK-NEXT:    popq %rbp
-; CHECK-NEXT:    leaq -8(%r10), %rsp
-; CHECK-NEXT:    .cfi_def_cfa %rsp, 8
+; CHECK-NEXT:    .cfi_def_cfa_offset 8
 ; CHECK-NEXT:    retq
 ;
 ; X32ABI-LABEL: clobber_base:
@@ -160,15 +163,19 @@ entry:
 define x86_regcallcc void @clobber_baseptr_argptr(i32 %param1, i32 %param2, i32 %param3, i32 %param4, i32 %param5, i32 %param6, i32 %param7, i32 %param8, i32 %param9, i32 %param10, i32 %param11, i32 %param12) #0 {
 ; CHECK-LABEL: clobber_baseptr_argptr:
 ; CHECK:       # %bb.0: # %entry
-; CHECK-NEXT:    leaq {{[0-9]+}}(%rsp), %r10
-; CHECK-NEXT:    .cfi_def_cfa %r10, 0
-; CHECK-NEXT:    andq $-128, %rsp
-; CHECK-NEXT:    pushq -8(%r10)
 ; CHECK-NEXT:    pushq %rbp
+; CHECK-NEXT:    .cfi_def_cfa_offset 16
+; CHECK-NEXT:    .cfi_offset %rbp, -16
 ; CHECK-NEXT:    movq %rsp, %rbp
-; CHECK-NEXT:    .cfi_escape 0x10, 0x06, 0x02, 0x76, 0x00 #
+; CHECK-NEXT:    .cfi_def_cfa_register %rbp
+; CHECK-NEXT:    andq $-128, %rsp
+; CHECK-NEXT:    pushq 8(%rbp)
+; CHECK-NEXT:    pushq (%rbp)
+; CHECK-NEXT:    pushq %rbp
+; CHECK-NEXT:    leaq {{[0-9]+}}(%rsp), %rbp
+; CHECK-NEXT:    .cfi_escape 0x0f, 0x05, 0x76, 0x78, 0x06, 0x23, 0x10 #
 ; CHECK-NEXT:    pushq %rbx
-; CHECK-NEXT:    subq $360, %rsp # imm = 0x168
+; CHECK-NEXT:    subq $224, %rsp
 ; CHECK-NEXT:    movaps %xmm15, {{[-0-9]+}}(%r{{[sb]}}p) # 16-byte Spill
 ; CHECK-NEXT:    movaps %xmm14, {{[-0-9]+}}(%r{{[sb]}}p) # 16-byte Spill
 ; CHECK-NEXT:    movaps %xmm13, {{[-0-9]+}}(%r{{[sb]}}p) # 16-byte Spill
@@ -177,8 +184,7 @@ define x86_regcallcc void @clobber_baseptr_argptr(i32 %param1, i32 %param2, i32 
 ; CHECK-NEXT:    movaps %xmm10, {{[-0-9]+}}(%r{{[sb]}}p) # 16-byte Spill
 ; CHECK-NEXT:    movaps %xmm9, {{[-0-9]+}}(%r{{[sb]}}p) # 16-byte Spill
 ; CHECK-NEXT:    movaps %xmm8, {{[-0-9]+}}(%r{{[sb]}}p) # 16-byte Spill
-; CHECK-NEXT:    movq %r10, {{[-0-9]+}}(%r{{[sb]}}p) # 8-byte Spill
-; CHECK-NEXT:    .cfi_escape 0x10, 0x03, 0x02, 0x76, 0x78 #
+; CHECK-NEXT:    .cfi_escape 0x10, 0x03, 0x02, 0x76, 0x70 #
 ; CHECK-NEXT:    .cfi_escape 0x10, 0x19, 0x03, 0x76, 0xf0, 0x7e #
 ; CHECK-NEXT:    .cfi_escape 0x10, 0x1a, 0x03, 0x76, 0x80, 0x7f #
 ; CHECK-NEXT:    .cfi_escape 0x10, 0x1b, 0x03, 0x76, 0x90, 0x7f #
@@ -187,8 +193,8 @@ define x86_regcallcc void @clobber_baseptr_argptr(i32 %param1, i32 %param2, i32 
 ; CHECK-NEXT:    .cfi_escape 0x10, 0x1e, 0x02, 0x76, 0x40 #
 ; CHECK-NEXT:    .cfi_escape 0x10, 0x1f, 0x02, 0x76, 0x50 #
 ; CHECK-NEXT:    .cfi_escape 0x10, 0x20, 0x02, 0x76, 0x60 #
-; CHECK-NEXT:    .cfi_escape 0x0f, 0x04, 0x76, 0x88, 0x7e, 0x06 #
-; CHECK-NEXT:    movl (%r10), %r14d
+; CHECK-NEXT:    movq {{[-0-9]+}}(%r{{[sb]}}p), %rax # 8-byte Reload
+; CHECK-NEXT:    movl 16(%rax), %r14d
 ; CHECK-NEXT:    callq helper@PLT
 ; CHECK-NEXT:    movq %rsp, %rcx
 ; CHECK-NEXT:    movl %eax, %eax
@@ -218,12 +224,21 @@ define x86_regcallcc void @clobber_baseptr_argptr(i32 %param1, i32 %param2, i32 
 ; CHECK-NEXT:    movaps {{[-0-9]+}}(%r{{[sb]}}p), %xmm13 # 16-byte Reload
 ; CHECK-NEXT:    movaps {{[-0-9]+}}(%r{{[sb]}}p), %xmm14 # 16-byte Reload
 ; CHECK-NEXT:    movaps {{[-0-9]+}}(%r{{[sb]}}p), %xmm15 # 16-byte Reload
-; CHECK-NEXT:    movq {{[-0-9]+}}(%r{{[sb]}}p), %r10 # 8-byte Reload
-; CHECK-NEXT:    leaq -8(%rbp), %rsp
+; CHECK-NEXT:    leaq -16(%rbp), %rsp
 ; CHECK-NEXT:    popq %rbx
+; CHECK-NEXT:    .cfi_restore %rbx
+; CHECK-NEXT:    .cfi_restore %xmm8
+; CHECK-NEXT:    .cfi_restore %xmm9
+; CHECK-NEXT:    .cfi_restore %xmm10
+; CHECK-NEXT:    .cfi_restore %xmm11
+; CHECK-NEXT:    .cfi_restore %xmm12
+; CHECK-NEXT:    .cfi_restore %xmm13
+; CHECK-NEXT:    .cfi_restore %xmm14
+; CHECK-NEXT:    .cfi_restore %xmm15
+; CHECK-NEXT:    movq -8(%rbp), %rsp
+; CHECK-NEXT:    .cfi_def_cfa %rsp, 16
 ; CHECK-NEXT:    popq %rbp
-; CHECK-NEXT:    leaq -8(%r10), %rsp
-; CHECK-NEXT:    .cfi_def_cfa %rsp, 8
+; CHECK-NEXT:    .cfi_def_cfa_offset 8
 ; CHECK-NEXT:    retq
 ;
 ; X32ABI-LABEL: clobber_baseptr_argptr:
@@ -310,14 +325,16 @@ entry:
 define void @vmw_host_printf(ptr %fmt, ...) nounwind {
 ; CHECK-LABEL: vmw_host_printf:
 ; CHECK:       # %bb.0: # %entry
-; CHECK-NEXT:    leaq {{[0-9]+}}(%rsp), %r10
-; CHECK-NEXT:    andq $-16, %rsp
-; CHECK-NEXT:    pushq -8(%r10)
 ; CHECK-NEXT:    pushq %rbp
 ; CHECK-NEXT:    movq %rsp, %rbp
+; CHECK-NEXT:    andq $-16, %rsp
+; CHECK-NEXT:    pushq 8(%rbp)
+; CHECK-NEXT:    pushq (%rbp)
+; CHECK-NEXT:    pushq %rbp
+; CHECK-NEXT:    leaq {{[0-9]+}}(%rsp), %rbp
 ; CHECK-NEXT:    pushq %rbx
-; CHECK-NEXT:    subq $200, %rsp
-; CHECK-NEXT:    movq %r10, {{[-0-9]+}}(%r{{[sb]}}p) # 8-byte Spill
+; CHECK-NEXT:    subq $192, %rsp
+; CHECK-NEXT:    movq {{[-0-9]+}}(%r{{[sb]}}p), %rdi # 8-byte Reload
 ; CHECK-NEXT:    movq %rsi, -184(%rbp)
 ; CHECK-NEXT:    movq %rdx, -176(%rbp)
 ; CHECK-NEXT:    movq %rcx, -168(%rbp)
@@ -337,7 +354,7 @@ define void @vmw_host_printf(ptr %fmt, ...) nounwind {
 ; CHECK-NEXT:  .LBB3_2: # %entry
 ; CHECK-NEXT:    leaq -192(%rbp), %rax
 ; CHECK-NEXT:    movq %rax, (%rax)
-; CHECK-NEXT:    leaq (%r10), %rax
+; CHECK-NEXT:    leaq 16(%rdi), %rax
 ; CHECK-NEXT:    movq %rax, (%rax)
 ; CHECK-NEXT:    movl $48, (%rax)
 ; CHECK-NEXT:    movl $8, (%rax)
@@ -346,11 +363,10 @@ define void @vmw_host_printf(ptr %fmt, ...) nounwind {
 ; CHECK-NEXT:    xorl %ecx, %ecx
 ; CHECK-NEXT:    #APP
 ; CHECK-NEXT:    #NO_APP
-; CHECK-NEXT:    movq {{[-0-9]+}}(%r{{[sb]}}p), %r10 # 8-byte Reload
-; CHECK-NEXT:    leaq -8(%rbp), %rsp
+; CHECK-NEXT:    leaq -16(%rbp), %rsp
 ; CHECK-NEXT:    popq %rbx
+; CHECK-NEXT:    movq -8(%rbp), %rsp
 ; CHECK-NEXT:    popq %rbp
-; CHECK-NEXT:    leaq -8(%r10), %rsp
 ; CHECK-NEXT:    retq
 ;
 ; X32ABI-LABEL: vmw_host_printf:

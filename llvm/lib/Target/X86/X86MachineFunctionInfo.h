@@ -183,7 +183,10 @@ class X86MachineFunctionInfo : public MachineFunctionInfo {
   /// the CFA instead of the stack pointer.
   bool HasCFIAdjustCfa = false;
 
-  MachineInstr *StackPtrSaveMI = nullptr;
+  /// True if the prologue saves the address of the arguments in the slot below
+  /// the frame pointer. The frame pointer then points to the realigned stack,
+  /// and the function has no base pointer.
+  bool HasArgBaseSlot = false;
 
   std::optional<int> SwiftAsyncContextFrameIdx;
 
@@ -329,8 +332,8 @@ public:
   bool hasCFIAdjustCfa() const { return HasCFIAdjustCfa; }
   void setHasCFIAdjustCfa(bool v) { HasCFIAdjustCfa = v; }
 
-  void setStackPtrSaveMI(MachineInstr *MI) { StackPtrSaveMI = MI; }
-  MachineInstr *getStackPtrSaveMI() const { return StackPtrSaveMI; }
+  bool getHasArgBaseSlot() const { return HasArgBaseSlot; }
+  void setHasArgBaseSlot(bool v) { HasArgBaseSlot = v; }
 
   std::optional<int> getSwiftAsyncContextFrameIdx() const {
     return SwiftAsyncContextFrameIdx;

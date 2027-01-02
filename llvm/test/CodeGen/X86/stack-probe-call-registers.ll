@@ -257,44 +257,47 @@ define coldcc void @coldcc_saves_r11() "probe-stack"="__probestack" {
   ret void
 }
 
-; On Linux, R11 is the address of the arguments on the stack. The prologue saves
-; it after the call.
+; The inline assembly overwrites the base pointer. On Linux, the prologue then
+; saves the address of the arguments, but does not use R11 for that. R10 is an
+; argument.
 define i64 @argument_base(ptr nest %n, i64 %size) "probe-stack"="__probestack" {
 ; LINUX-LABEL: argument_base:
 ; LINUX:       # %bb.0:
-; LINUX-NEXT:    leaq {{[0-9]+}}(%rsp), %r11
-; LINUX-NEXT:    .cfi_def_cfa %r11, 0
-; LINUX-NEXT:    andq $-64, %rsp
-; LINUX-NEXT:    pushq -8(%r11)
 ; LINUX-NEXT:    pushq %rbp
+; LINUX-NEXT:    .cfi_def_cfa_offset 16
+; LINUX-NEXT:    .cfi_offset %rbp, -16
 ; LINUX-NEXT:    movq %rsp, %rbp
-; LINUX-NEXT:    .cfi_escape 0x10, 0x06, 0x02, 0x76, 0x00 #
+; LINUX-NEXT:    .cfi_def_cfa_register %rbp
+; LINUX-NEXT:    andq $-64, %rsp
+; LINUX-NEXT:    pushq 8(%rbp)
+; LINUX-NEXT:    pushq (%rbp)
+; LINUX-NEXT:    pushq %rbp
+; LINUX-NEXT:    leaq {{[0-9]+}}(%rsp), %rbp
+; LINUX-NEXT:    .cfi_escape 0x0f, 0x05, 0x76, 0x78, 0x06, 0x23, 0x10 #
 ; LINUX-NEXT:    pushq %rbx
-; LINUX-NEXT:    movl $5032, %eax # imm = 0x13A8
-; LINUX-NEXT:    movabsq $__probestack, %rcx
-; LINUX-NEXT:    callq *%rcx
+; LINUX-NEXT:    movl $5024, %eax # imm = 0x13A0
+; LINUX-NEXT:    movabsq $__probestack, %r11
+; LINUX-NEXT:    callq *%r11
 ; LINUX-NEXT:    subq %rax, %rsp
-; LINUX-NEXT:    movq %r11, {{[-0-9]+}}(%r{{[sb]}}p) # 8-byte Spill
-; LINUX-NEXT:    .cfi_escape 0x10, 0x03, 0x02, 0x76, 0x78 #
-; LINUX-NEXT:    .cfi_escape 0x0f, 0x03, 0x76, 0x70, 0x06 #
+; LINUX-NEXT:    .cfi_escape 0x10, 0x03, 0x02, 0x76, 0x70 #
 ; LINUX-NEXT:    leaq -5040(%rbp), %rax
 ; LINUX-NEXT:    #APP
 ; LINUX-NEXT:    #NO_APP
 ; LINUX-NEXT:    leaq 15(%rdi), %rax
 ; LINUX-NEXT:    andq $-16, %rax
-; LINUX-NEXT:    movabsq $__probestack, %r11
 ; LINUX-NEXT:    callq *%r11
 ; LINUX-NEXT:    subq %rax, %rsp
 ; LINUX-NEXT:    movq %rsp, %rax
 ; LINUX-NEXT:    #APP
 ; LINUX-NEXT:    #NO_APP
 ; LINUX-NEXT:    movq (%r10), %rax
-; LINUX-NEXT:    movq {{[-0-9]+}}(%r{{[sb]}}p), %r11 # 8-byte Reload
-; LINUX-NEXT:    leaq -8(%rbp), %rsp
+; LINUX-NEXT:    leaq -16(%rbp), %rsp
 ; LINUX-NEXT:    popq %rbx
+; LINUX-NEXT:    .cfi_restore %rbx
+; LINUX-NEXT:    movq -8(%rbp), %rsp
+; LINUX-NEXT:    .cfi_def_cfa %rsp, 16
 ; LINUX-NEXT:    popq %rbp
-; LINUX-NEXT:    leaq -8(%r11), %rsp
-; LINUX-NEXT:    .cfi_def_cfa %rsp, 8
+; LINUX-NEXT:    .cfi_def_cfa_offset 8
 ; LINUX-NEXT:    retq
 ;
 ; WINDOWS-LABEL: argument_base:

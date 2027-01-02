@@ -771,31 +771,33 @@ call:
   ret void
 }
 
-; The inline assembly overwrites the base pointer. The function then accesses
-; its arguments through a register, and realigns the stack first.
+; The inline assembly overwrites the base pointer. The function then saves the
+; address of its arguments, and realigns the stack first.
 define void @realigned_base_pointer_clobber(ptr %arg, i32 %size) "split-stack" {
 ; X64-LABEL: realigned_base_pointer_clobber:
 ; X64:       # %bb.0:
-; X64-NEXT:    leaq -4088(%rsp), %r11
+; X64-NEXT:    leaq -3064(%rsp), %r11
 ; X64-NEXT:    cmpq %fs:112, %r11
 ; X64-NEXT:    jbe .LBB3_1
 ; X64-NEXT:  .LBB3_2:
-; X64-NEXT:    leaq 8(%rsp), %r10
-; X64-NEXT:    .cfi_def_cfa %r10, 0
-; X64-NEXT:    andq $-1024, %rsp # imm = 0xFC00
-; X64-NEXT:    pushq -8(%r10)
 ; X64-NEXT:    pushq %rbp
+; X64-NEXT:    .cfi_def_cfa_offset 16
+; X64-NEXT:    .cfi_offset %rbp, -16
 ; X64-NEXT:    movq %rsp, %rbp
-; X64-NEXT:    .cfi_escape 0x10, 0x06, 0x02, 0x76, 0x00 #
+; X64-NEXT:    .cfi_def_cfa_register %rbp
+; X64-NEXT:    andq $-1024, %rsp # imm = 0xFC00
+; X64-NEXT:    pushq 8(%rbp)
+; X64-NEXT:    pushq (%rbp)
+; X64-NEXT:    pushq %rbp
+; X64-NEXT:    leaq 8(%rsp), %rbp
+; X64-NEXT:    .cfi_escape 0x0f, 0x05, 0x76, 0x78, 0x06, 0x23, 0x10 #
 ; X64-NEXT:    pushq %r15
 ; X64-NEXT:    pushq %r14
 ; X64-NEXT:    pushq %rbx
-; X64-NEXT:    subq $2008, %rsp # imm = 0x7D8
-; X64-NEXT:    movq %r10, -1016(%rbp) # 8-byte Spill
-; X64-NEXT:    .cfi_escape 0x10, 0x03, 0x02, 0x76, 0x68 #
-; X64-NEXT:    .cfi_escape 0x10, 0x0e, 0x02, 0x76, 0x70 #
-; X64-NEXT:    .cfi_escape 0x10, 0x0f, 0x02, 0x76, 0x78 #
-; X64-NEXT:    .cfi_escape 0x0f, 0x04, 0x76, 0x88, 0x78, 0x06 #
+; X64-NEXT:    subq $976, %rsp # imm = 0x3D0
+; X64-NEXT:    .cfi_escape 0x10, 0x03, 0x02, 0x76, 0x60 #
+; X64-NEXT:    .cfi_escape 0x10, 0x0e, 0x02, 0x76, 0x68 #
+; X64-NEXT:    .cfi_escape 0x10, 0x0f, 0x02, 0x76, 0x70 #
 ; X64-NEXT:    movq %rdi, %r14
 ; X64-NEXT:    movq %rsp, %r15
 ; X64-NEXT:    movl %esi, %edi
@@ -821,21 +823,21 @@ define void @realigned_base_pointer_clobber(ptr %arg, i32 %size) "split-stack" {
 ; X64-NEXT:    callq dummy_use@PLT
 ; X64-NEXT:    movq %r14, %rdi
 ; X64-NEXT:    callq dummy_use@PLT
-; X64-NEXT:    movq -1016(%rbp), %r10 # 8-byte Reload
-; X64-NEXT:    leaq -24(%rbp), %rsp
+; X64-NEXT:    leaq -32(%rbp), %rsp
 ; X64-NEXT:    popq %rbx
 ; X64-NEXT:    popq %r14
 ; X64-NEXT:    popq %r15
-; X64-NEXT:    popq %rbp
-; X64-NEXT:    leaq -8(%r10), %rsp
-; X64-NEXT:    .cfi_def_cfa %rsp, 8
-; X64-NEXT:    retq
-; X64-NEXT:  .LBB3_1:
 ; X64-NEXT:    .cfi_restore %rbx
-; X64-NEXT:    .cfi_restore %rbp
 ; X64-NEXT:    .cfi_restore %r14
 ; X64-NEXT:    .cfi_restore %r15
-; X64-NEXT:    movl $4088, %r10d # imm = 0xFF8
+; X64-NEXT:    movq -8(%rbp), %rsp
+; X64-NEXT:    .cfi_def_cfa %rsp, 16
+; X64-NEXT:    popq %rbp
+; X64-NEXT:    .cfi_def_cfa_offset 8
+; X64-NEXT:    retq
+; X64-NEXT:  .LBB3_1:
+; X64-NEXT:    .cfi_restore %rbp
+; X64-NEXT:    movl $3064, %r10d # imm = 0xBF8
 ; X64-NEXT:    movl $0, %r11d
 ; X64-NEXT:    callq __morestack
 ; X64-NEXT:    retq
@@ -843,28 +845,31 @@ define void @realigned_base_pointer_clobber(ptr %arg, i32 %size) "split-stack" {
 ;
 ; X86-LABEL: realigned_base_pointer_clobber:
 ; X86:       # %bb.0:
-; X86-NEXT:    leal -4108(%esp), %ecx
+; X86-NEXT:    leal -3084(%esp), %ecx
 ; X86-NEXT:    cmpl %gs:48, %ecx
 ; X86-NEXT:    jbe .LBB3_1
 ; X86-NEXT:  .LBB3_2:
-; X86-NEXT:    leal 4(%esp), %ecx
-; X86-NEXT:    .cfi_def_cfa %ecx, 0
-; X86-NEXT:    andl $-1024, %esp # imm = 0xFC00
-; X86-NEXT:    pushl -4(%ecx)
 ; X86-NEXT:    pushl %ebp
+; X86-NEXT:    .cfi_def_cfa_offset 8
+; X86-NEXT:    .cfi_offset %ebp, -8
 ; X86-NEXT:    movl %esp, %ebp
-; X86-NEXT:    .cfi_escape 0x10, 0x05, 0x02, 0x75, 0x00 #
+; X86-NEXT:    .cfi_def_cfa_register %ebp
+; X86-NEXT:    andl $-1024, %esp # imm = 0xFC00
+; X86-NEXT:    pushl 4(%ebp)
+; X86-NEXT:    pushl (%ebp)
+; X86-NEXT:    pushl %ebp
+; X86-NEXT:    leal 4(%esp), %ebp
+; X86-NEXT:    .cfi_escape 0x0f, 0x05, 0x75, 0x7c, 0x06, 0x23, 0x08 #
 ; X86-NEXT:    pushl %ebx
 ; X86-NEXT:    pushl %edi
 ; X86-NEXT:    pushl %esi
-; X86-NEXT:    subl $2028, %esp # imm = 0x7EC
-; X86-NEXT:    movl %ecx, -1020(%ebp) # 4-byte Spill
-; X86-NEXT:    .cfi_escape 0x10, 0x06, 0x02, 0x75, 0x74 #
-; X86-NEXT:    .cfi_escape 0x10, 0x07, 0x02, 0x75, 0x78 #
-; X86-NEXT:    .cfi_escape 0x10, 0x03, 0x02, 0x75, 0x7c #
-; X86-NEXT:    .cfi_escape 0x0f, 0x04, 0x75, 0x84, 0x78, 0x06 #
-; X86-NEXT:    movl (%ecx), %ebx
-; X86-NEXT:    movl 4(%ecx), %eax
+; X86-NEXT:    subl $1000, %esp # imm = 0x3E8
+; X86-NEXT:    .cfi_escape 0x10, 0x06, 0x02, 0x75, 0x70 #
+; X86-NEXT:    .cfi_escape 0x10, 0x07, 0x02, 0x75, 0x74 #
+; X86-NEXT:    .cfi_escape 0x10, 0x03, 0x02, 0x75, 0x78 #
+; X86-NEXT:    movl -4(%ebp), %eax # 4-byte Reload
+; X86-NEXT:    movl 8(%eax), %ebx
+; X86-NEXT:    movl 12(%eax), %eax
 ; X86-NEXT:    movl %esp, %edi
 ; X86-NEXT:    addl $15, %eax
 ; X86-NEXT:    andl $-16, %eax
@@ -893,24 +898,23 @@ define void @realigned_base_pointer_clobber(ptr %arg, i32 %size) "split-stack" {
 ; X86-NEXT:    calll dummy_use@PLT
 ; X86-NEXT:    movl %ebx, (%esp)
 ; X86-NEXT:    calll dummy_use@PLT
-; X86-NEXT:    addl $16, %esp
-; X86-NEXT:    movl -1020(%ebp), %ecx # 4-byte Reload
-; X86-NEXT:    leal -12(%ebp), %esp
+; X86-NEXT:    leal -16(%ebp), %esp
 ; X86-NEXT:    popl %esi
 ; X86-NEXT:    popl %edi
 ; X86-NEXT:    popl %ebx
-; X86-NEXT:    popl %ebp
-; X86-NEXT:    leal -4(%ecx), %esp
-; X86-NEXT:    .cfi_def_cfa %esp, 4
-; X86-NEXT:    retl
-; X86-NEXT:  .LBB3_1:
-; X86-NEXT:    .cfi_restore %ebx
-; X86-NEXT:    .cfi_restore %ebp
 ; X86-NEXT:    .cfi_restore %esi
 ; X86-NEXT:    .cfi_restore %edi
+; X86-NEXT:    .cfi_restore %ebx
+; X86-NEXT:    movl -4(%ebp), %esp
+; X86-NEXT:    .cfi_def_cfa %esp, 8
+; X86-NEXT:    popl %ebp
+; X86-NEXT:    .cfi_def_cfa_offset 4
+; X86-NEXT:    retl
+; X86-NEXT:  .LBB3_1:
+; X86-NEXT:    .cfi_restore %ebp
 ; X86-NEXT:    pushl $8
 ; X86-NEXT:    .cfi_def_cfa_offset 8
-; X86-NEXT:    pushl $4140 # imm = 0x102C
+; X86-NEXT:    pushl $3116 # imm = 0xC2C
 ; X86-NEXT:    .cfi_def_cfa_offset 12
 ; X86-NEXT:    calll __morestack
 ; X86-NEXT:    .cfi_def_cfa_offset 4

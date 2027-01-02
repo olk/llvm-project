@@ -577,7 +577,7 @@ void X86FrameLowering::emitCalleeSavedFrameMoves(
     unsigned DwarfReg = MRI->getDwarfRegNum(Reg, true);
 
     if (IsPrologue) {
-      if (X86FI->getStackPtrSaveMI()) {
+      if (X86FI->getHasArgBaseSlot()) {
         // +2*SlotSize because there is return address and ebp at the bottom
         // of the stack.
         // | retaddr |
@@ -607,30 +607,6 @@ void X86FrameLowering::emitCalleeSavedFrameMoves(
       BuildCFI(MBB, MBBI, DL,
                MCCFIInstruction::createRestore(nullptr, DwarfReg));
     }
-  }
-  if (auto *MI = X86FI->getStackPtrSaveMI()) {
-    int FI = MI->getOperand(1).getIndex();
-    int64_t Offset = MFI.getObjectOffset(FI) + 2 * SlotSize;
-    SmallString<64> CfaExpr;
-    Register FramePtr = TRI->getFrameRegister(MF);
-    const Register MachineFramePtr =
-        STI.isTarget64BitILP32()
-            ? Register(getX86SubSuperRegister(FramePtr, 64))
-            : FramePtr;
-    unsigned DwarfFramePtr = MRI->getDwarfRegNum(MachineFramePtr, true);
-    CfaExpr.push_back((uint8_t)(dwarf::DW_OP_breg0 + DwarfFramePtr));
-    uint8_t buffer[16];
-    CfaExpr.append(buffer, buffer + encodeSLEB128(Offset, buffer));
-    CfaExpr.push_back(dwarf::DW_OP_deref);
-
-    SmallString<64> DefCfaExpr;
-    DefCfaExpr.push_back(dwarf::DW_CFA_def_cfa_expression);
-    DefCfaExpr.append(buffer, buffer + encodeSLEB128(CfaExpr.size(), buffer));
-    DefCfaExpr.append(CfaExpr.str());
-    // DW_CFA_def_cfa_expression: DW_OP_breg5 offset, DW_OP_deref
-    BuildCFI(MBB, MBBI, DL,
-             MCCFIInstruction::createEscape(nullptr, DefCfaExpr.str()),
-             MachineInstr::FrameSetup);
   }
 }
 
@@ -807,19 +783,16 @@ static MCRegister findProbeLoopRegister(const MachineBasicBlock &MBB,
 /// Returns a register for the address of the function that probes the stack, or
 /// no register if all of them are in use. The prologue calls this function in
 /// front of \p MBBI.
-static MCRegister findProbeCallRegister(const MachineBasicBlock &MBB,
-                                        MachineBasicBlock::const_iterator MBBI,
-                                        const X86MachineFunctionInfo &X86FI) {
-  // The size of the frame is in RAX. emitPrologue reads two other registers
-  // after the call, but these instructions are not there yet: the one with the
-  // address of the arguments, and the one with the frame of the parent function
-  // of a funclet.
-  const MachineInstr *ArgBase = X86FI.getStackPtrSaveMI();
+static MCRegister
+findProbeCallRegister(const MachineBasicBlock &MBB,
+                      MachineBasicBlock::const_iterator MBBI) {
+  // The size of the frame is in RAX. In a funclet, emitPrologue reads another
+  // register after the call, the one with the frame of the parent function. But
+  // this instruction is not there yet.
   SmallVector<MCPhysReg, 8> Regs;
   for (MCPhysReg Reg : {X86::R11, X86::R10, X86::RCX, X86::RDX, X86::RSI,
                         X86::RDI, X86::R8, X86::R9})
-    if (!(ArgBase && ArgBase->getOperand(0).getReg() == Reg) &&
-        !(MBB.isEHFuncletEntry() && MBB.isLiveIn(Reg)))
+    if (!(MBB.isEHFuncletEntry() && MBB.isLiveIn(Reg)))
       Regs.push_back(Reg);
   return findFreeRegister(MBB, MBBI, Regs);
 }
@@ -1391,8 +1364,7 @@ void X86FrameLowering::emitStackProbeCall(
     // prologue, R11 and all other registers may be in use.
     MCRegister CallReg = X86::R11;
     if (InProlog)
-      CallReg = findProbeCallRegister(MBB, MBBI,
-                                      *MF.getInfo<X86MachineFunctionInfo>());
+      CallReg = findProbeCallRegister(MBB, MBBI);
     if (!CallReg) {
       SaveCallReg = true;
       CallReg = X86::R11;
@@ -1501,10 +1473,10 @@ uint64_t X86FrameLowering::getMaxStackUse(const MachineFunction &MF) const {
 
   // To realign the stack, emitPrologue rounds the stack pointer down, and the
   // size of what it allocates below it up. Both skip less than the alignment.
-  // If the function accesses its arguments through a register of their own, it
-  // also realigns the stack, and copies the return address.
+  // If the function saves the address of its arguments, it also realigns the
+  // stack, and pushes two more registers.
   if (TRI->hasStackRealignment(MF) ||
-      MF.getInfo<X86MachineFunctionInfo>()->getStackPtrSaveMI())
+      MF.getInfo<X86MachineFunctionInfo>()->getHasArgBaseSlot())
     Size += 2 * calculateMaxStackAlign(MF);
 
   // Without a reserved call frame, the stack size does not include the
@@ -1652,6 +1624,19 @@ static uint64_t getUnusedLocalAreaPadding(const MachineFrameInfo &MFI) {
       .seh_pushreg %rpb
       mov  %rsp, %rbp
       .cfi_def_cfa_register %rbp
+  ; or, if %rbp points to the realigned stack, and the address of the arguments
+  ; is in the stack frame (see X86ArgumentStackSlotRebase.cpp)
+      push  %rbp
+      .cfi_def_cfa_offset 16
+      .cfi_offset %rbp, -16
+      mov  %rsp, %rbp
+      .cfi_def_cfa_register %rbp
+      and  $MASK, %rsp
+      push  8(%rbp)         ; copies of the return address and the old %rbp,
+      push  (%rbp)          ; for debuggers that follow the frame pointers
+      push  %rbp            ; the arguments are 16 bytes above this address
+      lea  8(%rsp), %rbp
+      .cfi_escape           ; the CFA is *(%rbp - 8) + 16
 
   ; Spill general-purpose registers
   [for all callee-saved GPRs]
@@ -1777,46 +1762,60 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   // Debug location must be unknown since the first debug location is used
   // to determine the end of the prologue.
   DebugLoc DL;
-  Register ArgBaseReg;
+  const bool HasArgBaseSlot = X86FI->getHasArgBaseSlot();
 
-  // Emit extra prolog for argument stack slot reference.
-  if (auto *MI = X86FI->getStackPtrSaveMI()) {
-    // MI is lea instruction that created in X86ArgumentStackSlotPass.
-    // Creat extra prolog for stack realignment.
-    ArgBaseReg = MI->getOperand(0).getReg();
-    // MI also defines ArgBaseReg. Move it in front of the prologue, so that it
-    // does not hide that ArgBaseReg is live there.
-    if (MBBI == MI->getIterator())
-      ++MBBI;
-    MBB.splice(MBB.begin(), &MBB, MI->getIterator());
-    // leal    4(%esp), %basereg
-    // .cfi_def_cfa %basereg, 0
-    // andl    $-128, %esp
-    // pushl   -4(%basereg)
-    BuildMI(MBB, MBBI, DL, TII.get(Is64Bit ? X86::LEA64r : X86::LEA32r),
-            ArgBaseReg)
-        .addUse(StackPtr)
-        .addImm(1)
-        .addUse(X86::NoRegister)
-        .addImm(SlotSize)
-        .addUse(X86::NoRegister)
+  // Save the address of the arguments, and set up the frame pointer. At this
+  // point, no other register is free: they can contain arguments, or values
+  // that the function has to preserve.
+  if (HasArgBaseSlot) {
+    const unsigned PushMem = Is64Bit ? X86::PUSH64rmm : X86::PUSH32rmm;
+    const unsigned DwarfFramePtr = TRI->getDwarfRegNum(FramePtr, true);
+    BuildMI(MBB, MBBI, DL, TII.get(getPUSHOpcode(STI)))
+        .addReg(FramePtr)
         .setMIFlag(MachineInstr::FrameSetup);
     if (NeedsDwarfCFI) {
-      // .cfi_def_cfa %basereg, 0
-      unsigned DwarfStackPtr = TRI->getDwarfRegNum(ArgBaseReg, true);
       BuildCFI(MBB, MBBI, DL,
-               MCCFIInstruction::cfiDefCfa(nullptr, DwarfStackPtr, 0),
+               MCCFIInstruction::cfiDefCfaOffset(nullptr, 2 * SlotSize),
+               MachineInstr::FrameSetup);
+      BuildCFI(MBB, MBBI, DL,
+               MCCFIInstruction::createOffset(nullptr, DwarfFramePtr,
+                                              -2 * (int64_t)SlotSize),
                MachineInstr::FrameSetup);
     }
-    BuildStackAlignAND(MBB, MBBI, DL, StackPtr, MaxAlign);
-    int64_t Offset = -(int64_t)SlotSize;
-    BuildMI(MBB, MBBI, DL, TII.get(Is64Bit ? X86::PUSH64rmm : X86::PUSH32rmm))
-        .addReg(ArgBaseReg)
-        .addImm(1)
-        .addReg(X86::NoRegister)
-        .addImm(Offset)
-        .addReg(X86::NoRegister)
+    BuildMI(MBB, MBBI, DL, TII.get(Is64Bit ? X86::MOV64rr : X86::MOV32rr),
+            FramePtr)
+        .addReg(StackPtr)
         .setMIFlag(MachineInstr::FrameSetup);
+    if (NeedsDwarfCFI)
+      BuildCFI(MBB, MBBI, DL,
+               MCCFIInstruction::createDefCfaRegister(nullptr, DwarfFramePtr),
+               MachineInstr::FrameSetup);
+    BuildStackAlignAND(MBB, MBBI, DL, StackPtr, MaxAlign);
+    // The stack looks like that of a function with a frame pointer. The return
+    // address and the old frame pointer are only copies.
+    addRegOffset(BuildMI(MBB, MBBI, DL, TII.get(PushMem)), FramePtr, SlotSize)
+        .setMIFlag(MachineInstr::FrameSetup);
+    addRegOffset(BuildMI(MBB, MBBI, DL, TII.get(PushMem)), FramePtr, 0)
+        .setMIFlag(MachineInstr::FrameSetup);
+    BuildMI(MBB, MBBI, DL, TII.get(Is64Bit ? X86::PUSH64r : X86::PUSH32r))
+        .addReg(FramePtr)
+        .setMIFlag(MachineInstr::FrameSetup);
+    addRegOffset(
+        BuildMI(MBB, MBBI, DL, TII.get(getLEArOpcode(Is64Bit)), FramePtr),
+        StackPtr, SlotSize)
+        .setMIFlag(MachineInstr::FrameSetup);
+    if (NeedsDwarfCFI) {
+      SmallString<8> CfaExpr;
+      raw_svector_ostream OS(CfaExpr);
+      OS << uint8_t(dwarf::DW_CFA_def_cfa_expression) << uint8_t(5)
+         << uint8_t(dwarf::DW_OP_breg0 + DwarfFramePtr);
+      encodeSLEB128(-(int)SlotSize, OS);
+      OS << uint8_t(dwarf::DW_OP_deref) << uint8_t(dwarf::DW_OP_plus_uconst)
+         << uint8_t(2 * SlotSize);
+      BuildCFI(MBB, MBBI, DL,
+               MCCFIInstruction::createEscape(nullptr, CfaExpr.str()),
+               MachineInstr::FrameSetup);
+    }
   }
 
   // Space reserved for stack-based arguments when making a (ABI-guaranteed)
@@ -1968,7 +1967,13 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
       assert(Padding <= NumBytes && "Padding exceeds the local area");
       NumBytes = alignTo(NumBytes - Padding, MaxAlign);
     }
+  } else {
+    assert(!IsFunclet && "funclets without FPs not yet implemented");
+    NumBytes =
+        StackSize - (X86FI->getCalleeSavedFrameSize() + TailCallArgReserveSize);
+  }
 
+  if (HasFP && !HasArgBaseSlot) {
     // Save EBP/RBP into the appropriate stack slot.
     auto EmitSEHPushFramePtr = [&]() {
       BuildMI(MBB, MBBI, DL, TII.get(X86::SEH_PushReg))
@@ -1982,7 +1987,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
         .setMIFlag(MachineInstr::FrameSetup);
     EmitSEHAfter(EmitSEHPushFramePtr);
 
-    if (NeedsDwarfCFI && !ArgBaseReg.isValid()) {
+    if (NeedsDwarfCFI) {
       // Mark the place where EBP/RBP was saved.
       // Define the current CFA rule to use the provided offset.
       assert(StackSize);
@@ -2031,7 +2036,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
         }
 
         // Update CFA offset for the async-context push.
-        if (NeedsDwarfCFI && !ArgBaseReg.isValid()) {
+        if (NeedsDwarfCFI) {
           BuildCFI(
               MBB, MBBI, DL,
               MCCFIInstruction::createAdjustCfaOffset(nullptr, -stackGrowth),
@@ -2049,7 +2054,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
             .setMIFlag(MachineInstr::FrameSetup);
 
         // Switch to an FP-relative CFA before adjusting RSP below.
-        if (NeedsDwarfCFI && !ArgBaseReg.isValid()) {
+        if (NeedsDwarfCFI) {
           unsigned DwarfFramePtr = TRI->getDwarfRegNum(MachineFramePtr, true);
           BuildCFI(MBB, MBBI, DL,
                    MCCFIInstruction::cfiDefCfa(nullptr, DwarfFramePtr,
@@ -2074,20 +2079,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
               .setMIFlag(MachineInstr::FrameSetup);
 
         if (NeedsDwarfCFI) {
-          if (ArgBaseReg.isValid()) {
-            SmallString<64> CfaExpr;
-            CfaExpr.push_back(dwarf::DW_CFA_expression);
-            uint8_t buffer[16];
-            unsigned DwarfReg = TRI->getDwarfRegNum(MachineFramePtr, true);
-            CfaExpr.append(buffer, buffer + encodeULEB128(DwarfReg, buffer));
-            CfaExpr.push_back(2);
-            CfaExpr.push_back((uint8_t)(dwarf::DW_OP_breg0 + DwarfReg));
-            CfaExpr.push_back(0);
-            // DW_CFA_expression: reg5 DW_OP_breg5 +0
-            BuildCFI(MBB, MBBI, DL,
-                     MCCFIInstruction::createEscape(nullptr, CfaExpr.str()),
-                     MachineInstr::FrameSetup);
-          } else if (!X86FI->hasSwiftAsyncContext()) {
+          if (!X86FI->hasSwiftAsyncContext()) {
             // Mark effective beginning of when frame pointer becomes valid.
             // Define the current CFA to use the EBP/RBP register.
             unsigned DwarfFramePtr = TRI->getDwarfRegNum(MachineFramePtr, true);
@@ -2111,10 +2103,6 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
         }
       }
     }
-  } else {
-    assert(!IsFunclet && "funclets without FPs not yet implemented");
-    NumBytes =
-        StackSize - (X86FI->getCalleeSavedFrameSize() + TailCallArgReserveSize);
   }
 
   // Update the offset adjustment, which is mainly used by codeview to translate
@@ -2196,7 +2184,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   // able to calculate their offsets from the frame pointer).
   // Don't do this for Win64, it needs to realign the stack after the prologue.
   if (!IsWin64Prologue && !IsFunclet && TRI->hasStackRealignment(MF) &&
-      !ArgBaseReg.isValid()) {
+      !HasArgBaseSlot) {
     assert(HasFP && "There should be a frame pointer if stack is realigned.");
     auto EmitSEHStackAlign = [&]() {
       BuildMI(MBB, MBBI, DL, TII.get(X86::SEH_StackAlign))
@@ -2514,16 +2502,6 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
           .setMIFlag(MachineInstr::FrameSetup);
     }
   }
-  if (ArgBaseReg.isValid()) {
-    // Save argument base pointer.
-    auto *MI = X86FI->getStackPtrSaveMI();
-    int FI = MI->getOperand(1).getIndex();
-    unsigned MOVmr = Is64Bit ? X86::MOV64mr : X86::MOV32mr;
-    // movl    %basereg, offset(%ebp)
-    addFrameReference(BuildMI(MBB, MBBI, DL, TII.get(MOVmr)), FI)
-        .addReg(ArgBaseReg)
-        .setMIFlag(MachineInstr::FrameSetup);
-  }
 
   // Emit DWARF info specifying the offsets of the callee-saved registers.
   if (((!HasFP && NumBytes) || PushedRegs) && NeedsDwarfCFI)
@@ -2716,34 +2694,6 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
                         !MF.getTarget().getTargetTriple().isUEFI()) &&
                        MF.needsFrameMoves();
 
-  Register ArgBaseReg;
-  if (auto *MI = X86FI->getStackPtrSaveMI()) {
-    unsigned Opc = X86::LEA32r;
-    Register StackReg = X86::ESP;
-    ArgBaseReg = MI->getOperand(0).getReg();
-    if (STI.is64Bit()) {
-      Opc = X86::LEA64r;
-      StackReg = X86::RSP;
-    }
-    // leal    -4(%basereg), %esp
-    // .cfi_def_cfa %esp, 4
-    BuildMI(MBB, MBBI, DL, TII.get(Opc), StackReg)
-        .addUse(ArgBaseReg)
-        .addImm(1)
-        .addUse(X86::NoRegister)
-        .addImm(-(int64_t)SlotSize)
-        .addUse(X86::NoRegister)
-        .setMIFlag(MachineInstr::FrameDestroy);
-    if (NeedsDwarfCFI) {
-      unsigned DwarfStackPtr = TRI->getDwarfRegNum(StackReg, true);
-      BuildCFI(MBB, MBBI, DL,
-               MCCFIInstruction::cfiDefCfa(nullptr, DwarfStackPtr, SlotSize),
-               MachineInstr::FrameDestroy);
-      --MBBI;
-    }
-    --MBBI;
-  }
-
   if (IsFunclet) {
     assert(HasFP && "EH funclets without FP not yet implemented");
     NumBytes = getWinEHFuncletFrameSize(MF);
@@ -2767,7 +2717,34 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
 
   // AfterPop is the position to insert .cfi_restore.
   MachineBasicBlock::iterator AfterPop = MBBI;
-  if (HasFP) {
+  const bool HasArgBaseSlot = X86FI->getHasArgBaseSlot();
+  if (HasArgBaseSlot) {
+    // The slot has the address of the old EBP.
+    AfterPop =
+        addRegOffset(BuildMI(MBB, MBBI, DL,
+                             TII.get(Is64Bit ? X86::MOV64rm : X86::MOV32rm),
+                             StackPtr),
+                     FramePtr, -(int)SlotSize)
+            .setMIFlag(MachineInstr::FrameDestroy);
+    if (NeedsDwarfCFI)
+      BuildCFI(MBB, MBBI, DL,
+               MCCFIInstruction::cfiDefCfa(
+                   nullptr, TRI->getDwarfRegNum(StackPtr, true), 2 * SlotSize),
+               MachineInstr::FrameDestroy);
+    BuildMI(MBB, MBBI, DL, TII.get(getPOPOpcode(STI)), FramePtr)
+        .setMIFlag(MachineInstr::FrameDestroy);
+    if (NeedsDwarfCFI) {
+      BuildCFI(MBB, MBBI, DL,
+               MCCFIInstruction::cfiDefCfaOffset(nullptr, SlotSize),
+               MachineInstr::FrameDestroy);
+      if (!MBB.succ_empty() && !MBB.isReturnBlock())
+        BuildCFI(MBB, MBBI, DL,
+                 MCCFIInstruction::createRestore(
+                     nullptr, TRI->getDwarfRegNum(FramePtr, true)),
+                 MachineInstr::FrameDestroy);
+    }
+    MBBI = AfterPop;
+  } else if (HasFP) {
     if (X86FI->hasSwiftAsyncContext()) {
       // Discard the context.
       int64_t Offset = mergeSPAdd(MBB, MBBI, 16, true);
@@ -2793,13 +2770,11 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
     }
 
     if (NeedsDwarfCFI) {
-      if (!ArgBaseReg.isValid()) {
-        unsigned DwarfStackPtr =
-            TRI->getDwarfRegNum(Is64Bit ? X86::RSP : X86::ESP, true);
-        BuildCFI(MBB, MBBI, DL,
-                 MCCFIInstruction::cfiDefCfa(nullptr, DwarfStackPtr, SlotSize),
-                 MachineInstr::FrameDestroy);
-      }
+      unsigned DwarfStackPtr =
+          TRI->getDwarfRegNum(Is64Bit ? X86::RSP : X86::ESP, true);
+      BuildCFI(MBB, MBBI, DL,
+               MCCFIInstruction::cfiDefCfa(nullptr, DwarfStackPtr, SlotSize),
+               MachineInstr::FrameDestroy);
       if (!MBB.succ_empty() && !MBB.isReturnBlock()) {
         unsigned DwarfFramePtr = TRI->getDwarfRegNum(MachineFramePtr, true);
         BuildCFI(MBB, AfterPop, DL,
@@ -2830,15 +2805,6 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
     }
 
     --MBBI;
-  }
-  if (ArgBaseReg.isValid()) {
-    // Restore argument base pointer.
-    auto *MI = X86FI->getStackPtrSaveMI();
-    int FI = MI->getOperand(1).getIndex();
-    unsigned MOVrm = Is64Bit ? X86::MOV64rm : X86::MOV32rm;
-    // movl   offset(%ebp), %basereg
-    addFrameReference(BuildMI(MBB, MBBI, DL, TII.get(MOVrm), ArgBaseReg), FI)
-        .setMIFlag(MachineInstr::FrameDestroy);
   }
   MBBI = FirstCSPop;
 
@@ -2979,8 +2945,9 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
 
   // Emit DWARF info specifying the restores of the callee-saved registers.
   // For epilogue with return inside or being other block without successor,
-  // no need to generate .cfi_restore for callee-saved registers.
-  if (NeedsDwarfCFI && !MBB.succ_empty())
+  // no need to generate .cfi_restore for callee-saved registers, unless their
+  // places in the stack frame depend on EBP.
+  if (NeedsDwarfCFI && (!MBB.succ_empty() || HasArgBaseSlot))
     emitCalleeSavedFrameMoves(MBB, AfterPop, DL, false);
 
   if (Terminator == MBB.end() || !isTailCallOpcode(Terminator->getOpcode())) {
@@ -3244,6 +3211,13 @@ bool X86FrameLowering::assignCalleeSavedSpillSlots(
       SpillSlotOffset -= SlotSize;
       MFI.CreateFixedSpillStackObject(SlotSize, SpillSlotOffset);
       SpillSlotOffset -= SlotSize;
+    }
+
+    // The slot for the address of the arguments comes next. It exists already.
+    // emitPrologue and emitEpilogue push and pop it, too.
+    if (X86FI->getHasArgBaseSlot()) {
+      SpillSlotOffset -= SlotSize;
+      CalleeSavedFrameSize += SlotSize;
     }
 
     // Since emitPrologue and emitEpilogue will handle spilling and restoring of
@@ -4735,16 +4709,8 @@ void X86FrameLowering::adjustFrameForMsvcCxxEh(MachineFunction &MF) const {
 
 void X86FrameLowering::processFunctionBeforeFrameIndicesReplaced(
     MachineFunction &MF, RegScavenger *RS) const {
-  auto *X86FI = MF.getInfo<X86MachineFunctionInfo>();
-
   if (STI.is32Bit() && MF.hasEHFunclets())
     restoreWinEHStackPointersInParent(MF);
-  // We have emitted prolog and epilog. Don't need stack pointer saving
-  // instruction any more.
-  if (MachineInstr *MI = X86FI->getStackPtrSaveMI()) {
-    MI->eraseFromParent();
-    X86FI->setStackPtrSaveMI(nullptr);
-  }
 }
 
 void X86FrameLowering::restoreWinEHStackPointersInParent(
@@ -4811,6 +4777,8 @@ void X86FrameLowering::spillFPBPUsingSP(MachineFunction &MF,
 
     // Setup new CFA value with DW_CFA_def_cfa_expression:
     //     DW_OP_breg7+offset, DW_OP_deref, DW_OP_consts 16, DW_OP_plus
+    // If the address of the old frame pointer is in the slot below the new one,
+    // DW_OP_consts -8, DW_OP_plus, DW_OP_deref come before the last two.
     SmallString<64> CfaExpr;
     uint8_t buffer[16];
     int Offset = SPAdjust;
@@ -4829,6 +4797,12 @@ void X86FrameLowering::spillFPBPUsingSP(MachineFunction &MF,
     CfaExpr.push_back((uint8_t)(dwarf::DW_OP_breg0 + DwarfStackPtr));
     CfaExpr.append(buffer, buffer + encodeSLEB128(Offset, buffer));
     CfaExpr.push_back(dwarf::DW_OP_deref);
+    if (MF.getInfo<X86MachineFunctionInfo>()->getHasArgBaseSlot()) {
+      CfaExpr.push_back(dwarf::DW_OP_consts);
+      CfaExpr.append(buffer, buffer + encodeSLEB128(-(int)SlotSize, buffer));
+      CfaExpr.push_back((uint8_t)dwarf::DW_OP_plus);
+      CfaExpr.push_back(dwarf::DW_OP_deref);
+    }
     CfaExpr.push_back(dwarf::DW_OP_consts);
     CfaExpr.append(buffer, buffer + encodeSLEB128(SlotSize * 2, buffer));
     CfaExpr.push_back((uint8_t)dwarf::DW_OP_plus);

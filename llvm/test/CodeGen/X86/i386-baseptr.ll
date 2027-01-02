@@ -40,18 +40,20 @@ entry:
 define void @clobber_base() #0 {
 ; CHECK-LABEL: clobber_base:
 ; CHECK:       # %bb.0: # %entry
-; CHECK-NEXT:    leal {{[0-9]+}}(%esp), %ecx
-; CHECK-NEXT:    .cfi_def_cfa %ecx, 0
-; CHECK-NEXT:    andl $-128, %esp
-; CHECK-NEXT:    pushl -4(%ecx)
 ; CHECK-NEXT:    pushl %ebp
+; CHECK-NEXT:    .cfi_def_cfa_offset 8
+; CHECK-NEXT:    .cfi_offset %ebp, -8
 ; CHECK-NEXT:    movl %esp, %ebp
-; CHECK-NEXT:    .cfi_escape 0x10, 0x05, 0x02, 0x75, 0x00 #
+; CHECK-NEXT:    .cfi_def_cfa_register %ebp
+; CHECK-NEXT:    andl $-128, %esp
+; CHECK-NEXT:    pushl 4(%ebp)
+; CHECK-NEXT:    pushl (%ebp)
+; CHECK-NEXT:    pushl %ebp
+; CHECK-NEXT:    leal {{[0-9]+}}(%esp), %ebp
+; CHECK-NEXT:    .cfi_escape 0x0f, 0x05, 0x75, 0x7c, 0x06, 0x23, 0x08 #
 ; CHECK-NEXT:    pushl %esi
-; CHECK-NEXT:    subl $244, %esp
-; CHECK-NEXT:    movl %ecx, {{[-0-9]+}}(%e{{[sb]}}p) # 4-byte Spill
-; CHECK-NEXT:    .cfi_escape 0x10, 0x06, 0x02, 0x75, 0x7c #
-; CHECK-NEXT:    .cfi_escape 0x0f, 0x04, 0x75, 0x84, 0x7f, 0x06 #
+; CHECK-NEXT:    subl $112, %esp
+; CHECK-NEXT:    .cfi_escape 0x10, 0x06, 0x02, 0x75, 0x78 #
 ; CHECK-NEXT:    calll helper@PLT
 ; CHECK-NEXT:    movl %esp, %ecx
 ; CHECK-NEXT:    leal 31(,%eax,4), %eax
@@ -69,12 +71,13 @@ define void @clobber_base() #0 {
 ; CHECK-NEXT:    movl %edx, -120(%ebp)
 ; CHECK-NEXT:    #NO_APP
 ; CHECK-NEXT:    movl $0, (%ecx,%eax)
-; CHECK-NEXT:    movl {{[-0-9]+}}(%e{{[sb]}}p), %ecx # 4-byte Reload
-; CHECK-NEXT:    leal -4(%ebp), %esp
+; CHECK-NEXT:    leal -8(%ebp), %esp
 ; CHECK-NEXT:    popl %esi
+; CHECK-NEXT:    .cfi_restore %esi
+; CHECK-NEXT:    movl -4(%ebp), %esp
+; CHECK-NEXT:    .cfi_def_cfa %esp, 8
 ; CHECK-NEXT:    popl %ebp
-; CHECK-NEXT:    leal -4(%ecx), %esp
-; CHECK-NEXT:    .cfi_def_cfa %esp, 4
+; CHECK-NEXT:    .cfi_def_cfa_offset 4
 ; CHECK-NEXT:    retl
 entry:
   %k = call i32 @helper()
@@ -95,12 +98,17 @@ define x86_regcallcc void @clobber_baseptr_argptr(i32 %param1, i32 %param2, i32 
 ; CHECK-NEXT:    .cfi_offset %ebp, -8
 ; CHECK-NEXT:    movl %esp, %ebp
 ; CHECK-NEXT:    .cfi_def_cfa_register %ebp
-; CHECK-NEXT:    pushl %ebx
 ; CHECK-NEXT:    andl $-128, %esp
-; CHECK-NEXT:    addl $-128, %esp
-; CHECK-NEXT:    movl %esp, %esi
-; CHECK-NEXT:    .cfi_offset %ebx, -12
-; CHECK-NEXT:    movl 8(%ebp), %edi
+; CHECK-NEXT:    pushl 4(%ebp)
+; CHECK-NEXT:    pushl (%ebp)
+; CHECK-NEXT:    pushl %ebp
+; CHECK-NEXT:    leal {{[0-9]+}}(%esp), %ebp
+; CHECK-NEXT:    .cfi_escape 0x0f, 0x05, 0x75, 0x7c, 0x06, 0x23, 0x08 #
+; CHECK-NEXT:    pushl %ebx
+; CHECK-NEXT:    subl $112, %esp
+; CHECK-NEXT:    .cfi_escape 0x10, 0x03, 0x02, 0x75, 0x78 #
+; CHECK-NEXT:    movl {{[-0-9]+}}(%e{{[sb]}}p), %eax # 4-byte Reload
+; CHECK-NEXT:    movl 8(%eax), %edi
 ; CHECK-NEXT:    calll helper@PLT
 ; CHECK-NEXT:    movl %esp, %ecx
 ; CHECK-NEXT:    leal 31(,%eax,4), %eax
@@ -109,27 +117,26 @@ define x86_regcallcc void @clobber_baseptr_argptr(i32 %param1, i32 %param2, i32 
 ; CHECK-NEXT:    subl %eax, %edx
 ; CHECK-NEXT:    movl %edx, %esp
 ; CHECK-NEXT:    negl %eax
-; CHECK-NEXT:    pushl %esi
-; CHECK-NEXT:    subl $28, %esp
 ; CHECK-NEXT:    movl $405, %esi # imm = 0x195
 ; CHECK-NEXT:    #APP
 ; CHECK-NEXT:    nop
 ; CHECK-NEXT:    #NO_APP
-; CHECK-NEXT:    addl $28, %esp
-; CHECK-NEXT:    popl %esi
 ; CHECK-NEXT:    movl $405, %ebx # imm = 0x195
 ; CHECK-NEXT:    #APP
 ; CHECK-NEXT:    nop
 ; CHECK-NEXT:    #NO_APP
 ; CHECK-NEXT:    movl $8, %edx
 ; CHECK-NEXT:    #APP
-; CHECK-NEXT:    movl %edx, (%esi)
+; CHECK-NEXT:    movl %edx, -120(%ebp)
 ; CHECK-NEXT:    #NO_APP
 ; CHECK-NEXT:    movl %edi, (%ecx,%eax)
-; CHECK-NEXT:    leal -4(%ebp), %esp
+; CHECK-NEXT:    leal -8(%ebp), %esp
 ; CHECK-NEXT:    popl %ebx
+; CHECK-NEXT:    .cfi_restore %ebx
+; CHECK-NEXT:    movl -4(%ebp), %esp
+; CHECK-NEXT:    .cfi_def_cfa %esp, 8
 ; CHECK-NEXT:    popl %ebp
-; CHECK-NEXT:    .cfi_def_cfa %esp, 4
+; CHECK-NEXT:    .cfi_def_cfa_offset 4
 ; CHECK-NEXT:    retl
 entry:
   %k = call i32 @helper()

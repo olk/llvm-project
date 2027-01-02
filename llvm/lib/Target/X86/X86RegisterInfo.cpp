@@ -801,7 +801,7 @@ bool X86RegisterInfo::hasBasePointer(const MachineFunction &MF) const {
   const X86MachineFunctionInfo *X86FI = MF.getInfo<X86MachineFunctionInfo>();
   // We have a virtual register to reference argument, and don't need base
   // pointer.
-  if (X86FI->getStackPtrSaveMI() != nullptr)
+  if (X86FI->getHasArgBaseSlot())
     return false;
 
   if (X86FI->hasPreallocatedCall())

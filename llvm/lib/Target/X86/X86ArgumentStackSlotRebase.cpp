@@ -9,9 +9,15 @@
 // This pass replace the frame register with a GPR virtual register and set
 // the stack offset for each instruction which reference argument from stack.
 //
+// Without it, a function with a realigned stack and dynamic allocas needs a
+// base pointer, which inline assembly may overwrite. With it, the frame pointer
+// points to the realigned stack, and the prologue saves the address of the
+// arguments in the stack frame.
+//
 //===----------------------------------------------------------------------===//
 
 #include "X86.h"
+#include "X86InstrBuilder.h"
 #include "X86MachineFunctionInfo.h"
 #include "X86RegisterInfo.h"
 #include "X86Subtarget.h"
@@ -60,43 +66,6 @@ FunctionPass *llvm::createX86ArgumentStackSlotLegacyPass() {
   return new X86ArgumentStackSlotLegacy();
 }
 
-static Register getArgBaseReg(MachineFunction &MF) {
-  MachineRegisterInfo &MRI = MF.getRegInfo();
-  const X86Subtarget &STI = MF.getSubtarget<X86Subtarget>();
-  const Function &F = MF.getFunction();
-  CallingConv::ID CC = F.getCallingConv();
-  Register NoReg;
-  const TargetRegisterClass *RC = nullptr;
-  switch (CC) {
-  // We need a virtual register in case there is inline assembly
-  // clobber argument base register.
-  case CallingConv::C:
-    RC = STI.is64Bit() ? &X86::GR64_ArgRefRegClass : &X86::GR32_ArgRefRegClass;
-    break;
-  case CallingConv::X86_RegCall:
-    // FIXME: For regcall there is no scratch register on 32-bit target.
-    // We may use a callee saved register as argument base register and
-    // save it before being changed as base pointer. We need DW_CFA to
-    // indicate where the callee saved register is saved, so that it can
-    // be correctly unwind.
-    // push      ebx
-    // mov       ebx, esp
-    // and       esp, -128
-    // ...
-    // pop       ebx
-    // ret
-    RC = STI.is64Bit() ? &X86::GR64_ArgRefRegClass : nullptr;
-    break;
-  // TODO: Refine register class for each calling convention.
-  default:
-    break;
-  }
-  if (RC)
-    return MRI.createVirtualRegister(RC);
-  else
-    return NoReg;
-}
-
 static bool argumentStackSlotRebase(MachineFunction &MF) {
   const Function &F = MF.getFunction();
   MachineFrameInfo &MFI = MF.getFrameInfo();
@@ -104,13 +73,8 @@ static bool argumentStackSlotRebase(MachineFunction &MF) {
   const X86RegisterInfo *TRI = STI.getRegisterInfo();
   const X86InstrInfo *TII = STI.getInstrInfo();
   X86MachineFunctionInfo *X86FI = MF.getInfo<X86MachineFunctionInfo>();
-  bool Changed = false;
 
   if (F.hasFnAttribute(Attribute::Naked))
-    return false;
-  // The split-stack prologue passes the address of the variadic arguments in
-  // one of the registers that this pass uses.
-  if (X86FI->getSplitStackVarArgsReg())
     return false;
   // Only support Linux and ELF.
   if (!STI.isTargetLinux() && !STI.isTargetELF())
@@ -143,57 +107,65 @@ static bool argumentStackSlotRebase(MachineFunction &MF) {
   if (!IsBaseRegisterClobbered())
     return false;
 
-  Register ArgBaseReg = getArgBaseReg(MF);
-  if (!ArgBaseReg.isValid())
+  // The frame pointer holds an argument, or the processor has written the
+  // arguments to the stack, and there is no return address.
+  CallingConv::ID CC = F.getCallingConv();
+  if (CC == CallingConv::GHC || CC == CallingConv::HiPE ||
+      CC == CallingConv::X86_INTR)
     return false;
-  // leal    4(%esp), %reg
-  MachineBasicBlock &MBB = MF.front();
-  MachineBasicBlock::iterator MBBI = MBB.begin();
-  DebugLoc DL;
-  // Emit instruction to copy get stack pointer to a virtual register
-  // and save the instruction to x86 machine functon info. We can get
-  // physical register of ArgBaseReg after register allocation. The
-  // stack slot is used to save/restore argument base pointer. We can
-  // get the index from the instruction.
-  unsigned SlotSize = TRI->getSlotSize();
-  int FI = MFI.CreateSpillStackObject(SlotSize, Align(SlotSize));
-  // Use pseudo LEA to prevent the instruction from being eliminated.
-  // TODO: if it is duplicated we can expand it to lea.
-  MachineInstr *LEA =
-      BuildMI(MBB, MBBI, DL,
-              TII->get(STI.is64Bit() ? X86::PLEA64r : X86::PLEA32r), ArgBaseReg)
-          .addFrameIndex(FI)
-          .addImm(1)
-          .addUse(X86::NoRegister)
-          .addImm(SlotSize)
-          .addUse(X86::NoRegister)
-          .setMIFlag(MachineInstr::FrameSetup);
-  X86FI->setStackPtrSaveMI(LEA);
+  // The slot would be at the same place as the context, or the space for a tail
+  // call would be between the arguments and the slot.
+  if (X86FI->hasSwiftAsyncContext() || X86FI->getTCReturnAddrDelta())
+    return false;
+
+  // The prologue saves the address of the old frame pointer there. The return
+  // address and the arguments follow the old frame pointer.
+  const int SlotSize = TRI->getSlotSize();
+  int FI = MFI.CreateFixedSpillStackObject(SlotSize, -3 * SlotSize,
+                                           /*IsImmutable=*/true);
+  X86FI->setHasArgBaseSlot(true);
+
+  // Load it after the copies of the arguments in registers.
+  MachineBasicBlock &EntryMBB = MF.front();
+  MachineBasicBlock::iterator MBBI = EntryMBB.begin();
+  while (MBBI != EntryMBB.end() && (MBBI->isCopy() || MBBI->isDebugInstr()))
+    ++MBBI;
+  MachineRegisterInfo &MRI = MF.getRegInfo();
+  Register ArgBaseReg = MRI.createVirtualRegister(
+      STI.is64Bit() ? &X86::GR64RegClass : &X86::GR32RegClass);
+  addFrameReference(
+      BuildMI(EntryMBB, MBBI, DebugLoc(),
+              TII->get(STI.is64Bit() ? X86::MOV64rm : X86::MOV32rm),
+              ArgBaseReg),
+      FI);
 
   for (MachineBasicBlock &MBB : MF) {
     for (MachineInstr &MI : MBB) {
-      int I = 0;
-      for (MachineOperand &MO : MI.operands()) {
-        if (MO.isFI()) {
-          int Idx = MO.getIndex();
-          if (!MFI.isFixedObjectIndex(Idx))
-            continue;
-          int64_t Offset = MFI.getObjectOffset(Idx);
-          if (Offset < 0)
-            continue;
-          // TODO replace register for debug instruction
-          if (MI.isDebugInstr())
-            continue;
-          // Replace frame register with argument base pointer and its offset.
-          TRI->eliminateFrameIndex(MI.getIterator(), I, ArgBaseReg, Offset);
-          Changed = true;
+      // TODO replace register for debug instruction
+      // The epilogue restores the stack pointer, so a tail call can use it.
+      if (MI.isDebugInstr() || MI.isReturn())
+        continue;
+      for (unsigned I = 0, E = MI.getNumOperands(); I != E; ++I) {
+        const MachineOperand &MO = MI.getOperand(I);
+        if (!MO.isFI() || !MFI.isFixedObjectIndex(MO.getIndex()))
+          continue;
+        int64_t Offset = MFI.getObjectOffset(MO.getIndex());
+        if (Offset < 0)
+          continue;
+        // Replace frame register with argument base pointer and its offset.
+        TRI->eliminateFrameIndex(MI.getIterator(), I, ArgBaseReg,
+                                 2 * SlotSize + Offset);
+        // Some instructions can only use some of the registers.
+        if (const TargetRegisterClass *RC =
+                MI.getRegClassConstraint(I, TII, TRI)) {
+          RC = MRI.constrainRegClass(ArgBaseReg, RC);
+          assert(RC && "No register can hold the address of the arguments");
         }
-        ++I;
       }
     }
   }
 
-  return Changed;
+  return true;
 }
 
 bool X86ArgumentStackSlotLegacy::runOnMachineFunction(MachineFunction &MF) {
