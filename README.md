@@ -1818,6 +1818,52 @@ on Windows, unless an entry says something else.
 
   </details>
 
+- Wrong argument with `regcall` on i386, fixed by commit [fbc2789704bb]
+
+  If a function with the attribute `regcall` has five or more integer arguments,
+  the fifth one can have a wrong value ([issue 247409]). This happens if the
+  function has a variable-length array or calls `alloca`, and if it has to
+  realign the stack. It does that for variables that are aligned to more than 16
+  bytes, with the option `-mstackrealign`, and on Windows also for variables of
+  type `double`.
+
+  Such a function needs a base pointer, which is `esi` on i386. But the fifth
+  argument is in `esi`, too, and the function overwrote it (`emitPrologue` in
+  `llvm/lib/Target/X86/X86FrameLowering.cpp`). Now it does not need a base
+  pointer (`llvm/lib/Target/X86/X86ArgumentStackSlotRebase.cpp`).
+
+  Clang 20 and later can also stop with the error "Interference usage of base
+  pointer/frame pointer". Functions that call a function with `regcall` can have
+  both problems, too, if they need a base pointer.
+
+  <details>
+  <summary>Test program</summary>
+
+  ```c
+  /* regcall.c */
+  #include <stdio.h>
+
+  __attribute__((regcall, noinline)) int f(int a, int b, int c, int d, int e) {
+    _Alignas(64) char buf[64];
+    char array[a];
+    __asm__ volatile("" : : "r"(buf), "r"(array) : "memory");
+    return e + 1;
+  }
+
+  int main(void) { printf("%d\n", f(1, 2, 3, 4, 5)); }
+  ```
+
+  ```
+  $ clang -m32 -O2 regcall.c
+  $ ./a.out
+  -3112959
+  ```
+
+  The program should print 6. The wrong number varies. Clang 20 to 23 and trunk
+  stop with the error.
+
+  </details>
+
 - Wrong values with inline assembly that changes `rbx`, fixed by commit
   [b70fdf3eea8c]
 
@@ -1837,7 +1883,8 @@ on Windows, unless an entry says something else.
   Now the function keeps the address of its arguments in its stack frame.
 
   With Clang 17 and later, debuggers also show wrong values for arguments on the
-  stack of such a function. This is fixed by commit [d2cad1f2adbf].
+  stack of such a function. This is fixed by commit [d2cad1f2adbf]. On 32-bit
+  Windows, commit [fbc2789704bb] fixes the bug with `esi`.
 
   <details>
   <summary>Test program</summary>
@@ -2374,6 +2421,8 @@ entry, but the program ran in QEMU, with GCC 14.2 and glibc 2.41.
 [def90c48bc4d]: https://github.com/olk/llvm-project/commit/def90c48bc4d31c71cb2ad57af57a9ae61263fcc
 [b70fdf3eea8c]: https://github.com/olk/llvm-project/commit/b70fdf3eea8c9d27739f75598630ce844a92201d
 [d2cad1f2adbf]: https://github.com/olk/llvm-project/commit/d2cad1f2adbf06605025fd777155d7e80d312d99
+[fbc2789704bb]: https://github.com/olk/llvm-project/commit/fbc2789704bbb3345b7856034f11997e1bacd056
+[5000315682f1]: https://github.com/olk/llvm-project/commit/5000315682f1c408614306ed01c06e7707d0f002
 [21fb13a87e19]: https://github.com/olk/llvm-project/commit/21fb13a87e194f5cd2df79ed2cbd587758036dae
 [cbb4860439f5]: https://github.com/olk/llvm-project/commit/cbb4860439f587b5b9f000363f645f07df124f86
 [3a4efaefc258]: https://github.com/llvm/llvm-project/commit/3a4efaefc258bc34e5b5915f71206e081297e733
@@ -2406,6 +2455,7 @@ entry, but the program ran in QEMU, with GCC 14.2 and glibc 2.41.
 [issue 258092]: https://github.com/llvm/llvm-project/issues/258092
 [issue 258093]: https://github.com/llvm/llvm-project/issues/258093
 [issue 258096]: https://github.com/llvm/llvm-project/issues/258096
+[issue 247409]: https://github.com/llvm/llvm-project/issues/247409
 
 ---
 
@@ -2434,6 +2484,55 @@ component compiles C, C++, Objective-C, and Objective-C++ code into LLVM bitcode
 Other components include:
 the [libc++ C++ standard library](https://libcxx.llvm.org),
 the [LLD linker](https://lld.llvm.org), and more.
+
+### Debug information
+
+The tests used Clang 13 to 23 and trunk (commit [3a4efaefc258]) from
+apt.llvm.org, and gdb 12.1.
+
+- Missing members of structs and C++ classes, fixed by commit [5000315682f1]
+
+  On x86-64, debuggers can show only the first eight bytes of a struct or C++
+  class, and 0 for the rest. This happens in optimized code if the object is
+  passed or returned by reference, for example a `std::string`, and if the
+  compiler keeps its address on the stack and not in a register. Clang 17 and
+  later have this bug.
+
+  The compiler described the object as a value of eight bytes at this address,
+  and not as the memory there (`MLocTracker::emitLoc` in
+  `llvm/lib/CodeGen/LiveDebugValues/InstrRefBasedImpl.cpp`).
+
+  <details>
+  <summary>Test program</summary>
+
+  ```cpp
+  /* class.cpp */
+  struct S {
+    long a, b, c;
+    S(long x) : a(x), b(x + 1), c(x + 2) {}
+    S(const S &s) : a(s.a), b(s.b), c(s.c) {}
+  };
+
+  __attribute__((noinline)) void use() { __asm__ volatile("" : : : "memory"); }
+
+  __attribute__((noinline)) long f(S s) {
+    __asm__ volatile("" : : : "rbx", "r12", "r13", "r14", "r15");
+    use();
+    return s.c;
+  }
+
+  int main() { return f(S(1)) - 3; }
+  ```
+
+  ```
+  $ clang++ -O1 -g -fno-omit-frame-pointer class.cpp
+  $ gdb -q -batch -ex 'break use' -ex run -ex up -ex 'print s' a.out | tail -1
+  $1 = {a = 1, b = 0, c = 0}
+  ```
+
+  The debugger should show `{a = 1, b = 2, c = 3}`.
+
+  </details>
 
 ## Getting the Source Code and Building LLVM
 
