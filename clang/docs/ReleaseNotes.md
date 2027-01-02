@@ -1805,6 +1805,15 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
   `regcall` and `sysv_abi` no longer keep variables below the stack pointer if
   they are compiled with `-mno-stack-arg-probe`. These systems can overwrite
   this memory.
+- Variables no longer get wrong values if an exception ends a function with an
+  attribute such as `ms_abi`, `regcall` or `preserve_all`. Callers kept
+  variables in registers that only such functions preserve, but unwinders do not
+  restore them (#GH112943).
+- On Linux and other systems with ELF, inline assembly can now overwrite `rbx`,
+  or `esi` on i386, in functions that use `alloca` or a variable-length array and
+  align a variable to more than 16 bytes. Before, such a function could return a
+  wrong result, overwrite registers of its caller, or crash (#GH258092,
+  #GH258093 and #GH258096). An exception in it could end the program.
 
 #### Arm and AArch64 Support
 

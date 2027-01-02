@@ -608,6 +608,16 @@ Makes programs 10x faster by doing Special New Thing.
 * Functions no longer use a red zone on Windows and UEFI if they have a calling
   convention such as `preserve_mostcc`, `x86_regcallcc` or `x86_64_sysvcc`. This
   concerned functions with the `"no-stack-arg-probe"` attribute.
+* Values are no longer kept in registers across an exception if the base ABI does
+  not preserve these registers, because unwinders do not restore them. This
+  concerned calls of functions with a calling convention such as `win64cc`,
+  `x86_regcallcc` or `preserve_allcc`.
+* If a function needs a base pointer, and inline assembly overwrites it, the
+  prologue now saves the address of the arguments without using a register that
+  can contain another value. On systems with ELF, this works with all calling
+  conventions except `ghccc`, HiPE and `x86_intrcc`. The unwind information of
+  these functions now also covers code behind a return, and the length of its
+  rules is right.
 
 * Non-temporal stores (`!nontemporal` metadata) now have the same
   memory-ordering semantics as normal stores, as is required by the LLVM IR
