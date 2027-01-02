@@ -1569,12 +1569,14 @@ void X86FrameLowering::probeStackTop(MachineBasicBlock &MBB,
 
 bool X86FrameLowering::has128ByteRedZone(const MachineFunction &MF) const {
   // x86-64 (non Win64) has a 128 byte red zone which is guaranteed not to be
-  // clobbered by any interrupt handler.
+  // clobbered by any interrupt handler. Windows and UEFI do not guarantee this
+  // for any calling convention.
   assert(&STI == &MF.getSubtarget<X86Subtarget>() &&
          "MF used frame lowering for wrong subtarget");
   const Function &Fn = MF.getFunction();
   const bool IsWin64CC = STI.isCallingConvWin64(Fn.getCallingConv());
-  return Is64Bit && !IsWin64CC && !Fn.hasFnAttribute(Attribute::NoRedZone);
+  return Is64Bit && !IsWin64CC && !STI.isOSWindowsOrUEFI() &&
+         !Fn.hasFnAttribute(Attribute::NoRedZone);
 }
 
 bool X86FrameLowering::needsDwarfCFI(const MachineFunction &MF) const {
