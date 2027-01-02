@@ -1796,6 +1796,11 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
       BuildCFI(MBB, MBBI, DL,
                MCCFIInstruction::createDefCfaRegister(nullptr, DwarfFramePtr),
                MachineInstr::FrameSetup);
+    if (NeedsWinFPO)
+      BuildMI(MBB, MBBI, DL, TII.get(X86::SEH_SetFrame))
+          .addImm(FramePtr)
+          .addImm(0)
+          .setMIFlag(MachineInstr::FrameSetup);
     BuildStackAlignAND(MBB, MBBI, DL, StackPtr, MaxAlign);
     // The stack looks like that of a function with a frame pointer. The return
     // address and the old frame pointer are only copies.
@@ -1811,11 +1816,11 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
         StackPtr, SlotSize)
         .setMIFlag(MachineInstr::FrameSetup);
     if (NeedsWinFPO) {
-      // Debuggers read the copies of the return address and the old frame
-      // pointer. The slot comes before the saved registers.
+      // Debuggers read the copies, and find the stack pointer of the caller
+      // through the slot, which comes before the saved registers.
       BuildMI(MBB, MBBI, DL, TII.get(X86::SEH_SetFrame))
           .addImm(FramePtr)
-          .addImm(0)
+          .addImm(SlotSize)
           .setMIFlag(MachineInstr::FrameSetup);
       BuildMI(MBB, MBBI, DL, TII.get(X86::SEH_StackAlloc))
           .addImm(SlotSize)

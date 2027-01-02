@@ -43,7 +43,7 @@ public:
   bool emitFPOPushReg(MCRegister Reg, SMLoc L) override;
   bool emitFPOStackAlloc(unsigned StackAlloc, SMLoc L) override;
   bool emitFPOStackAlign(unsigned Align, SMLoc L) override;
-  bool emitFPOSetFrame(MCRegister Reg, SMLoc L) override;
+  bool emitFPOSetFrame(MCRegister Reg, unsigned SlotOffset, SMLoc L) override;
 };
 
 /// Represents a single FPO directive.
@@ -57,6 +57,7 @@ struct FPOInstruction {
   } Op;
   // FIXME: This should be a union of MCRegister and unsigned.
   unsigned RegOrOffset;
+  unsigned SlotOffset = 0; // Only for SetFrame.
 };
 
 struct FPOData {
@@ -96,7 +97,7 @@ public:
   bool emitFPOPushReg(MCRegister Reg, SMLoc L) override;
   bool emitFPOStackAlloc(unsigned StackAlloc, SMLoc L) override;
   bool emitFPOStackAlign(unsigned Align, SMLoc L) override;
-  bool emitFPOSetFrame(MCRegister Reg, SMLoc L) override;
+  bool emitFPOSetFrame(MCRegister Reg, unsigned SlotOffset, SMLoc L) override;
 };
 } // end namespace
 
@@ -150,9 +151,13 @@ bool X86WinCOFFAsmTargetStreamer::emitFPOStackAlign(unsigned Align, SMLoc L) {
   return false;
 }
 
-bool X86WinCOFFAsmTargetStreamer::emitFPOSetFrame(MCRegister Reg, SMLoc L) {
+bool X86WinCOFFAsmTargetStreamer::emitFPOSetFrame(MCRegister Reg,
+                                                  unsigned SlotOffset,
+                                                  SMLoc L) {
   OS << "\t.cv_fpo_setframe\t";
   InstPrinter.printRegName(OS, Reg);
+  if (SlotOffset)
+    OS << ", " << SlotOffset;
   OS << '\n';
   return false;
 }
@@ -210,13 +215,15 @@ bool X86WinCOFFTargetStreamer::emitFPOEndProc(SMLoc L) {
   return false;
 }
 
-bool X86WinCOFFTargetStreamer::emitFPOSetFrame(MCRegister Reg, SMLoc L) {
+bool X86WinCOFFTargetStreamer::emitFPOSetFrame(MCRegister Reg,
+                                               unsigned SlotOffset, SMLoc L) {
   if (checkInFPOPrologue(L))
     return true;
   FPOInstruction Inst;
   Inst.Label = emitFPOLabel();
   Inst.Op = FPOInstruction::SetFrame;
   Inst.RegOrOffset = Reg.id();
+  Inst.SlotOffset = SlotOffset;
   CurFPOData->Instructions.push_back(Inst);
   return false;
 }
@@ -282,6 +289,7 @@ struct FPOStateMachine {
   const FPOData *FPO = nullptr;
   unsigned FrameReg = 0;
   unsigned FrameRegOff = 0;
+  unsigned FrameSlotOff = 0;
   unsigned CurOffset = 0;
   unsigned LocalSize = 0;
   unsigned SavedRegSize = 0;
@@ -353,9 +361,15 @@ void FPOStateMachine::emitFrameDataRecord(MCStreamer &OS, MCSymbol *Label) {
     FuncOS << CFAVar << " .raSearch = ";
   }
 
-  // Caller's $eip should be dereferenced CFA, and $esp should be CFA plus 4.
+  // Caller's $eip should be dereferenced CFA, and $esp should be CFA plus 4. If
+  // the CFA belongs to copies, $esp is above the original frame pointer and
+  // return address, whose address is in a slot.
   FuncOS << "$eip " << CFAVar << " ^ = ";
-  FuncOS << "$esp " << CFAVar << " 4 + = ";
+  if (FrameSlotOff)
+    FuncOS << "$esp " << printFPOReg(MRI, FrameReg) << ' ' << FrameSlotOff
+           << " - ^ 8 + = ";
+  else
+    FuncOS << "$esp " << CFAVar << " 4 + = ";
 
   // Each saved register is stored at an unchanging negative CFA offset.
   for (RegSaveOffset RO : RegSaveOffsets)
@@ -431,6 +445,7 @@ bool X86WinCOFFTargetStreamer::emitFPOData(const MCSymbol *ProcSym, SMLoc L) {
     case FPOInstruction::SetFrame:
       FSM.FrameReg = Inst.RegOrOffset;
       FSM.FrameRegOff = FSM.CurOffset;
+      FSM.FrameSlotOff = Inst.SlotOffset;
       break;
     case FPOInstruction::StackAlign:
       FSM.StackOffsetBeforeAlign = FSM.CurOffset;

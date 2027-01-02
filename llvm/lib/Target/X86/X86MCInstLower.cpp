@@ -1920,9 +1920,8 @@ void X86AsmPrinter::EmitSEHInstruction(const MachineInstr *MI) {
       XTS->emitFPOStackAlign(MI->getOperand(0).getImm());
       break;
     case X86::SEH_SetFrame:
-      assert(MI->getOperand(1).getImm() == 0 &&
-             ".cv_fpo_setframe takes no offset");
-      XTS->emitFPOSetFrame(MI->getOperand(0).getImm());
+      XTS->emitFPOSetFrame(MI->getOperand(0).getImm(),
+                           MI->getOperand(1).getImm());
       break;
     case X86::SEH_EndPrologue:
       XTS->emitFPOEndPrologue();

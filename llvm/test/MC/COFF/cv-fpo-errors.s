@@ -17,6 +17,13 @@ _foo:
 	# CHECK: :[[#@LINE-1]]:{{[0-9]+}}: error: invalid register name
 	.cv_fpo_pushreg ebp
 
+	movl	%esp, %ebp
+	.cv_fpo_setframe %ebp, asdf
+	# CHECK: :[[#@LINE-1]]:{{[0-9]+}}: error: expected offset
+	.cv_fpo_setframe %ebp, 4 asdf
+	# CHECK: :[[#@LINE-1]]:27: error: expected newline
+	.cv_fpo_setframe %ebp
+
 	subl $20, %esp
 	.cv_fpo_stackalloc asdf
 	# CHECK: :[[#@LINE-1]]:{{[0-9]+}}: error: expected offset

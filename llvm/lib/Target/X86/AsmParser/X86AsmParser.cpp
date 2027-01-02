@@ -5194,12 +5194,19 @@ bool X86AsmParser::parseDirectiveFPOProc(SMLoc L) {
 }
 
 // .cv_fpo_setframe ebp
+// .cv_fpo_setframe ebp, 4
 bool X86AsmParser::parseDirectiveFPOSetFrame(SMLoc L) {
   MCRegister Reg;
   SMLoc DummyLoc;
-  if (parseRegister(Reg, DummyLoc, DummyLoc) || parseEOL())
+  int64_t SlotOffset = 0;
+  if (parseRegister(Reg, DummyLoc, DummyLoc))
     return true;
-  return getTargetStreamer().emitFPOSetFrame(Reg, L);
+  if (getParser().parseOptionalToken(AsmToken::Comma) &&
+      getParser().parseIntToken(SlotOffset, "expected offset"))
+    return true;
+  if (parseEOL())
+    return true;
+  return getTargetStreamer().emitFPOSetFrame(Reg, SlotOffset, L);
 }
 
 // .cv_fpo_pushreg ebx

@@ -36,7 +36,13 @@ public:
     return false;
   }
   virtual bool emitFPOStackAlign(unsigned Align, SMLoc L = {}) { return false; }
-  virtual bool emitFPOSetFrame(MCRegister Reg, SMLoc L = {}) { return false; }
+  /// Reg points to the saved frame pointer, which is next to the return
+  /// address. If SlotOffset is not 0, both are copies, and the originals are at
+  /// the address that is stored SlotOffset bytes below Reg.
+  virtual bool emitFPOSetFrame(MCRegister Reg, unsigned SlotOffset = 0,
+                               SMLoc L = {}) {
+    return false;
+  }
 };
 
 /// Implements X86-only null emission.
