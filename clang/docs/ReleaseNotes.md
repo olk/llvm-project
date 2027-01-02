@@ -1813,7 +1813,8 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
   or `esi` on i386, in functions that use `alloca` or a variable-length array and
   align a variable to more than 16 bytes. Before, such a function could return a
   wrong result, overwrite registers of its caller, or crash (#GH258092,
-  #GH258093 and #GH258096). An exception in it could end the program.
+  #GH258093 and #GH258096). An exception in it could end the program, and
+  debuggers showed wrong values for its arguments on the stack.
 
 #### Arm and AArch64 Support
 

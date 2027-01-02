@@ -21,6 +21,7 @@
 #include "X86MachineFunctionInfo.h"
 #include "X86RegisterInfo.h"
 #include "X86Subtarget.h"
+#include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
@@ -31,6 +32,7 @@
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/Attributes.h"
+#include "llvm/IR/DebugInfoMetadata.h"
 #include "llvm/IR/Function.h"
 #include "llvm/Pass.h"
 
@@ -64,6 +66,41 @@ INITIALIZE_PASS(X86ArgumentStackSlotLegacy, DEBUG_TYPE, "Argument Stack Rebase",
 
 FunctionPass *llvm::createX86ArgumentStackSlotLegacyPass() {
   return new X86ArgumentStackSlotLegacy();
+}
+
+/// Lets a debug instruction find an argument: the address in the slot \p SlotFI
+/// plus \p Offset is the address of the argument. \p MO is the frame index of
+/// the argument, and \p Size is its size.
+static void rebaseDebugValue(MachineInstr &MI, MachineOperand &MO, int SlotFI,
+                             int64_t Offset, uint64_t Size) {
+  const DIExpression *Expr = MI.getDebugExpression();
+  if (MI.isDebugValueList()) {
+    const uint64_t Ops[] = {dwarf::DW_OP_deref, dwarf::DW_OP_plus_uconst,
+                            uint64_t(Offset)};
+    Expr =
+        DIExpression::appendOpsToArg(Expr, Ops, MI.getDebugOperandIndex(&MO));
+  } else {
+    // The cases are those of PEIImpl::replaceFrameIndexDebugInstr.
+    unsigned Flags = DIExpression::DerefBefore;
+    if (!MI.isDebugOffsetImm()) {
+      // The value of the variable is the address of the argument.
+      if (!Expr->isComplex())
+        Flags |= DIExpression::StackValue;
+    } else if (Expr->isImplicit()) {
+      // The expression uses the value of the argument, so load it.
+      if (Size > MI.getMF()->getDataLayout().getPointerSize()) {
+        // DW_OP_deref_size cannot do that.
+        MO.ChangeToRegister(Register(), /*isDef=*/false);
+        return;
+      }
+      SmallVector<uint64_t, 2> Ops = {dwarf::DW_OP_deref_size, Size};
+      Expr = DIExpression::prependOpcodes(Expr, Ops, /*StackValue=*/true);
+      MI.getDebugOffset().ChangeToRegister(Register(), /*isDef=*/false);
+    }
+    Expr = DIExpression::prepend(Expr, Flags, Offset);
+  }
+  MO.setIndex(SlotFI);
+  MI.getDebugExpressionOp().setMetadata(Expr);
 }
 
 static bool argumentStackSlotRebase(MachineFunction &MF) {
@@ -139,22 +176,32 @@ static bool argumentStackSlotRebase(MachineFunction &MF) {
               ArgBaseReg),
       FI);
 
+  // Returns the distance of an argument from the address in the slot.
+  auto GetArgumentOffset = [&](int Idx) -> std::optional<int64_t> {
+    if (!MFI.isFixedObjectIndex(Idx) || MFI.getObjectOffset(Idx) < 0)
+      return std::nullopt;
+    return 2 * SlotSize + MFI.getObjectOffset(Idx);
+  };
+
   for (MachineBasicBlock &MBB : MF) {
     for (MachineInstr &MI : MBB) {
-      // TODO replace register for debug instruction
       // The epilogue restores the stack pointer, so a tail call can use it.
-      if (MI.isDebugInstr() || MI.isReturn())
+      if (MI.isReturn() || (MI.isDebugInstr() && !MI.isDebugValue()))
         continue;
       for (unsigned I = 0, E = MI.getNumOperands(); I != E; ++I) {
-        const MachineOperand &MO = MI.getOperand(I);
-        if (!MO.isFI() || !MFI.isFixedObjectIndex(MO.getIndex()))
+        MachineOperand &MO = MI.getOperand(I);
+        if (!MO.isFI())
           continue;
-        int64_t Offset = MFI.getObjectOffset(MO.getIndex());
-        if (Offset < 0)
+        std::optional<int64_t> Offset = GetArgumentOffset(MO.getIndex());
+        if (!Offset)
           continue;
+        if (MI.isDebugValue()) {
+          rebaseDebugValue(MI, MO, FI, *Offset,
+                           MFI.getObjectSize(MO.getIndex()));
+          continue;
+        }
         // Replace frame register with argument base pointer and its offset.
-        TRI->eliminateFrameIndex(MI.getIterator(), I, ArgBaseReg,
-                                 2 * SlotSize + Offset);
+        TRI->eliminateFrameIndex(MI.getIterator(), I, ArgBaseReg, *Offset);
         // Some instructions can only use some of the registers.
         if (const TargetRegisterClass *RC =
                 MI.getRegClassConstraint(I, TII, TRI)) {
@@ -162,6 +209,15 @@ static bool argumentStackSlotRebase(MachineFunction &MF) {
           assert(RC && "No register can hold the address of the arguments");
         }
       }
+    }
+  }
+
+  for (MachineFunction::VariableDbgInfo &VI :
+       MF.getInStackSlotVariableDbgInfo()) {
+    if (std::optional<int64_t> Offset = GetArgumentOffset(VI.getStackSlot())) {
+      VI.Expr =
+          DIExpression::prepend(VI.Expr, DIExpression::DerefBefore, *Offset);
+      VI.updateStackSlot(FI);
     }
   }
 
