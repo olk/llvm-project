@@ -831,6 +831,10 @@ define void @realigned_base_pointer_clobber(ptr %arg, i32 %size) "split-stack" {
 ; X64-NEXT:    .cfi_def_cfa %rsp, 8
 ; X64-NEXT:    retq
 ; X64-NEXT:  .LBB3_1:
+; X64-NEXT:    .cfi_restore %rbx
+; X64-NEXT:    .cfi_restore %rbp
+; X64-NEXT:    .cfi_restore %r14
+; X64-NEXT:    .cfi_restore %r15
 ; X64-NEXT:    movl $4088, %r10d # imm = 0xFF8
 ; X64-NEXT:    movl $0, %r11d
 ; X64-NEXT:    callq __morestack
@@ -900,6 +904,10 @@ define void @realigned_base_pointer_clobber(ptr %arg, i32 %size) "split-stack" {
 ; X86-NEXT:    .cfi_def_cfa %esp, 4
 ; X86-NEXT:    retl
 ; X86-NEXT:  .LBB3_1:
+; X86-NEXT:    .cfi_restore %ebx
+; X86-NEXT:    .cfi_restore %ebp
+; X86-NEXT:    .cfi_restore %esi
+; X86-NEXT:    .cfi_restore %edi
 ; X86-NEXT:    pushl $8
 ; X86-NEXT:    .cfi_def_cfa_offset 8
 ; X86-NEXT:    pushl $4140 # imm = 0x102C

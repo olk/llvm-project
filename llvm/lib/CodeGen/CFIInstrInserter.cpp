@@ -19,6 +19,7 @@
 
 #include "llvm/CodeGen/CFIInstrInserter.h"
 #include "llvm/ADT/DepthFirstIterator.h"
+#include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/Passes.h"
@@ -28,6 +29,7 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCDwarf.h"
+#include "llvm/Support/LEB128.h"
 using namespace llvm;
 
 static cl::opt<bool> VerifyCFI("verify-cfiinstrs",
@@ -63,7 +65,7 @@ private:
   /// contains the location where CSR register is saved.
   class CSRSavedLocation {
   public:
-    enum Kind { Invalid, Register, CFAOffset };
+    enum Kind { Invalid, Register, CFAOffset, Expression };
     Kind K = Invalid;
 
   private:
@@ -72,6 +74,8 @@ private:
       unsigned Reg;
       // CFA offset
       int64_t Offset;
+      // Index of the CFI instruction with the expression for the address
+      unsigned Index;
     };
 
   public:
@@ -91,6 +95,13 @@ private:
       return Loc;
     }
 
+    static CSRSavedLocation createExpression(unsigned Index) {
+      CSRSavedLocation Loc;
+      Loc.K = Kind::Expression;
+      Loc.Index = Index;
+      return Loc;
+    }
+
     bool isValid() const { return K != Kind::Invalid; }
 
     unsigned getRegister() const {
@@ -103,6 +114,11 @@ private:
       return Offset;
     }
 
+    unsigned getExpression() const {
+      assert(K == Kind::Expression);
+      return Index;
+    }
+
     bool operator==(const CSRSavedLocation &RHS) const {
       if (K != RHS.K)
         return false;
@@ -113,6 +129,8 @@ private:
         return getRegister() == RHS.getRegister();
       case Kind::CFAOffset:
         return getOffset() == RHS.getOffset();
+      case Kind::Expression:
+        return getExpression() == RHS.getExpression();
       }
       llvm_unreachable("Unknown CSRSavedLocation Kind!");
     }
@@ -130,6 +148,9 @@ private:
       case Kind::CFAOffset:
         OS << "At CFA offset: " << Offset;
         break;
+      case Kind::Expression:
+        OS << "Expression in CFI instruction: " << Index;
+        break;
       }
     }
   };
@@ -144,6 +165,12 @@ private:
     unsigned IncomingCFARegister = 0;
     /// Value of cfa register valid at basic block exit.
     unsigned OutgoingCFARegister = 0;
+    /// Index of the CFI instruction with the expression for the cfa valid at
+    /// basic block entry. If there is one, the cfa does not depend on the
+    /// register and the offset.
+    std::optional<unsigned> IncomingCFAExpression;
+    /// The same at basic block exit.
+    std::optional<unsigned> OutgoingCFAExpression;
     /// Set of callee saved registers saved at basic block entry.
     BitVector IncomingCSRSaved;
     /// Set of callee saved registers saved at basic block exit.
@@ -262,6 +289,9 @@ void CFIInstrInserterImpl::calculateOutgoingCFAInfo(MBBCFAInfo &MBBInfo) {
   int64_t SetOffset = MBBInfo.IncomingCFAOffset;
   // Outgoing cfa register set by the block.
   unsigned SetRegister = MBBInfo.IncomingCFARegister;
+  // Outgoing cfa expression set by the block.
+  std::optional<unsigned> SetExpression = MBBInfo.IncomingCFAExpression;
+  std::optional<unsigned> RememberedExpression;
   MachineFunction *MF = MBBInfo.MBB->getParent();
   const std::vector<MCCFIInstruction> &Instrs = MF->getFrameInstructions();
   const TargetRegisterInfo &TRI = *MF->getSubtarget().getRegisterInfo();
@@ -277,11 +307,13 @@ void CFIInstrInserterImpl::calculateOutgoingCFAInfo(MBBCFAInfo &MBBInfo) {
     if (MI.isCFIInstruction()) {
       std::optional<unsigned> CSRReg;
       std::optional<int64_t> CSROffset;
+      std::optional<unsigned> ExpressionReg;
       unsigned CFIIndex = MI.getOperand(0).getCFIIndex();
       const MCCFIInstruction &CFI = Instrs[CFIIndex];
       switch (CFI.getOperation()) {
       case MCCFIInstruction::OpDefCfaRegister:
         SetRegister = CFI.getRegister();
+        SetExpression.reset();
         break;
       case MCCFIInstruction::OpDefCfaOffset:
         SetOffset = CFI.getOffset();
@@ -292,6 +324,7 @@ void CFIInstrInserterImpl::calculateOutgoingCFAInfo(MBBCFAInfo &MBBInfo) {
       case MCCFIInstruction::OpDefCfa:
         SetRegister = CFI.getRegister();
         SetOffset = CFI.getOffset();
+        SetExpression.reset();
         break;
       case MCCFIInstruction::OpOffset:
         CSROffset = CFI.getOffset();
@@ -325,6 +358,7 @@ void CFIInstrInserterImpl::calculateOutgoingCFAInfo(MBBCFAInfo &MBBInfo) {
               "Support for cfi_remember_state not implemented! Value of CFA "
               "may be incorrect!\n");
 #endif
+        RememberedExpression = SetExpression;
         break;
       case MCCFIInstruction::OpRestoreState:
         // TODO: Add support for handling cfi_restore_state.
@@ -336,11 +370,20 @@ void CFIInstrInserterImpl::calculateOutgoingCFAInfo(MBBCFAInfo &MBBInfo) {
               "Support for cfi_restore_state not implemented! Value of CFA may "
               "be incorrect!\n");
 #endif
+        SetExpression = RememberedExpression;
         break;
+      case MCCFIInstruction::OpEscape: {
+        StringRef Values = CFI.getValues();
+        if (Values.starts_with(char(dwarf::DW_CFA_def_cfa_expression)))
+          SetExpression = CFIIndex;
+        else if (Values.starts_with(char(dwarf::DW_CFA_expression)))
+          ExpressionReg = decodeULEB128(Values.bytes_begin() + 1, nullptr,
+                                        Values.bytes_end());
+        break;
+      }
       // Other CFI directives do not affect CFA value.
       case MCCFIInstruction::OpUndefined:
       case MCCFIInstruction::OpSameValue:
-      case MCCFIInstruction::OpEscape:
       case MCCFIInstruction::OpWindowSave:
       case MCCFIInstruction::OpNegateRAState:
       case MCCFIInstruction::OpNegateRAStateWithPC:
@@ -362,12 +405,15 @@ void CFIInstrInserterImpl::calculateOutgoingCFAInfo(MBBCFAInfo &MBBInfo) {
         CSRLoc = CSRSavedLocation::createRegister(*CSRReg);
       else if (CSROffset)
         CSRLoc = CSRSavedLocation::createCFAOffset(*CSROffset);
+      else if (ExpressionReg)
+        CSRLoc = CSRSavedLocation::createExpression(CFIIndex);
       if (CSRLoc.isValid()) {
-        auto [It, Inserted] = CSRLocMap.insert({CFI.getRegister(), CSRLoc});
+        unsigned Reg = ExpressionReg ? *ExpressionReg : CFI.getRegister();
+        auto [It, Inserted] = CSRLocMap.insert({Reg, CSRLoc});
         if (!Inserted && It->second != CSRLoc)
           reportFatalInternalError(
               "Different saved locations for the same CSR");
-        CSRSaved.set(CFI.getRegister());
+        CSRSaved.set(Reg);
       }
     }
   }
@@ -385,6 +431,7 @@ void CFIInstrInserterImpl::calculateOutgoingCFAInfo(MBBCFAInfo &MBBInfo) {
   // Update outgoing CFA info.
   MBBInfo.OutgoingCFAOffset = SetOffset;
   MBBInfo.OutgoingCFARegister = SetRegister;
+  MBBInfo.OutgoingCFAExpression = SetExpression;
 
   // Update outgoing CSR info.
   BitVector::apply([](auto x, auto y, auto z) { return (x | y) & ~z; },
@@ -405,6 +452,7 @@ void CFIInstrInserterImpl::updateSuccCFAInfo(MBBCFAInfo &MBBInfo) {
       if (!SuccInfo.Processed) {
         SuccInfo.IncomingCFAOffset = CurrentInfo.OutgoingCFAOffset;
         SuccInfo.IncomingCFARegister = CurrentInfo.OutgoingCFARegister;
+        SuccInfo.IncomingCFAExpression = CurrentInfo.OutgoingCFAExpression;
         SuccInfo.IncomingCSRSaved = CurrentInfo.OutgoingCSRSaved;
         Stack.push_back(Succ);
       }
@@ -430,13 +478,23 @@ bool CFIInstrInserterImpl::insertCFIInstrs(MachineFunction &MF) {
     // must be emitted.
     const bool ForceFullCFA = MBB.isBeginSection();
 
-    if ((PrevMBBInfo->OutgoingCFAOffset != MBBInfo.IncomingCFAOffset &&
-         PrevMBBInfo->OutgoingCFARegister != MBBInfo.IncomingCFARegister) ||
-        ForceFullCFA) {
+    if (MBBInfo.IncomingCFAExpression) {
+      // If the cfa is an expression in this block, but not at the end of the
+      // previous block, repeat the instruction with this expression.
+      if (PrevMBBInfo->OutgoingCFAExpression != MBBInfo.IncomingCFAExpression ||
+          ForceFullCFA) {
+        BuildMI(*MBBInfo.MBB, MBBI, DL, TII->get(TargetOpcode::CFI_INSTRUCTION))
+            .addCFIIndex(*MBBInfo.IncomingCFAExpression);
+        InsertedCFIInstr = true;
+      }
+    } else if ((PrevMBBInfo->OutgoingCFAOffset != MBBInfo.IncomingCFAOffset &&
+                PrevMBBInfo->OutgoingCFARegister !=
+                    MBBInfo.IncomingCFARegister) ||
+               PrevMBBInfo->OutgoingCFAExpression || ForceFullCFA) {
       // If both outgoing offset and register of a previous block don't match
-      // incoming offset and register of this block, or if this block begins a
-      // section, add a def_cfa instruction with the correct offset and
-      // register for this block.
+      // incoming offset and register of this block, if the previous block used
+      // an expression, or if this block begins a section, add a def_cfa
+      // instruction with the correct offset and register for this block.
       unsigned CFIIndex = MF.addFrameInst(MCCFIInstruction::cfiDefCfa(
           nullptr, MBBInfo.IncomingCFARegister, getCorrectCFAOffset(&MBB)));
       BuildMI(*MBBInfo.MBB, MBBI, DL, TII->get(TargetOpcode::CFI_INSTRUCTION))
@@ -497,6 +555,10 @@ bool CFIInstrInserterImpl::insertCFIInstrs(MachineFunction &MF) {
             MCCFIInstruction::createRegister(nullptr, Reg, RO.getRegister()));
         break;
       }
+      case CSRSavedLocation::Expression: {
+        CFIIndex = RO.getExpression();
+        break;
+      }
       default:
         llvm_unreachable("Invalid CSRSavedLocation!");
       }
@@ -524,6 +586,8 @@ void CFIInstrInserterImpl::reportCFAError(const MBBCFAInfo &Pred,
          << " incoming CFA Reg:" << Succ.IncomingCFARegister << "\n";
   errs() << "Succ: " << Succ.MBB->getName() << " #" << Succ.MBB->getNumber()
          << " incoming CFA Offset:" << Succ.IncomingCFAOffset << "\n";
+  if (Pred.OutgoingCFAExpression != Succ.IncomingCFAExpression)
+    errs() << "The CFA expressions are different\n";
 }
 
 void CFIInstrInserterImpl::reportCSRError(const MBBCFAInfo &Pred,
@@ -551,7 +615,9 @@ unsigned CFIInstrInserterImpl::verify(MachineFunction &MF) {
       // Check that incoming offset and register values of successors match the
       // outgoing offset and register values of CurrMBB
       if (SuccMBBInfo.IncomingCFAOffset != CurrMBBInfo.OutgoingCFAOffset ||
-          SuccMBBInfo.IncomingCFARegister != CurrMBBInfo.OutgoingCFARegister) {
+          SuccMBBInfo.IncomingCFARegister != CurrMBBInfo.OutgoingCFARegister ||
+          SuccMBBInfo.IncomingCFAExpression !=
+              CurrMBBInfo.OutgoingCFAExpression) {
         // Inconsistent offsets/registers are ok for 'noreturn' blocks because
         // we don't generate epilogues inside such blocks.
         if (SuccMBBInfo.MBB->succ_empty() && !SuccMBBInfo.MBB->isReturnBlock())

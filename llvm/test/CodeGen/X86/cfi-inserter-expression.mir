@@ -1,0 +1,88 @@
+# RUN: llc %s -o - -mtriple=x86_64-linux-gnu -run-pass=cfi-instr-inserter -verify-cfiinstrs | FileCheck %s
+
+# The CFA and the address of a saved register can be expressions. Code behind an
+# epilogue needs the same rules as the code in front of it.
+
+--- |
+  define void @behind_epilogue() { ret void }
+  define void @no_expression() { ret void }
+  define void @remember_state() { ret void }
+...
+---
+# CHECK-LABEL: name: behind_epilogue
+# CHECK:       bb.2:
+# CHECK-NEXT:    successors: %bb.3
+# CHECK-NEXT:    {{^ *$}}
+# CHECK-NEXT:    CFI_INSTRUCTION escape 0x0f, 0x05, 0x76, 0x78, 0x06, 0x23, 0x10
+# CHECK-NEXT:    CFI_INSTRUCTION escape 0x10, 0x03, 0x03, 0x76, 0xb8, 0x7f
+# CHECK-NEXT:    CFI_INSTRUCTION offset $rbp, -16
+# CHECK-NEXT:    NOOP
+# CHECK:       bb.3:
+# CHECK-NEXT:    NOOP
+name: behind_epilogue
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    CFI_INSTRUCTION offset $rbp, -16
+    CFI_INSTRUCTION escape 0x0f, 0x05, 0x76, 0x78, 0x06, 0x23, 0x10
+    CFI_INSTRUCTION escape 0x10, 0x03, 0x03, 0x76, 0xb8, 0x7f
+    JCC_1 %bb.2, 4, implicit undef $eflags
+
+  bb.1:
+    CFI_INSTRUCTION restore $rbx
+    CFI_INSTRUCTION def_cfa $rsp, 16
+    CFI_INSTRUCTION restore $rbp
+    CFI_INSTRUCTION def_cfa_offset 8
+    RET64
+
+  bb.2:
+    successors: %bb.3
+    NOOP
+
+  bb.3:
+    NOOP
+...
+---
+# The CFA of bb.2 is the initial one, but it follows a block with an expression.
+# CHECK-LABEL: name: no_expression
+# CHECK:       bb.2:
+# CHECK-NEXT:    CFI_INSTRUCTION def_cfa $rsp, 8
+# CHECK-NEXT:    CFI_INSTRUCTION restore $rbx
+# CHECK-NEXT:    RET64
+name: no_expression
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    JCC_1 %bb.2, 4, implicit undef $eflags
+
+  bb.1:
+    successors:
+    CFI_INSTRUCTION escape 0x0f, 0x05, 0x76, 0x78, 0x06, 0x23, 0x10
+    CFI_INSTRUCTION escape 0x10, 0x03, 0x03, 0x76, 0xb8, 0x7f
+    NOOP
+
+  bb.2:
+    RET64
+...
+---
+# CHECK-LABEL: name: remember_state
+# CHECK:       bb.2:
+# CHECK-NEXT:    CFI_INSTRUCTION escape 0x0f, 0x05, 0x76, 0x78, 0x06, 0x23, 0x10
+# CHECK-NEXT:    NOOP
+name: remember_state
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    CFI_INSTRUCTION escape 0x0f, 0x05, 0x76, 0x78, 0x06, 0x23, 0x10
+    CFI_INSTRUCTION remember_state
+    CFI_INSTRUCTION escape 0x0f, 0x03, 0x77, 0x08, 0x06
+    CFI_INSTRUCTION restore_state
+    JCC_1 %bb.2, 4, implicit undef $eflags
+
+  bb.1:
+    CFI_INSTRUCTION def_cfa $rsp, 8
+    RET64
+
+  bb.2:
+    NOOP
+...
