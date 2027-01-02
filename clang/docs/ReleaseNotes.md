@@ -2046,6 +2046,11 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
 
 ### DWARF Support in Clang
 
+- Debuggers now show all members of structs and C++ classes that are passed or
+  returned by reference, for example `std::string`. In optimized code for x86-64,
+  only the first eight bytes were right while the address of the object was on
+  the stack and not in a register. On Windows, the object was not visible then.
+
 ### Floating Point Support in Clang
 
 - Added support for the `__builtin_iseqsig` builtin, which GCC also provides,

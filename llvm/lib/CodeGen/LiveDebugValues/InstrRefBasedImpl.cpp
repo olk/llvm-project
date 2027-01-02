@@ -1211,6 +1211,17 @@ LLVM_DUMP_METHOD void MLocTracker::dump_mloc_map() {
 }
 #endif
 
+/// Returns true if \p Expr ends with DW_OP_deref. It then calculates the
+/// address of the variable and not its value, as in
+/// DwarfExpression::addExpression.
+static bool isMemoryLocation(const DIExpression &Expr) {
+  bool EndsWithDeref = false;
+  for (const DIExpression::ExprOperand &Op : Expr.expr_ops())
+    if (Op.getOp() != dwarf::DW_OP_LLVM_fragment)
+      EndsWithDeref = Op.getOp() == dwarf::DW_OP_deref;
+  return EndsWithDeref;
+}
+
 MachineInstrBuilder
 MLocTracker::emitLoc(const SmallVectorImpl<ResolvedDbgOp> &DbgOps,
                      const DebugVariable &Var, const DILocation *DILoc,
@@ -1296,7 +1307,14 @@ MLocTracker::emitLoc(const SmallVectorImpl<ResolvedDbgOp> &DbgOps,
         // * Variables with DW_OP_stack_value in their expr already need an
         //   explicit dereference of the stack location,
         // * Values that don't match the variable size need DW_OP_deref_size,
+        // * If the value is used to calculate the address of the variable, for
+        //   example of a struct that is passed by reference, the result has to
+        //   remain a memory location,
         // * Everything else can just become a simple location expression.
+
+        const bool IsAddress = isMemoryLocation(*Expr);
+        const unsigned PointerSizeInBits =
+            MF.getDataLayout().getPointerSizeInBits(0);
 
         // We need to use deref_size whenever there's a mismatch between the
         // size of value and the size of variable portion being read.
@@ -1306,7 +1324,10 @@ MLocTracker::emitLoc(const SmallVectorImpl<ResolvedDbgOp> &DbgOps,
         bool UseDerefSize = false;
         unsigned ValueSizeInBits = getLocSizeInBits(MLoc);
         unsigned DerefSizeInBytes = ValueSizeInBits / 8;
-        if (auto Fragment = Var.getFragment()) {
+        if (IsAddress) {
+          // The size of the variable says nothing about the size of the value.
+          UseDerefSize = ValueSizeInBits != PointerSizeInBits;
+        } else if (auto Fragment = Var.getFragment()) {
           unsigned VariableSizeInBits = Fragment->SizeInBits;
           if (VariableSizeInBits != ValueSizeInBits || Expr->isComplex())
             UseDerefSize = true;
@@ -1334,7 +1355,7 @@ MLocTracker::emitLoc(const SmallVectorImpl<ResolvedDbgOp> &DbgOps,
         // manifests as too-little or too-much memory being read from the stack.
         // However we can't solve that without putting more type information in
         // debug-info.
-        if (ValueSizeInBits > MF.getDataLayout().getPointerSizeInBits(0))
+        if (ValueSizeInBits > PointerSizeInBits)
           UseDerefSize = false;
 
         SmallVector<uint64_t, 5> OffsetOps;
@@ -1352,10 +1373,11 @@ MLocTracker::emitLoc(const SmallVectorImpl<ResolvedDbgOp> &DbgOps,
           // values.
           // We're loading a value off the stack that's not the same size as the
           // variable. Add / subtract stack offset, explicitly deref with a
-          // size, and add DW_OP_stack_value if not already present.
+          // size, and add DW_OP_stack_value if not already present, unless the
+          // result is an address.
           OffsetOps.push_back(dwarf::DW_OP_deref_size);
           OffsetOps.push_back(DerefSizeInBytes);
-          StackValue = true;
+          StackValue = !IsAddress;
         } else if (Expr->isComplex() || Properties.IsVariadic) {
           // A variable with no size ambiguity, but with extra elements in it's
           // expression. Manually dereference the stack location.

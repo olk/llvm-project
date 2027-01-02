@@ -742,6 +742,10 @@ Makes programs 10x faster by doing Special New Thing.
 * Entries for line 0 no longer refer to a file that does not exist if a function
   starts with instructions that have no source location. Assemblers rejected
   them. Functions with the `"split-stack"` attribute always started this way.
+* The location of a variable is now right if its address is in a spill slot, for
+  example that of a struct that is passed by reference. With instruction
+  referencing, which is the default on x86-64, debuggers showed only the first
+  eight bytes of such a variable, and CodeView did not describe it.
 
 ### Changes to the LLVM tools
 
